@@ -233,7 +233,8 @@ function heroQuestion(ctx: Ctx): string {
 }
 
 function heroCompare(): string {
-  return `<section class="hero dark" id="hero">${SKY}<div class="wrap" data-rv>${KICKER}` +
+  // 2026-11-29 発注者: 小さい画面で文が上の線画に重ならないよう、文の固まりは線画の下から始める(.skyclear)
+  return `<section class="hero dark skyclear" id="hero">${SKY}<div class="wrap" data-rv>${KICKER}` +
     // 2026-11-27 発注者: 広告の見出しに合わせる。各行は途中で折り返さず、幅に合わせて文字を小さくする(.hc)
     lines("h1 hc", ["ご所有の不動産、", "いくらなら売れるか"], "ご所有の不動産、いくらなら売れるか") +
     `<p class="lede f d3">仲介で売った場合と、当社が買い取る場合。両方の金額を、根拠と一緒にお伝えします。</p>` +
