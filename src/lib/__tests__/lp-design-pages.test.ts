@@ -286,6 +286,16 @@ describe("compare 案の冒頭: 広告の見出しに合わせる(2026-11-27)", 
       expect(renderLpDesignPage(d, input())).not.toContain('class="h1 hc"');
     }
   });
+  it("文の固まりは上の線画の下から始める(2026-11-29・compare 案だけ)", () => {
+    // 線画は上から64px・高さ min(25svh,210px)。その下に20pxあける
+    expect(LP_DESIGN_COMMON_CSS).toContain(".sky{position:absolute;left:0;right:0;top:64px;height:25svh;max-height:210px;");
+    expect(h).toContain('<section class="hero dark skyclear" id="hero">');
+    expect(LP_DESIGN_EXTRA_CSS.compare).toContain(".hero.skyclear{padding-top:calc(64px + min(25svh,210px) + 20px)}");
+    for (const d of ["base", "form", "question", "editorial"] as const) {
+      expect(LP_DESIGN_EXTRA_CSS[d]).not.toContain("skyclear");
+      expect(renderLpDesignPage(d, input())).not.toContain("skyclear");
+    }
+  });
 });
 
 describe("question 案: 相談の分岐・安心の一言・電話・ご事情の欄(2026-11-25)", () => {
