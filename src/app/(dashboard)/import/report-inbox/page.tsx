@@ -15,7 +15,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, FileText, Loader2, Search, Trash2 } from "lucide-react";
-import { DOC_KINDS, DOC_STAGES, docKindByCode, docStageLabel } from "@/lib/doc-classify/classify";
+import { docStageLabel } from "@/lib/doc-classify/classify";
+import { resolveDocKind } from "@/lib/doc-classify/custom-kinds";
+import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
+import { useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/pdf-compress/policy";
 
 import { PageHeader } from "@/components/ui/page-header";
@@ -216,7 +219,10 @@ function InboxItemCard({ item, onChanged }: { item: ReportInboxItem; onChanged: 
   const [kind, setKind] = useState<string>(item.docKind ?? "");
   const isSre = item.source === "sre";
   const kindChanged = (kind === "" ? null : kind) !== (item.docKind ?? null);
-  const kindLabel = docKindByCode(kind)?.label ?? null;
+  // 作った種類(DB)の名前・段階も引く。
+  const { kinds: customKinds } = useCustomDocKinds();
+  const resolvedKind = resolveDocKind(kind, customKinds);
+  const kindLabel = resolvedKind?.label ?? null;
   const needsKindCheck =
     !isSre && (item.docConfidence === "low" || (!item.docKind && !item.mimeType.startsWith("image/")));
 
@@ -296,28 +302,20 @@ function InboxItemCard({ item, onChanged }: { item: ReportInboxItem; onChanged: 
               </span>
             ) : (
               <>
-                <select
-                  aria-label="書類の種類"
+                <DocKindSelect
+                  ariaLabel="書類の種類"
                   value={kind}
                   disabled={busy || item.status !== "pending"}
-                  onChange={(e) => setKind(e.target.value)}
+                  onChange={setKind}
                   className={`rounded border px-2 py-1 text-sm ${
                     needsKindCheck && !kindChanged
                       ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
                       : "border-gray-300 bg-white text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
                   }`}
-                >
-                  <option value="">その他(種類なし)</option>
-                  {DOC_STAGES.map((stage) => (
-                    <optgroup key={stage.code} label={stage.short ? `${stage.short} ${stage.label}` : stage.label}>
-                      {DOC_KINDS.filter((k) => k.stage === stage.code).map((k) => (
-                        <option key={k.code} value={k.code}>{k.label}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  before={<option value="">その他(種類なし)</option>}
+                />
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {kind ? `→ ${docStageLabel(docKindByCode(kind)?.stage)} のフォルダ` : "→ その他"}
+                  {kind ? `→ ${docStageLabel(resolvedKind?.stage)} のフォルダ` : "→ その他"}
                 </span>
                 {needsKindCheck && !kindChanged && (
                   <span className="text-xs text-amber-700 dark:text-amber-300">

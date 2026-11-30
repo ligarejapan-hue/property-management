@@ -9,6 +9,7 @@
  * ⚠推測で埋めない=当たらなければ null(=その他)。案は人が直せる。
  */
 import { DOC_KINDS, HEADING_ZONE, classifyDocument, normalizeForMatch } from "@/lib/doc-classify/classify";
+import { isCustomKindCode } from "@/lib/doc-classify/custom-kinds";
 
 /** 謄本の部分。保存は謄本(type=registry)として行い、種類の表は使わない。 */
 export const REGISTRY_KIND = "registry";
@@ -118,11 +119,15 @@ export function segmentsFromCuts(
   });
 }
 
-/** 分けた書類に付けてよい種類(種類の表・謄本・その他)。元のファイルの種類は使えない。 */
+/**
+ * 分けた書類に付けてよい種類(種類の表・作った種類・謄本・その他)。元のファイルの種類は使えない。
+ * ⚠作った種類(`custom_…`)はここでは形だけを見る。有るか・使うものかは保存の API が DB で確かめる。
+ */
 export function isSplitKind(kind: unknown): kind is string | null {
   if (kind === null) return true;
   if (typeof kind !== "string") return false;
   if (kind === REGISTRY_KIND) return true;
+  if (isCustomKindCode(kind)) return /^custom_[a-z0-9]{1,48}$/.test(kind);
   return kind !== BUNDLE_ORIGINAL_KIND && DOC_KINDS.some((k) => k.code === kind);
 }
 

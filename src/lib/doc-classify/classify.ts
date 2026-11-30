@@ -66,12 +66,18 @@ export const DOC_KINDS: readonly DocKind[] = [
   { code: "ledger_certificate", label: "台帳記載事項証明", stage: "pre_contract", keywords: ["台帳記載事項証明", "記載事項証明", "建築敷地地名地番"] },
   // 分ける前の1冊(元のファイル)。語は持たない=自動では当てない(分けて保存したときだけ付く)。
   { code: "bundle_original", label: "まとめてあるPDF(元のファイル)", stage: "pre_contract", keywords: [] },
+  // 請求書・領収書(2026-11-30 発注者)。語は持たない=人が選ぶだけ(今の自動の振り分けを変えない)。
+  { code: "invoice_pre_contract", label: "請求書", stage: "pre_contract", keywords: [] },
+  { code: "receipt_pre_contract", label: "領収書", stage: "pre_contract", keywords: [] },
   // ② 管理関係(区分マンションの管理組合・管理会社の書類)
   { code: "mgmt_report", label: "重要事項調査報告書", stage: "management", keywords: ["重要事項調査報告書", "管理に係る重要事項"] },
   { code: "bylaws", label: "管理規約・使用細則", stage: "management", keywords: ["管理規約", "使用細則"] },
   { code: "repair_plan", label: "長期修繕計画", stage: "management", keywords: ["長期修繕計画", "修繕計画"] },
   { code: "assembly_minutes", label: "総会・理事会の議事録", stage: "management", keywords: ["総会議事録", "理事会議事録", "議事録"] },
   { code: "mgmt_fees", label: "管理費・修繕積立金の通知", stage: "management", keywords: ["管理費等", "管理費・修繕積立金", "修繕積立金"] },
+  // 請求書・領収書(2026-11-30 発注者)。語は持たない=人が選ぶだけ(今の自動の振り分けを変えない)。
+  { code: "invoice_management", label: "請求書", stage: "management", keywords: [] },
+  { code: "receipt_management", label: "領収書", stage: "management", keywords: [] },
   // ③ 契約関係
   { code: "sales_contract", label: "売買契約書", stage: "contract", keywords: ["売買契約書", "不動産売買契約"] },
   { code: "disclosure", label: "重要事項説明書", stage: "contract", keywords: ["重要事項説明書", "重説"] },
@@ -82,6 +88,8 @@ export const DOC_KINDS: readonly DocKind[] = [
   // 「更新の覚書」(賃貸)は語が先に当たる・refineHit で直す。ここは売買などのそのほかの覚書。
   { code: "memorandum", label: "覚書", stage: "contract", keywords: ["覚書"] },
   { code: "construction_docs", label: "工事関係書類", stage: "contract", keywords: ["工事請負契約", "工事契約書", "工事完了", "工事内容", "施工図", "工事工程"] },
+  // 請求書・領収書(2026-11-30 発注者)。語は持たない=人が選ぶだけ(今の自動の振り分けを変えない)。
+  { code: "invoice_contract", label: "請求書", stage: "contract", keywords: [] },
   // ④ 決済関係
   { code: "settlement_notice", label: "決済のご案内", stage: "settlement", keywords: ["決済ご案内", "決済のご案内", "決済案内"] },
   { code: "settlement_statement", label: "精算書", stage: "settlement", keywords: ["精算書", "精算金", "残金精算", "固定資産税精算"] },
@@ -93,6 +101,8 @@ export const DOC_KINDS: readonly DocKind[] = [
   { code: "registration_docs", label: "登記関係書類", stage: "settlement", keywords: ["登記識別情報", "権利証", "登記済証", "登記申請", "登記原因証明", "抵当権抹消", "抹消書類", "登記委任状"] },
   // 手付・残代金・仲介手数料のどれでもない領収書(人が選ぶ・語では当てない=今の振り分けを変えない)。
   { code: "receipt_other", label: "領収書(その他)", stage: "settlement", keywords: [] },
+  // 請求書・領収書(2026-11-30 発注者)。語は持たない=人が選ぶだけ(今の自動の振り分けを変えない)。
+  { code: "invoice_settlement", label: "請求書", stage: "settlement", keywords: [] },
   // ⑤ 賃貸関係(現況が賃貸中の物件)
   { code: "lease_contract", label: "賃貸借契約書", stage: "rental", keywords: ["賃貸借契約", "賃貸契約", "定期借家契約"] },
   { code: "rent_roll", label: "レントロール", stage: "rental", keywords: ["レントロール", "賃料一覧", "家賃一覧", "rentroll"] },
@@ -102,6 +112,9 @@ export const DOC_KINDS: readonly DocKind[] = [
   { code: "renewal_memo", label: "更新の覚書", stage: "rental", keywords: ["更新に関する覚書", "更新覚書", "契約更新"] },
   { code: "termination_notice", label: "解約通知", stage: "rental", keywords: ["解約通知", "解約予告", "退去届", "退去通知"] },
   { code: "owner_change_notice", label: "所有者変更通知(入居者あて)", stage: "rental", keywords: ["所有者変更通知", "所有者変更のお知らせ", "オーナー変更", "貸主変更", "賃貸人変更"] },
+  // 請求書・領収書(2026-11-30 発注者)。語は持たない=人が選ぶだけ(今の自動の振り分けを変えない)。
+  { code: "invoice_rental", label: "請求書", stage: "rental", keywords: [] },
+  { code: "receipt_rental", label: "領収書", stage: "rental", keywords: [] },
   // 本人確認(番号なし・最後)
   // 印鑑証明・住民票も同じ種類(所有者の個人情報=同じ守り。お客様の提出でも同じ種類で受けている・2026-11-25)。
   { code: "identity_document", label: "本人確認書類・印鑑証明・住民票", stage: "identity", keywords: ["運転免許", "マイナンバー", "在留カード", "本人確認", "パスポート", "健康保険証", "印鑑証明", "印鑑登録証明", "住民票"] },

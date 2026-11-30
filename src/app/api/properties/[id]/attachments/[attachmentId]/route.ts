@@ -14,7 +14,7 @@ import { canAccessPropertyRecord } from "@/lib/property-access";
 import { lockPropertyRecordForWrite } from "@/lib/property-record-guard";
 import { normalizeFileUrlsInRecord } from "@/lib/url-normalize";
 import { assertImportJsonBodySize } from "@/lib/import-body-size";
-import { docKindByCode } from "@/lib/doc-classify/classify";
+import { resolveKindForAssign, UNKNOWN_KIND_MESSAGE } from "@/lib/doc-classify/custom-kinds-db";
 import { canOpenReferralDocument } from "@/lib/uploads-authorization";
 import { IDENTITY_DOC_KIND } from "@/lib/attachments/identity-display-name";
 import { docColumnsForManualKind } from "@/lib/doc-classify/assign";
@@ -127,8 +127,10 @@ export async function PATCH(
 
     assertImportJsonBodySize(request, 4 * 1024);
     const body = patchSchema.parse(await request.json());
-    if (body.docKind !== null && !docKindByCode(body.docKind)) {
-      throw new ApiError(422, "知らない種類です", "VALIDATION_ERROR");
+    // 決まった種類と作った種類(DB)を受け付ける。使わない種類は新しく付けられない(今付いているものの保存し直しは通す)。
+    //   ⚠ここは早い段階で断るための判定。確定はロックの中で読み直す(下)。
+    if (body.docKind !== null && !(await resolveKindForAssign(prisma, body.docKind, { currentCode: attachment.docKind }))) {
+      throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
     }
     // 本人確認書類(開ける人を絞る種類・2026-10-24)への変更・からの変更は、その書類を開ける人だけ。
     //   物件を編集できるだけの人が「種類をその他に直す」で守りを外せないように。
@@ -155,6 +157,10 @@ export async function PATCH(
       if (!fresh || fresh.isDeleted) throw new ApiError(404, "添付ファイルが見つかりません", "NOT_FOUND");
       if (fresh.type !== "general") throw new ApiError(422, "この添付には種類を付けられません", "VALIDATION_ERROR");
       identityGuard(fresh.docKind);
+      // 種類も物件の行をロックしたあとで読み直す(名前を直している途中なら、直し終わってから新しい名前で付ける)。
+      const resolvedKind =
+        body.docKind === null ? null : await resolveKindForAssign(tx, body.docKind, { currentCode: fresh.docKind, lock: true });
+      if (body.docKind !== null && !resolvedKind) throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
       const others = await tx.attachment.findMany({
         where: {
           targetType: "property",
@@ -171,6 +177,7 @@ export async function PATCH(
           fileName: attachment.fileName,
           currentTitle: attachment.docTitle,
           createdAt: attachment.createdAt,
+          resolvedKind,
         },
         {
           property: { buildingName: property.buildingName, roomNo: property.roomNo, address: property.address },

@@ -17,7 +17,8 @@ import { assertReportInboxAccess, SCRUB_ON_DISCARD } from "@/lib/report-inbox/ac
 import { removeFileAndVerify } from "@/lib/report-inbox/remove-file";
 import { REPORT_ATTACHMENT_TYPE, reportDisplayName } from "@/lib/attachments/report-display-name";
 import { autoAdvanceCaseStatus } from "@/lib/case-status-auto";
-import { docKindByCode, docStageOfKind, type DocConfidence } from "@/lib/doc-classify/classify";
+import { docStageOfKind, type DocConfidence } from "@/lib/doc-classify/classify";
+import { resolveKindForAssign, UNKNOWN_KIND_MESSAGE } from "@/lib/doc-classify/custom-kinds-db";
 import { fileExtension } from "@/lib/doc-classify/title";
 import { docColumnsForKnownKind } from "@/lib/doc-classify/assign";
 import { scheduleAppraisalDraft } from "@/lib/appraisal-deck/schedule";
@@ -50,8 +51,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       throw new ApiError(422, parsed.error.issues[0]?.message ?? "物件を選んでください", "VALIDATION_ERROR");
     }
     const { propertyId } = parsed.data;
-    if (parsed.data.docKind != null && !docKindByCode(parsed.data.docKind)) {
-      throw new ApiError(422, "知らない種類です", "VALIDATION_ERROR");
+    // 決まった種類と作った種類(DB)を受け付ける。使わない種類は新しく付けられない。
+    //   ⚠ここは早い段階で断るための判定。確定はロックの中で読み直す(下)。
+    if (parsed.data.docKind != null && !(await resolveKindForAssign(prisma, parsed.data.docKind))) {
+      throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
     }
 
     const property = await prisma.property.findUnique({
@@ -162,12 +165,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             select: { id: true },
           });
         } else {
+          // 種類は物件の行をロックしたあとで読み直す(作った種類の名前・段階・使わない印)。
+          //   受け取ったときの判別(item.docKind)は決まった種類だけなので、使わない種類で断るのは人が選んだときだけ。
+          const resolvedKind = kind === null ? null : await resolveKindForAssign(tx, kind, { lock: true });
+          if (kind !== null && !resolvedKind) throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
           const existing = await tx.attachment.findMany({
             where: { targetType: "property", targetId: propertyId, isDeleted: false, docTitle: { not: null } },
             select: { docTitle: true },
           });
           const columns = docColumnsForKnownKind(
-            { kindCode: kind, confidence, fileName: item.fileName, dateStamp: item.docDate, now },
+            { kindCode: kind, confidence, fileName: item.fileName, dateStamp: item.docDate, now, resolvedKind },
             {
               property: { buildingName: property.buildingName, roomNo: property.roomNo, address: property.address },
               takenTitles: new Set(existing.map((e) => e.docTitle).filter((t): t is string => t !== null)),

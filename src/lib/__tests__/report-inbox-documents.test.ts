@@ -6,7 +6,7 @@
  *   - 査定報告書(SRE の書式)は今までどおり report で付ける(ファイルは写さない・案件ステータスの自動切替)
  *   - 人が種類を選び直すと manual。知らない種類は 422。写した後に記録を切り替えられなければ写しを消して 409
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 
 vi.mock("next/server", () => {
@@ -105,6 +105,7 @@ const { db } = vi.hoisted(() => {
     property: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
     building: { findMany: vi.fn(async () => []) },
     user: { findMany: vi.fn(async () => []) },
+    attachmentDocKind: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   db.$queryRaw = vi.fn(async () => [{ id: "p1" }]);
@@ -289,6 +290,54 @@ describe("添付(通常の書類)", () => {
     expect(res.status).toBe(422);
     expect(storage.upload).not.toHaveBeenCalled();
     expect(db.attachment.create).not.toHaveBeenCalled();
+  });
+
+  describe("人が作った種類(2026-11-30)", () => {
+    const CODE = "custom_0123456789abcdef";
+    const row = (isActive: boolean) => ({ id: "k1", code: CODE, name: "固定資産税の通知", stage: "management", sortOrder: 1, isActive });
+    const useKind = (isActive: boolean, lockedActive = isActive) => {
+      db.attachmentDocKind.findUnique.mockResolvedValue(row(isActive));
+      db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
+        strings.join("?").includes("attachment_doc_kinds")
+          ? [{ id: "k1", code: CODE, name: "固定資産税の通知", stage: "management", sort_order: 1, is_active: lockedActive }]
+          : [{ id: "p1" }],
+      );
+    };
+    afterEach(() => {
+      db.attachmentDocKind.findUnique.mockReset();
+      db.attachmentDocKind.findUnique.mockResolvedValue(null);
+      db.$queryRaw.mockReset();
+      db.$queryRaw.mockResolvedValue([{ id: "p1" }]);
+    });
+
+    it("作った種類を選ぶと、その名前と段階で付く(manual)", async () => {
+      useKind(true);
+      const res = await attachPOST(jsonReq({ propertyId: PID, docKind: CODE }), ctx());
+      expect(res.status).toBe(200);
+      expect(created()).toMatchObject({
+        docKind: CODE,
+        docStage: "management",
+        docConfidence: "manual",
+        docTitle: "固定資産税の通知_ハマイハイライズ305_20261001.pdf",
+      });
+    });
+
+    it("使わない種類は 422・何も写さない", async () => {
+      useKind(false);
+      const res = await attachPOST(jsonReq({ propertyId: PID, docKind: CODE }), ctx());
+      expect(res.status).toBe(422);
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(db.attachment.create).not.toHaveBeenCalled();
+    });
+
+    it("ロックのあいだに使わないにされた → 422・写しを消す", async () => {
+      useKind(true, false);
+      const res = await attachPOST(jsonReq({ propertyId: PID, docKind: CODE }), ctx());
+      expect(res.status).toBe(422);
+      expect(db.attachment.create).not.toHaveBeenCalled();
+      const copied = (storage.upload.mock.calls[0] as unknown as [Buffer, { key: string }])[1].key;
+      expect(storage.delete).toHaveBeenCalledWith(copied);
+    });
   });
 
   it("★写した後に記録を切り替えられなければ(同時に押した2人目)、写しを消して 409", async () => {

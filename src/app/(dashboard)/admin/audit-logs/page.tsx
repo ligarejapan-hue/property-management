@@ -293,6 +293,10 @@ const ACTION_LABELS: Record<string, string> = {
   deal_party_update: "取引の当事者を更新",
   deal_party_delete: "取引の当事者を削除",
   deal_settings_update: "取引の設定を変更",
+  doc_kind_create: "添付ファイルの種類を作成",
+  doc_kind_update: "添付ファイルの種類を変更",
+  doc_kind_deactivate: "添付ファイルの種類を使わないに",
+  doc_kind_reactivate: "添付ファイルの種類を使うに戻す",
   deal_rate_table_create: "取引の税率の表を追加",
   deal_rate_table_update: "取引の税率の表を変更",
   deal_rate_table_delete: "取引の税率の表を削除",
@@ -334,6 +338,7 @@ const TARGET_TABLE_LABELS: Record<string, string> = {
   // B-5(@codex): action 側の日本語化に合わせ、実際に記録される対象テーブル名も
   // 日本語で収載する(未知の値は従来どおり生表示フォールバック)。
   attachments: "添付ファイル",
+  attachment_doc_kinds: "添付ファイルの種類",
   building_photos: "棟写真",
   comments: "コメント",
   company_profile: "会社情報",

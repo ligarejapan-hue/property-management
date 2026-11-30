@@ -2875,3 +2875,26 @@ model BankBranch {
   @@id([bankCode, code])
   @@map("bank_branches")
 }
+
+// 人が作った添付ファイルの種類(2026-11-30 発注者「種類を新しく作れるように」)。
+// 決まった種類は src/lib/doc-classify/classify.ts の DOC_KINDS(コード)。ここはそれに足す分だけ。
+// ⚠本人確認(identity)の段階には作れない(本人確認は code で開ける人を絞っているため・DB の check でも止める)。
+// ⚠自動判別では使わない(人が選ぶだけ)。is_active=false(使わない)は一覧から消えるが、付いている添付の名前は出し続ける。
+// ⚠同じ段階に同じ名前は作れない(使わない種類も含む・発注者決定 2026-11-30)。決まった種類の名前とのぶつかりは API で止める。
+model AttachmentDocKind {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// `custom_` + ランダム。attachments.doc_kind に入る値。作ったあとは変えない。
+  code        String    @unique
+  name        String
+  /// pre_contract | management | contract | settlement | rental
+  stage       String
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime? @map("updated_at")
+
+  @@unique([stage, name])
+  @@map("attachment_doc_kinds")
+}

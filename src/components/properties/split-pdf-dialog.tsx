@@ -9,7 +9,9 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Scissors } from "lucide-react";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { Button } from "@/components/ui/button";
-import { DOC_KINDS, DOC_STAGES } from "@/lib/doc-classify/classify";
+import { docKindLabel } from "@/lib/doc-classify/custom-kinds";
+import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
+import { useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { BUNDLE_ORIGINAL_KIND, REGISTRY_KIND, cutsOf, segmentsFromCuts } from "@/lib/pdf-split/segments";
 import { segmentKindLabel } from "@/lib/attachments/unified-drop";
 import type { BundleAnalysisResult, BundleSegment } from "@/lib/api-client";
@@ -24,9 +26,6 @@ const SEGMENT_COLORS = [
   "bg-cyan-100 text-cyan-900 dark:bg-cyan-900/50 dark:text-cyan-100",
   "bg-lime-100 text-lime-900 dark:bg-lime-900/50 dark:text-lime-100",
 ] as const;
-
-/** 選べる種類(謄本・種類の表・その他)。元のファイルの種類は出さない。 */
-const SELECTABLE_KINDS = DOC_KINDS.filter((k) => k.code !== BUNDLE_ORIGINAL_KIND);
 
 export function pageRangeLabel(seg: { from: number; to: number }): string {
   return seg.from === seg.to ? `${seg.from}ページ` : `${seg.from}〜${seg.to}ページ`;
@@ -54,6 +53,8 @@ export default function SplitPdfDialog({
   );
   const [saving, setSaving] = useState<"split" | "whole" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 作った種類(DB)の名前。選べる種類=謄本・種類の表・作った種類・その他(元のファイルの種類は出さない)。
+  const { kinds: customKinds } = useCustomDocKinds();
   const segments = segmentsFromCuts(analysis.pageKinds, cuts, kindByStart);
   const segmentIndexOfPage = (page: number) => segments.findIndex((s) => page >= s.from && page <= s.to);
 
@@ -196,28 +197,19 @@ export default function SplitPdfDialog({
                     {pageRangeLabel(seg)}
                   </td>
                   <td className="px-2 py-1.5">
-                    <select
-                      aria-label={`${pageRangeLabel(seg)}の種類`}
+                    <DocKindSelect
+                      ariaLabel={`${pageRangeLabel(seg)}の種類`}
                       value={seg.kind ?? ""}
                       disabled={saving !== null}
-                      onChange={(e) => changeKind(seg.from, e.target.value === "" ? null : e.target.value)}
+                      onChange={(code) => changeKind(seg.from, code === "" ? null : code)}
                       className="w-full max-w-xs rounded-md border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900"
-                    >
-                      <option value={REGISTRY_KIND}>謄本</option>
-                      {DOC_STAGES.map((stage) => (
-                        <optgroup key={stage.code} label={stage.short ? `${stage.short} ${stage.label}` : stage.label}>
-                          {SELECTABLE_KINDS.filter((k) => k.stage === stage.code).map((k) => (
-                            <option key={k.code} value={k.code}>
-                              {k.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                      <option value="">その他</option>
-                    </select>
+                      before={<option value={REGISTRY_KIND}>謄本</option>}
+                      after={<option value="">その他</option>}
+                      excludeFixed={[BUNDLE_ORIGINAL_KIND]}
+                    />
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-gray-600 dark:text-gray-300">
-                    {seg.kind === REGISTRY_KIND ? "謄本PDF(面積を読みます)" : `添付ファイル(${segmentKindLabel(seg.kind)})`}
+                    {seg.kind === REGISTRY_KIND ? "謄本PDF(面積を読みます)" : `添付ファイル(${docKindLabel(seg.kind, customKinds) ?? segmentKindLabel(seg.kind)})`}
                   </td>
                 </tr>
               ))}
