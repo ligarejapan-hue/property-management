@@ -5,7 +5,9 @@ import {
   CASE_STATUS_VALUES,
   INTRODUCTION_ROUTE_VALUES,
   OCCUPANCY_STATUS_VALUES,
+  BULK_ASSESSMENT_SITE_VALUES,
 } from "@/lib/property-types";
+import { BULK_ASSESSMENT_SITE_FILTER_VALUES } from "@/lib/bulk-assessment-site";
 import {
   normalizeCorporateNumber,
   normalizeCompanyRegistryNumber,
@@ -147,6 +149,11 @@ export const propertyListQuerySchema = z.object({
   ),
   caseStatus: z.enum(CASE_STATUS_VALUES).optional(),
   introductionRoute: z.enum(INTRODUCTION_ROUTE_VALUES).optional(),
+  // 一括査定の会社で絞り込む(会社の値 / none=不明・2026-11-30)。空=すべて。
+  bulkAssessmentSite: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(BULK_ASSESSMENT_SITE_FILTER_VALUES).optional(),
+  ),
   // 取扱区分で絞り込む(仲介 / 買取再販 / none=未定・2026-11-04)。空=すべて。
   businessType: z.preprocess(
     (v) => (v === "" ? undefined : v),
@@ -310,6 +317,9 @@ export const updatePropertySchema = z.object({
   leadExclusionRequestedAt: dateOnlyColumn,
   leadExclusionDecidedAt: dateOnlyColumn,
   introductionRoute: z.enum(INTRODUCTION_ROUTE_VALUES).optional().nullable(),
+  // 一括査定の会社(2026-11-30)。null=不明。導入ルートが一括査定のときだけ選べる(route が
+  // planBulkAssessmentSitePatch で確かめる・一括査定以外に変えたら空にする)。
+  bulkAssessmentSite: z.enum(BULK_ASSESSMENT_SITE_VALUES).optional().nullable(),
   // 取扱区分(仲介/買取再販・2026-11-04)。null=未定。値は取引の事業区分と同じ。
   businessType: z.enum(DEAL_BUSINESS_TYPES).optional().nullable(),
   // DMの種類(台帳を指す・設計 2026-09-27 §3.6)。null=自動判定に戻す。

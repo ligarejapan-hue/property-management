@@ -71,6 +71,11 @@ export interface ExcelLeadCommitBody {
   requireNoDuplicates: true;
   /** 顧客管理表(査定サイトの反響)からの取込=導入ルート「一括査定」。 */
   leadSource: "excel_lead";
+  /**
+   * 行を読み取った書式(URL 列の反響メール本文の見出しで見分けたもの)。登録APIが一括査定の会社に使う
+   * (HOME4U・タカウル・イエイ。本文が無い・見分けられない行は generic=会社なし・2026-11-30)。
+   */
+  leadSourceProfile: PasteDraft["sourceProfile"];
   /** 物件の担当者(ユーザーの id・従業員の指摘⑨ 2026-10-25)。null=担当者なし。 */
   assignedTo: string | null;
 }
@@ -126,6 +131,7 @@ export function excelLeadCommitBody(row: {
     linkExistingOwnerId: null,
     requireNoDuplicates: true,
     leadSource: "excel_lead",
+    leadSourceProfile: row.draft.sourceProfile,
     assignedTo: row.assignedTo ?? null,
   };
 }

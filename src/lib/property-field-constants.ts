@@ -24,6 +24,8 @@ export const PROPERTY_TRACKED_FIELDS = [
   "contractPlannedOn",
   "settlementPlannedOn",
   "introductionRoute",
+  // 一括査定の会社(2026-11-30)。CSV 取込で導入ルートが一括査定以外になったとき空にする=その記録にも使う。
+  "bulkAssessmentSite",
   // 取扱区分(仲介/買取再販・2026-11-04)。
   "businessType",
   // 問い合わせ者・除外申請(2026-10-24)。⚠問い合わせ者の値は変更履歴の窓口が伏せて返す。

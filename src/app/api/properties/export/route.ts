@@ -24,6 +24,7 @@ import {
   PROPERTY_TYPE_LABELS,
   CASE_STATUS_LABELS,
   INTRODUCTION_ROUTE_LABELS,
+  BULK_ASSESSMENT_SITE_LABELS,
   REGISTRY_STATUS_LABELS,
   DM_STATUS_LABELS,
 } from "@/lib/property-types";
@@ -154,6 +155,7 @@ export async function GET(request: NextRequest) {
             contractPlannedOn: true,
             settlementPlannedOn: true,
             introductionRoute: true,
+            bulkAssessmentSite: true,
             // 問い合わせ者(個人情報)。所有者名と同じく owner:read + 表示レベルで出す。
             inquirerName: true,
             updatedAt: true,
@@ -232,6 +234,9 @@ export async function GET(request: NextRequest) {
         導入ルート: p.introductionRoute
           ? INTRODUCTION_ROUTE_LABELS[p.introductionRoute] ?? p.introductionRoute
           : "",
+        一括査定の会社: p.bulkAssessmentSite
+          ? BULK_ASSESSMENT_SITE_LABELS[p.bulkAssessmentSite] ?? p.bulkAssessmentSite
+          : "",
         担当者名: p.assignee?.name ?? "",
         所有者名: ownerNames.join("、"),
         // 問い合わせ者は所有者名と同じ扱い(owner:read が無ければ空欄・表示レベルで伏せる)。
@@ -284,6 +289,8 @@ export async function GET(request: NextRequest) {
       "dmStatus",
       "caseStatus",
       "introductionRoute",
+      // 一括査定の会社の絞り込み(非PIIの固定値・2026-11-30)。
+      "bulkAssessmentSite",
       // 取扱区分の絞り込み(非PIIの固定値・2026-11-04)。
       "businessType",
       // 除外申請の絞り込み(非PIIの固定値)。

@@ -39,6 +39,7 @@ import {
 import { customerAreaNoteLines } from "@/lib/paste-import/customer-area";
 import { structuredFieldsFor } from "@/lib/paste-import/structured-fields";
 import { introductionRouteForLeadSource } from "@/lib/paste-import/lead-source-route";
+import { bulkAssessmentSiteForLeadSource } from "@/lib/bulk-assessment-site";
 import { countPasteDuplicatesUnscoped, findSameContentProperties } from "@/lib/paste-import-duplicates";
 import type { PropertyType, OccupancyStatus } from "@/generated/prisma";
 import { phoneForStore } from "@/lib/phone-format-jp";
@@ -192,9 +193,14 @@ interface CommitBody {
   confirmSameContent?: boolean;
   /**
    * どこから来た反響か(貼り付け=読み取った書式・Excel まとめ取込="excel_lead")。
-   * 導入ルートだけに使う(査定サイト=一括査定・それ以外/省略=Web問い合わせ)。
+   * 導入ルートと一括査定の会社に使う(査定サイト=一括査定・それ以外/省略=Web問い合わせ)。
    */
   leadSource?: unknown;
+  /**
+   * Excel まとめ取込の行を読み取った書式(URL 列の反響メール本文から見分けたもの・2026-11-30)。
+   * leadSource が "excel_lead" のときだけ、一括査定の会社に使う。知らない値は会社なし(null)。
+   */
+  leadSourceProfile?: unknown;
   /**
    * 物件の担当者(ユーザーの id)。Excel まとめ取込が行ごとに送る(従業員の指摘⑨ 2026-10-25)。
    * 省略・null=担当者なし(今までどおり)。在籍中のユーザーでなければ断る。
@@ -696,6 +702,8 @@ export async function POST(request: NextRequest) {
             note: [p.note?.trim(), ...customerAreaLines].filter((v): v is string => !!v).join("\n") || null,
             inquirerName,
             introductionRoute: introductionRouteForLeadSource(body.leadSource),
+            // 一括査定の会社(送り元の見分けで分かったときだけ・分からなければ null=2026-11-30 発注者)。
+            bulkAssessmentSite: bulkAssessmentSiteForLeadSource(body.leadSource, body.leadSourceProfile),
             // 所有者からの反響(査定サイト・問い合わせ)で作る物件=最初から「所有者とやりとり中」
             // (案件ステータスの自動の切り替え・発注者決定 2026-10-20)。
             caseStatus: "contacting_owner",

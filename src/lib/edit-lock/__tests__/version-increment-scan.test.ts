@@ -55,7 +55,8 @@ const VERSIONED: Record<string, string> = {
     "owner(target) の version のみ進める(付け替え先のinvalidation)",
   "src/app/api/admin/owners/correction/mislink/route.ts:545":
     "property の version のみ進める(付け替えのinvalidation)",
-  "src/app/api/import/csv/route.ts:619":
+  // 2026-11-30: 導入ルートが一括査定以外になったら一括査定の会社も空にする処理を足して 619→631。
+  "src/app/api/import/csv/route.ts:631":
     "property の UPDATABLE_PROPERTY_FIELDS(CSV重複更新。棟だけつなぐ行も同じ更新で進める)+version increment" +
     "(Task 9で修正: 元は進めていなかった)",
   "src/app/api/import/jobs/[jobId]/rollback/route.ts:559":
@@ -103,8 +104,12 @@ const VERSIONED: Record<string, string> = {
   "src/app/api/properties/[id]/parcel-detach/route.ts:77":
     "property.extraParcels(この筆を別の物件にする・2026-11-06)+version increment" +
     "(物件の行ロック→編集中の鍵の確認→版の条件つき更新。新しい物件は同じトランザクションで作る)",
-  "src/app/api/properties/[id]/route.ts:628":
+  // 2026-11-30: 一括査定の会社の検査(planBulkAssessmentSitePatch)を足して 628→641。
+  "src/app/api/properties/[id]/route.ts:641":
     "property の編集画面フィールド一式(編集画面の本体保存窓口)+version increment",
+  "src/lib/bulk-assessment-site-backfill.ts:117":
+    "property.bulkAssessmentSite(既にある一括査定の物件に会社を入れる one-shot・2026-11-30)+version increment" +
+    "(物件の行ロック→一括査定で会社が空のときだけの条件つき更新)",
   "src/app/api/properties/bulk-update/route.ts:97":
     "property.caseStatus/registryStatus/dmStatus/assignedTo(一括更新)+version increment",
   "src/lib/dm-reaction/clear-undeliverable.ts:184":
@@ -207,7 +212,8 @@ const ALLOWED_WITHOUT_VERSION: Record<string, AllowedEntry> = {
     keys: ["updatedAt"],
   },
   // 2026-10-25: 担当者(assignedTo)の受け取りと形の検査で 605→620。
-  "src/app/api/import/paste/commit/route.ts:627": {
+  // 2026-11-30: 一括査定の会社(leadSourceProfile)の受け取りで 627→633。
+  "src/app/api/import/paste/commit/route.ts:633": {
     reason: "owner.updatedAt のみ(既存所有者へのリンク可否確認のための touch)",
     keys: ["updatedAt"],
   },

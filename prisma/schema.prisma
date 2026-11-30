@@ -441,6 +441,9 @@ model Property {
   contractPlannedOn        DateTime?         @map("contract_planned_on") @db.Date
   settlementPlannedOn      DateTime?         @map("settlement_planned_on") @db.Date
   introductionRoute        String?           @map("introduction_route")
+  /// 一括査定の会社(導入ルートが一括査定のときだけ・2026-11-30 発注者)。home4u / takauru / ieyi / other / NULL=不明。
+  /// 値の検査はアプリ(zod・src/lib/property-types.ts の BULK_ASSESSMENT_SITE_VALUES)。introductionRoute と同じく文字列で持つ。
+  bulkAssessmentSite       String?           @map("bulk_assessment_site")
   /// 取扱区分(2026-11-04 発注者)。brokerage=仲介 / resale=買取再販 / NULL=未定。値は取引の businessType と同じ
   /// (src/lib/deals/constants.ts の DEAL_BUSINESS_TYPES・検査は zod)。取引を作るときの初期値に使う。
   businessType             String?           @map("business_type")
@@ -532,6 +535,7 @@ model Property {
 
   @@index([caseStatus])
   @@index([introductionRoute])
+  @@index([bulkAssessmentSite])
   @@index([leadExclusionStatus])
   @@index([dmStatus])
   @@index([registryStatus])

@@ -608,6 +608,7 @@ describe("GET /api/properties/export — 郵便番号列（代表所有者 Owner
       "契約予定日",
       "決済予定日",
       "導入ルート",
+      "一括査定の会社",
       "担当者名",
       "所有者名",
       "問い合わせ者",
@@ -746,11 +747,11 @@ describe("GET /api/properties/export — 出力項目選択（?columns=）", () 
     return csv.split("\r\n")[0].split(",");
   }
 
-  it("?columns 無指定は全18列（後方互換・契約予定日/決済予定日・問い合わせ者を含む）", async () => {
+  it("?columns 無指定は全19列（後方互換・契約予定日/決済予定日・問い合わせ者・一括査定の会社を含む）", async () => {
     pm.property.findMany.mockResolvedValue([makeProp()]);
     const res = await GET(makeRequest());
     const csv = await res.text();
-    expect(headerCols(csv)).toHaveLength(18);
+    expect(headerCols(csv)).toHaveLength(19);
   });
 
   it("?columns 指定で選択列のみ・定義順に出力", async () => {
@@ -777,7 +778,7 @@ describe("GET /api/properties/export — 出力項目選択（?columns=）", () 
     pm.property.findMany.mockResolvedValue([makeProp()]);
     const res = await GET(makeRequest("?columns=__x,__y"));
     const csv = await res.text();
-    expect(headerCols(csv)).toHaveLength(18);
+    expect(headerCols(csv)).toHaveLength(19);
   });
 
   it("列選択時も BOM + CRLF を維持する", async () => {

@@ -79,8 +79,19 @@ export const RESTORABLE_PROPERTY_FIELDS = UPDATABLE_PROPERTY_FIELDS.filter(
  */
 export const RESTORABLE_BUILDING_LINK_FIELDS = ["buildingId", "buildingName"] as const;
 
+/**
+ * CSV の重複更新で導入ルートが一括査定以外になったとき、一括査定の会社も空にする(2026-11-30)。
+ * ⚠会社は**導入ルートと組で**戻す(導入ルートを戻せないのに会社だけ戻すと、一括査定でない物件に
+ *   会社が付く)。
+ */
+export const RESTORABLE_ROUTE_SITE_FIELD = "bulkAssessmentSite";
+
 function isRestorableField(f: string): boolean {
-  return RESTORABLE_PROPERTY_FIELDS.includes(f) || (RESTORABLE_BUILDING_LINK_FIELDS as readonly string[]).includes(f);
+  return (
+    RESTORABLE_PROPERTY_FIELDS.includes(f) ||
+    (RESTORABLE_BUILDING_LINK_FIELDS as readonly string[]).includes(f) ||
+    f === RESTORABLE_ROUTE_SITE_FIELD
+  );
 }
 
 type FieldType = "string" | "int" | "decimal";
@@ -107,6 +118,7 @@ export const RESTORABLE_PROPERTY_FIELD_TYPES: Record<string, FieldType> = {
   ownershipShareNote: "string",
   buildingId: "string",
   buildingName: "string",
+  bulkAssessmentSite: "string",
 };
 
 export type FieldRestoreStatus =
@@ -328,6 +340,17 @@ export function classifyUpdateFieldsForRestore(
       d.status = blockedLink.status;
       d.restoreValue = null;
       d.reason = blockedLink.reason;
+    }
+  }
+
+  // 一括査定の会社は導入ルートと組で戻す(導入ルートを戻せないなら会社も戻さない)。
+  const siteDecision = decisions.find((d) => d.fieldName === RESTORABLE_ROUTE_SITE_FIELD);
+  if (siteDecision && siteDecision.status === "restorable") {
+    const routeDecision = decisions.find((d) => d.fieldName === "introductionRoute");
+    if (!routeDecision || routeDecision.status !== "restorable") {
+      siteDecision.status = routeDecision?.status ?? "skip_not_restorable_field";
+      siteDecision.restoreValue = null;
+      siteDecision.reason = routeDecision?.reason ?? "導入ルートと組で戻す項目のため復元しません";
     }
   }
 

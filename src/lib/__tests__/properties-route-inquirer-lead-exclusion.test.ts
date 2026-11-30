@@ -154,6 +154,37 @@ describe("GET /api/properties — 問い合わせ者", () => {
   });
 });
 
+describe("GET /api/properties — 一括査定の会社の絞り込み(2026-11-30)", () => {
+  const whereOf = () => pm.property.findMany.mock.calls[0][0].where;
+
+  it("★未指定・空=絞らない", async () => {
+    await GET(req("?bulkAssessmentSite="));
+    expect(whereOf()).not.toHaveProperty("bulkAssessmentSite");
+  });
+
+  it("★会社で絞る・不明(none)は空の物件", async () => {
+    for (const v of ["home4u", "takauru", "ieyi", "other"]) {
+      pm.property.findMany.mockClear();
+      await GET(req(`?bulkAssessmentSite=${v}`));
+      expect(whereOf().bulkAssessmentSite).toBe(v);
+    }
+    pm.property.findMany.mockClear();
+    await GET(req("?bulkAssessmentSite=none"));
+    expect(whereOf()).toHaveProperty("bulkAssessmentSite", null);
+  });
+
+  it("導入ルートの絞り込みと一緒に使える", async () => {
+    await GET(req("?introductionRoute=bulk_assessment&bulkAssessmentSite=ieyi"));
+    expect(whereOf()).toMatchObject({ introductionRoute: "bulk_assessment", bulkAssessmentSite: "ieyi" });
+  });
+
+  it("知らない値は断る(絞り込みを黙って外さない)", async () => {
+    const res = await GET(req("?bulkAssessmentSite=suumo"));
+    expect(res.status).not.toBe(200);
+    expect(pm.property.findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/properties — 除外申請の絞り込み", () => {
   const whereOf = () => pm.property.findMany.mock.calls[0][0].where;
 

@@ -2,7 +2,7 @@ import { formatYenText, manToYen } from "@/lib/yen-man";
 import { businessTypeLabel } from "@/lib/property-business-type";
 import { LEAD_EXCLUSION_STATUS_LABELS } from "@/lib/lead-exclusion";
 import {
-  DM_STATUS_LABELS, INTRODUCTION_ROUTE_LABELS, OCCUPANCY_STATUS_LABELS, PROPERTY_TYPE_LABELS, REGISTRY_STATUS_LABELS,
+  BULK_ASSESSMENT_SITE_LABELS, DM_STATUS_LABELS, INTRODUCTION_ROUTE_LABELS, OCCUPANCY_STATUS_LABELS, PROPERTY_TYPE_LABELS, REGISTRY_STATUS_LABELS,
 } from "@/lib/property-types";
 
 /** 変更履歴に出す項目の画面の名前(変更履歴タブと経緯タブで共通)。 */
@@ -79,6 +79,7 @@ export const CHANGE_FIELD_LABELS: Record<string, string> = {
   // 英字の内部名のまま出ていた項目(2026-11-15)。言葉は物件の編集画面・棟の画面・経緯の所有者の項目と同じ(単位は付けない)。
   postalCode: "郵便番号",
   introductionRoute: "導入ルート",
+  bulkAssessmentSite: "一括査定の会社",
   buildingCoverageRatio: "建蔽率",
   floorAreaRatio: "容積率",
   heightDistrict: "高度地区",
@@ -145,6 +146,7 @@ const CODE_VALUE_LABELS: Record<string, Record<string, string>> = {
   leadExclusionStatus: LEAD_EXCLUSION_STATUS_LABELS,
   propertyType: PROPERTY_TYPE_LABELS,
   introductionRoute: INTRODUCTION_ROUTE_LABELS,
+  bulkAssessmentSite: BULK_ASSESSMENT_SITE_LABELS,
 };
 
 /** 値が true / false で残る項目(主所有者・保管・OC)。備考などの自由記述の「true」は直さない。 */

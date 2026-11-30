@@ -18,6 +18,7 @@ import prisma from "@/lib/prisma";
 import { resolveMgmtIdMatches } from "@/lib/property-mgmt-id-search";
 import { buildLeadExclusionWhere, jstTodayDateOnly } from "@/lib/lead-exclusion";
 import { businessTypeWhere } from "@/lib/property-business-type";
+import { bulkAssessmentSiteWhere } from "@/lib/bulk-assessment-site";
 import { qualityWarningWhere } from "@/lib/quality-check-rules";
 import { loadQualityContext } from "@/lib/quality-check-context";
 import { propertyListQuerySchema } from "@/lib/validators";
@@ -84,6 +85,7 @@ export async function buildPropertyListWhere(
     dmSentMax,
     caseStatus,
     introductionRoute,
+    bulkAssessmentSite,
     businessType,
     leadExclusion,
     assignedTo,
@@ -112,6 +114,8 @@ export async function buildPropertyListWhere(
   if (undeliverable === "1") where.dmUndeliverableAt = { not: null };
   if (caseStatus) where.caseStatus = caseStatus;
   if (introductionRoute) where.introductionRoute = introductionRoute;
+  // 一括査定の会社(会社 / none=不明=空)。
+  if (bulkAssessmentSite) where.bulkAssessmentSite = bulkAssessmentSiteWhere(bulkAssessmentSite);
   // 取扱区分(仲介 / 買取再販 / 未定=空)。
   if (businessType) where.businessType = businessTypeWhere(businessType);
   // 除外申請(申請中 / 申請中で7日以上 / 除外された / 認められなかった)。

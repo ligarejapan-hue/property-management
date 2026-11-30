@@ -41,7 +41,8 @@ import {
   type UpdatablePropertyField,
 } from "@/lib/import-dedupe";
 import { normalizeBuildingName } from "@/lib/property-building-name";
-import { RESTORABLE_BUILDING_LINK_FIELDS } from "@/lib/import-rollback";
+import { RESTORABLE_BUILDING_LINK_FIELDS, RESTORABLE_ROUTE_SITE_FIELD } from "@/lib/import-rollback";
+import { BULK_ASSESSMENT_ROUTE } from "@/lib/bulk-assessment-site";
 import {
   planDuplicateBuildingLink,
   resolveCsvBuilding,
@@ -572,6 +573,17 @@ export async function POST(request: NextRequest) {
                 finalUpdateData[k] = v;
                 changedFields.push(k);
               }
+            }
+            // 導入ルートが一括査定以外になったら、一括査定の会社も空にする(2026-11-30 発注者)。
+            // ⚠変更履歴に残し、取り消し(rollback)では導入ルートと組で戻す(import-rollback.ts)。
+            // ⚠空にする書き込みは、読んだ値が空でも付ける(読んだ後に会社が入っても残さない)。
+            //   変わった項目として数えるのは、読んだ時点で会社が入っていたときだけ。
+            if (
+              finalUpdateData.introductionRoute !== undefined &&
+              finalUpdateData.introductionRoute !== BULK_ASSESSMENT_ROUTE
+            ) {
+              finalUpdateData.bulkAssessmentSite = null;
+              if (existing.bulkAssessmentSite !== null) changedFields.push(RESTORABLE_ROUTE_SITE_FIELD);
             }
           }
 
