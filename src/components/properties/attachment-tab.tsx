@@ -50,7 +50,7 @@ import { hasLittleText } from "@/lib/doc-scan/upload";
 import { DOC_STAGES, docKindByCode } from "@/lib/doc-classify/classify";
 import { docKindLabel } from "@/lib/doc-classify/custom-kinds";
 import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
-import { useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
+import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { defaultOpenStage } from "@/lib/doc-classify/stage";
 import { displayTitle, groupAttachmentsByStage, needsKindCheck, visibleFolders, showsEmptyAttachmentState } from "@/lib/attachments/doc-folders";
 import { normalizeFileUrl } from "@/lib/url-normalize";
@@ -542,6 +542,8 @@ export default function AttachmentTab({
       await fetchAttachmentsData({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "種類の変更に失敗しました");
+      // ほかの人が使わないにした種類だった等=一覧を読み直して選び直せるように。
+      void reloadCustomDocKinds();
     } finally {
       setKindSavingId(null);
     }

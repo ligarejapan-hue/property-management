@@ -11,7 +11,7 @@ import { ModalShell } from "@/components/ui/modal-shell";
 import { Button } from "@/components/ui/button";
 import { docKindLabel } from "@/lib/doc-classify/custom-kinds";
 import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
-import { useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
+import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { BUNDLE_ORIGINAL_KIND, REGISTRY_KIND, cutsOf, segmentsFromCuts } from "@/lib/pdf-split/segments";
 import { segmentKindLabel } from "@/lib/attachments/unified-drop";
 import type { BundleAnalysisResult, BundleSegment } from "@/lib/api-client";
@@ -95,6 +95,8 @@ export default function SplitPdfDialog({
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存に失敗しました");
       setSaving(null);
+      // ほかの人が使わないにした種類だった等=一覧を読み直して選び直せるように。
+      void reloadCustomDocKinds();
     }
   };
 

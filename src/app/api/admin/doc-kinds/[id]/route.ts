@@ -96,6 +96,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         const lockedProperties = [...new Set(owners.map((o) => o.targetId))].sort();
         for (const propertyId of lockedProperties) await lockPropertyRow(tx, propertyId);
 
+        // ①' 並び順を動かすときは、同じ段階の種類の行をすべて id の順にロックしてから(自分の行もここで取る)。
+        //   自分の行だけ先に取ると、2人が同じ段階で別の種類を同時に動かしたとき、お互いの行を待ってデッドロックになる
+        //   (@codex P2)。並び順だけの直しは物件の行を取らないので、物件 → 種類の順は崩れない。
+        if (body.move) {
+          await tx.$queryRaw`
+            SELECT id
+            FROM attachment_doc_kinds
+            WHERE stage = (SELECT stage FROM attachment_doc_kinds WHERE id = ${id}::uuid)
+            ORDER BY id
+            FOR UPDATE
+          `;
+        }
+
         // ② 種類の行をロックして読み直す。
         const rows = await tx.$queryRaw<KindRow[]>`
           SELECT id, code, name, stage, sort_order, is_active

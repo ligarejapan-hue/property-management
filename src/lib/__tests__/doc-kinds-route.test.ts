@@ -260,6 +260,12 @@ describe("PATCH /api/admin/doc-kinds/:id(直す)", () => {
     const sets = db.attachmentDocKind.update.mock.calls.map((c: [{ where: { id: string }; data: { sortOrder?: number } }]) => [c[0].where.id, c[0].data.sortOrder]);
     expect(sets).toContainEqual([KID, 1]);
     expect(sets).toContainEqual(["x", 2]);
+    // 2人が同じ段階で同時に動かしてもデッドロックしないよう、同じ段階の行を id の順に先にロックする(@codex P2)
+    const sqls = db.$queryRaw.mock.calls.map(sqlOf);
+    expect(sqls[0]).toContain("WHERE stage = (SELECT stage FROM attachment_doc_kinds");
+    expect(sqls[0]).toContain("ORDER BY id");
+    expect(sqls[0]).toContain("FOR UPDATE");
+    expect(sqls[1]).toContain("WHERE id =");
   });
 
   it("無い種類 → 404・知らない項目 → 422", async () => {

@@ -18,7 +18,7 @@ import { ExternalLink, FileText, Loader2, Search, Trash2 } from "lucide-react";
 import { docStageLabel } from "@/lib/doc-classify/classify";
 import { resolveDocKind } from "@/lib/doc-classify/custom-kinds";
 import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
-import { useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
+import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/pdf-compress/policy";
 
 import { PageHeader } from "@/components/ui/page-header";
@@ -236,6 +236,8 @@ function InboxItemCard({ item, onChanged }: { item: ReportInboxItem; onChanged: 
       await onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "添付できませんでした");
+      // ほかの人が使わないにした種類だった等=一覧を読み直して選び直せるように。
+      void reloadCustomDocKinds();
     } finally {
       setBusy(false);
     }
