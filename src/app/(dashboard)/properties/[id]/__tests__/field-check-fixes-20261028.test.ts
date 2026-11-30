@@ -35,7 +35,8 @@ describe("実機確認 2026-10-28 の直し", () => {
   });
 
   it("247: 種類の選択欄は行の幅を超えない", () => {
-    const at = attachment.indexOf('aria-label="書類の種類"');
+    // 種類の選択欄は共通の部品(DocKindSelect・2026-11-30)。幅の指定は部品に渡す className。
+    const at = attachment.indexOf('ariaLabel="書類の種類"');
     expect(at).toBeGreaterThan(-1);
     const select = attachment.slice(at, attachment.indexOf(">", attachment.indexOf("className", at)));
     expect(select).toContain("max-w-full");

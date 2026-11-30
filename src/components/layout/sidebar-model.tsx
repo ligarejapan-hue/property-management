@@ -25,6 +25,7 @@ import {
   ListChecks,
   Globe,
   Handshake,
+  Tags,
 } from "lucide-react";
 import { canSee, type AppRole } from "@/lib/nav/roles";
 
@@ -242,6 +243,8 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
       { label: "取引の設定", href: "/admin/deal-settings", icon: ic(Handshake), minRole: "admin" },
       // Google ドライブと物件フォルダの紐づけ(書類の自動整理 第2段・2026-10-24)。発注者のドライブを触る設定=管理者だけ。
       { label: "ドライブ連携", href: "/admin/drive", icon: ic(Cloud), minRole: "admin" },
+      // 人が作った添付ファイルの種類を直す(名前・段階・並び順・使わない・2026-11-30 発注者)。直すのは管理者だけ。
+      { label: "添付ファイルの種類", href: "/admin/doc-kinds", icon: ic(Tags), minRole: "admin" },
       // ⚠添付ファイル検索は「物件」グループへ移した(日々の道具のため)。
     ],
   },

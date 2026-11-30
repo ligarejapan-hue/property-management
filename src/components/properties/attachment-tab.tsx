@@ -47,7 +47,10 @@ import {
 import DocScanLauncher, { uploadOriginalsAsPhotos } from "@/components/properties/doc-scan/doc-scan-launcher";
 import ScanResultNotice, { type ScanNotice } from "@/components/properties/doc-scan/scan-result-notice";
 import { hasLittleText } from "@/lib/doc-scan/upload";
-import { DOC_KINDS, DOC_STAGES, docKindByCode } from "@/lib/doc-classify/classify";
+import { DOC_STAGES, docKindByCode } from "@/lib/doc-classify/classify";
+import { docKindLabel } from "@/lib/doc-classify/custom-kinds";
+import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
+import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { defaultOpenStage } from "@/lib/doc-classify/stage";
 import { displayTitle, groupAttachmentsByStage, needsKindCheck, visibleFolders, showsEmptyAttachmentState } from "@/lib/attachments/doc-folders";
 import { normalizeFileUrl } from "@/lib/url-normalize";
@@ -539,6 +542,8 @@ export default function AttachmentTab({
       await fetchAttachmentsData({ silent: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "種類の変更に失敗しました");
+      // ほかの人が使わないにした種類だった等=一覧を読み直して選び直せるように。
+      void reloadCustomDocKinds();
     } finally {
       setKindSavingId(null);
     }
@@ -949,7 +954,9 @@ function AttachmentRow({
   // 種類の選択は type=general だけ(反響資料・査定報告書は配信の守りがあり、サーバーも 422 にする)。
   const canEditKind = onKindChange !== undefined && (att.type === undefined || att.type === "general");
   const kindCheck = canEditKind && needsKindCheck(att);
-  const kindLabel = docKindByCode(att.docKind)?.label ?? null;
+  // 作った種類(DB)の名前も引く。使わないにした種類も名前は出し続ける。
+  const { kinds: customKinds } = useCustomDocKinds();
+  const kindLabel = docKindLabel(att.docKind, customKinds);
   return (
     // スマホ幅では右の3つのアイコンを下の段の右へ回し、文字の部分(種類の欄)を行いっぱいに使う
     // (アイコンに場所を取られて種類の欄が約90pxになり、長い名前が切れていた・実機確認 2026-10-28)。
@@ -997,26 +1004,18 @@ function AttachmentRow({
         {canEditKind && onKindChange && (
           <label className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
             <span>種類:</span>
-            <select
-              aria-label="書類の種類"
+            <DocKindSelect
+              ariaLabel="書類の種類"
               value={att.docKind ?? ""}
               disabled={kindSaving}
-              onChange={(e) => onKindChange(e.target.value === "" ? null : e.target.value)}
+              onChange={(code) => onKindChange(code === "" ? null : code)}
               className={`min-w-0 max-w-full rounded border px-1 py-0.5 text-xs ${
                 kindCheck
                   ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
                   : "border-gray-200 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
               }`}
-            >
-              <option value="">その他</option>
-              {DOC_STAGES.map((stage) => (
-                <optgroup key={stage.code} label={stage.short ? `${stage.short} ${stage.label}` : stage.label}>
-                  {DOC_KINDS.filter((k) => k.stage === stage.code).map((k) => (
-                    <option key={k.code} value={k.code}>{k.label}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              before={<option value="">その他</option>}
+            />
             {kindCheck && (
               <span className="text-amber-700 dark:text-amber-300">
                 {kindLabel ? "自動で当てました。確かめてください" : "種類を選んでください"}

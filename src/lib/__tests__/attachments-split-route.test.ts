@@ -3,7 +3,7 @@
  *   POST /api/properties/[id]/attachments/split-analyze … 案だけ返す(保存しない・文字を返さない)
  *   POST /api/properties/[id]/attachments/split         … 元の1冊+分けた書類を保存
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 
 vi.mock("next/server", () => {
@@ -73,6 +73,8 @@ vi.mock("@/lib/prisma", () => {
     },
     // 入れるときに選んだ取引(2026-11-04)。この物件の取引かをロックの中で確かめる。
     deal: { findFirst: vi.fn(async () => ({ id: "33333333-3333-4333-8333-333333333333" })) },
+    // 人が作った種類(2026-11-30)。
+    attachmentDocKind: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   db.$queryRaw = vi.fn(async () => [{ id: "p-1" }]);
@@ -195,6 +197,51 @@ describe("split(分けて保存)", () => {
     await SPLIT(await req("split", { segments: JSON.stringify(segs), containsRegistry: "1" }), params);
     expect(rows().map((r) => r.fileName)).toEqual(["まとめてあるPDF.pdf", "まとめてあるPDF_p1-2.pdf", "まとめてあるPDF_p3-5.pdf"]);
     for (const c of writeAuditLog.mock.calls) expect(c[0].detail).toEqual({ propertyId: "p-1" });
+  });
+
+  describe("人が作った種類(2026-11-30)", () => {
+    const CODE = "custom_0123456789abcdef";
+    const kindDb = prisma as unknown as { attachmentDocKind: { findUnique: ReturnType<typeof vi.fn> }; $queryRaw: ReturnType<typeof vi.fn> };
+    const useKind = (isActive: boolean, lockedActive = isActive) => {
+      kindDb.attachmentDocKind.findUnique.mockResolvedValue({ id: "k1", code: CODE, name: "固定資産税の通知", stage: "management", sortOrder: 1, isActive });
+      kindDb.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
+        strings.join("?").includes("attachment_doc_kinds")
+          ? [{ id: "k1", code: CODE, name: "固定資産税の通知", stage: "management", sort_order: 1, is_active: lockedActive }]
+          : [{ id: "p-1" }],
+      );
+    };
+    const segs = [{ from: 1, to: 2, kind: CODE }, { from: 3, to: 5, kind: "drawings" }];
+    afterEach(() => {
+      kindDb.attachmentDocKind.findUnique.mockReset();
+      kindDb.attachmentDocKind.findUnique.mockResolvedValue(null);
+      kindDb.$queryRaw.mockReset();
+      kindDb.$queryRaw.mockResolvedValue([{ id: "p-1" }]);
+    });
+
+    it("作った種類を選んだ書類は、その名前と段階で保存する", async () => {
+      useKind(true);
+      splitPdfByRanges.mockResolvedValueOnce({ ok: true, pageCount: 5, parts: [Buffer.from("%PDF-a"), Buffer.from("%PDF-b")] });
+      const res = await SPLIT(await req("split", { segments: JSON.stringify(segs) }), params);
+      expect(res.status).toBe(201);
+      expect(rows()[1]).toMatchObject({ docKind: CODE, docStage: "management", docConfidence: "manual" });
+      expect(String(rows()[1].docTitle)).toMatch(/^固定資産税の通知_藤和氷川台コープ710_\d{8}\.pdf$/);
+    });
+
+    it("使わない種類・無い種類は 422(分けない・保存しない)", async () => {
+      useKind(false);
+      expect((await SPLIT(await req("split", { segments: JSON.stringify(segs) }), params)).status).toBe(422);
+      expect(splitPdfByRanges).not.toHaveBeenCalled();
+      kindDb.attachmentDocKind.findUnique.mockResolvedValue(null);
+      expect((await SPLIT(await req("split", { segments: JSON.stringify(segs) }), params)).status).toBe(422);
+      expect(db.attachment.create).not.toHaveBeenCalled();
+    });
+
+    it("ロックのあいだに使わないにされた → 422・記録を作らない", async () => {
+      useKind(true, false);
+      splitPdfByRanges.mockResolvedValueOnce({ ok: true, pageCount: 5, parts: [Buffer.from("%PDF-a"), Buffer.from("%PDF-b")] });
+      expect((await SPLIT(await req("split", { segments: JSON.stringify(segs) }), params)).status).toBe(422);
+      expect(db.attachment.create).not.toHaveBeenCalled();
+    });
   });
 
   it("60ページを超える分け方は 422(分けない)", async () => {

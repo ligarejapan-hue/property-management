@@ -25,6 +25,8 @@ import { MAX_ATTACHMENT_BYTES, MAX_PDF_UPLOAD_BYTES, pdfTooLargeToAcceptMessage 
 import { fitPdfToLimit } from "@/lib/pdf-compress/fit";
 import { isPdfBuffer } from "@/lib/pdf-extract";
 import { docColumnsForKnownKind, type DocColumns } from "@/lib/doc-classify/assign";
+import { resolveKindForAssign, UNKNOWN_KIND_MESSAGE } from "@/lib/doc-classify/custom-kinds-db";
+import { isCustomKindCode, type ResolvedDocKind } from "@/lib/doc-classify/custom-kinds";
 import { splitPdfByRanges } from "@/lib/pdf-split/run";
 import { parseScopeInput } from "@/lib/attachments/deal-scope";
 import {
@@ -103,6 +105,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const checked = validateSegments(rawSegments, typeof lastTo === "number" ? lastTo : 0);
     if (!checked.ok) throw new ApiError(422, checked.reason, "VALIDATION_ERROR");
     const segments = checked.segments;
+    // 作った種類(DB)は、ここで有るか・使うものかを確かめる(保存先へファイルを書く前に断る)。確定はロックの中でもう一度。
+    const customCodes = [...new Set(segments.map((s) => s.kind).filter((k): k is string => isCustomKindCode(k)))];
+    for (const code of customCodes) {
+      if (!(await resolveKindForAssign(prisma, code))) throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
+    }
     // ⚠謄本が入っている1冊は、ファイル名に所有者名が入り得る(謄本と同じ扱い)。保存する名前は決まった名前に
     //   し、監査にも名前を残さない(@提出前レビュー P2)。中身の謄本のページは元の1冊にも残る(発注者決定)。
     //   ⚠人が分け目を消して謄本のページを前の書類につなげた場合は分け方に謄本が無いので、画面が最初に
@@ -196,12 +203,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         select: { docTitle: true },
       });
       const taken = new Set(existing.map((e) => e.docTitle).filter((t): t is string => t !== null));
+      // 作った種類は物件の行をロックしたあとで読み直す(名前・段階・使わない印)。
+      const resolvedKinds = new Map<string, ResolvedDocKind>();
+      for (const code of customCodes) {
+        const r = await resolveKindForAssign(tx, code, { lock: true });
+        if (!r) throw new ApiError(422, UNKNOWN_KIND_MESSAGE, "VALIDATION_ERROR");
+        resolvedKinds.set(code, r);
+      }
       const rows = [];
       for (const p of prepared) {
         let docColumns: DocColumns | Record<string, never> = {};
         if (p.type === "general") {
           docColumns = docColumnsForKnownKind(
-            { kindCode: p.kind, confidence: "manual", fileName: p.fileName, dateStamp: null },
+            {
+              kindCode: p.kind,
+              confidence: "manual",
+              fileName: p.fileName,
+              dateStamp: null,
+              resolvedKind: p.kind ? resolvedKinds.get(p.kind) : null,
+            },
             {
               property: { buildingName: property.buildingName, roomNo: property.roomNo, address: property.address },
               takenTitles: taken,

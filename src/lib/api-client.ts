@@ -1435,6 +1435,47 @@ export async function updateAttachmentKind(
   });
 }
 
+// ---------- 人が作った添付ファイルの種類(2026-11-30) ----------
+
+export interface CustomDocKindData {
+  id: string;
+  code: string;
+  name: string;
+  stage: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+/** 作った種類の一覧(使わない種類も含む)と、この人が作れるか・直せるか。 */
+export async function fetchCustomDocKinds(): Promise<{ kinds: CustomDocKindData[]; canCreate: boolean; canManage: boolean }> {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { kinds: [], canCreate: true, canManage: true };
+  }
+  return apiFetch("/api/doc-kinds");
+}
+
+/** 種類を新しく作る(段階は ①〜⑤)。 */
+export async function createCustomDocKind(input: { name: string; stage: string }): Promise<{ kind: CustomDocKindData }> {
+  return apiFetch("/api/doc-kinds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** 作った種類を直す(管理者だけ)。 */
+export async function updateCustomDocKind(
+  id: string,
+  patch: { name?: string; stage?: string; move?: "up" | "down"; isActive?: boolean },
+): Promise<{ kind: CustomDocKindData; movedAttachments: number; retitledAttachments: number }> {
+  return apiFetch(`/api/admin/doc-kinds/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
 // ---------- Change Logs ----------
 
 export async function fetchChangeLogs(

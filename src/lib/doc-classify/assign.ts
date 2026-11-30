@@ -3,7 +3,8 @@
  * route(POST/PATCH)はここを呼ぶだけにして、名前の組み立てと日付の決め方を1か所に置く。
  */
 import { parseDateOnly, todayDateOnly } from "@/lib/case-dates";
-import { classifyDocument, docKindByCode, docStageOfKind, type DocConfidence } from "./classify";
+import { classifyDocument, docKindByCode, type DocConfidence } from "./classify";
+import type { ResolvedDocKind } from "./custom-kinds";
 import {
   buildDocTitle,
   dateFromStamp,
@@ -29,15 +30,24 @@ export interface TitleContext {
 
 const EMPTY: DocColumns = { docStage: null, docKind: null, docTitle: null, docConfidence: null };
 
-/** 種類 code から4列を組み立てる。種類が無ければ(その他)4列とも null。 */
+/**
+ * 種類 code から4列を組み立てる。種類が無ければ(その他)4列とも null。
+ * 作った種類(DB)は呼ぶ側が引いて `resolved` で渡す(決まった種類はコードの表から引く)。
+ */
 function columnsForKind(
   kindCode: string | null,
   confidence: DocConfidence,
   fileName: string,
   date: Date,
   ctx: TitleContext,
+  resolved?: ResolvedDocKind | null,
 ): DocColumns {
-  const kind = docKindByCode(kindCode);
+  const fixed = docKindByCode(kindCode);
+  const kind: ResolvedDocKind | null = fixed
+    ? { code: fixed.code, label: fixed.label, stage: fixed.stage }
+    : resolved && resolved.code === kindCode
+      ? resolved
+      : null;
   if (!kind) return { ...EMPTY };
   const title = uniqueDocTitle(
     buildDocTitle({
@@ -48,7 +58,7 @@ function columnsForKind(
     }),
     ctx.takenTitles,
   );
-  return { docStage: docStageOfKind(kind.code), docKind: kind.code, docTitle: title, docConfidence: confidence };
+  return { docStage: kind.stage, docKind: kind.code, docTitle: title, docConfidence: confidence };
 }
 
 /**
@@ -78,13 +88,15 @@ export function docColumnsForKnownKind(
     /** 本文から読んだ日付 YYYYMMDD。無ければ `now` の日付。 */
     dateStamp: string | null;
     now?: Date;
+    /** 作った種類のときだけ: DB から引いた名前と段階(custom-kinds-db の resolveKindForAssign)。 */
+    resolvedKind?: ResolvedDocKind | null;
   },
   ctx: TitleContext,
 ): DocColumns {
   if (input.kindCode === null) return { ...EMPTY };
   const date =
     (input.dateStamp ? dateFromStamp(input.dateStamp) : null) ?? parseDateOnly(todayDateOnly(input.now)) ?? new Date();
-  return columnsForKind(input.kindCode, input.confidence, input.fileName, date, ctx);
+  return columnsForKind(input.kindCode, input.confidence, input.fileName, date, ctx, input.resolvedKind);
 }
 
 /**
@@ -92,11 +104,18 @@ export function docColumnsForKnownKind(
  * `kindCode` が null なら「その他」(4列とも null)。
  */
 export function docColumnsForManualKind(
-  input: { kindCode: string | null; fileName: string; currentTitle: string | null; createdAt: Date },
+  input: {
+    kindCode: string | null;
+    fileName: string;
+    currentTitle: string | null;
+    createdAt: Date;
+    /** 作った種類のときだけ: DB から引いた名前と段階。 */
+    resolvedKind?: ResolvedDocKind | null;
+  },
   ctx: TitleContext,
 ): DocColumns {
   if (input.kindCode === null) return { ...EMPTY };
   const stamp = dateStampFromDocTitle(input.currentTitle);
   const date = (stamp ? dateFromStamp(stamp) : null) ?? parseDateOnly(todayDateOnly(input.createdAt)) ?? input.createdAt;
-  return columnsForKind(input.kindCode, "manual", input.fileName, date, ctx);
+  return columnsForKind(input.kindCode, "manual", input.fileName, date, ctx, input.resolvedKind);
 }

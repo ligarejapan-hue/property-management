@@ -26,7 +26,7 @@ export function fileExtension(fileName: string): string | null {
 }
 
 /** ファイル名に使えない文字と制御文字を `_` に。 */
-function sanitizeSegment(s: string): string {
+export function sanitizeSegment(s: string): string {
   return s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
 }
 
