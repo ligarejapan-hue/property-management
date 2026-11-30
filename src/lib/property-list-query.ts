@@ -114,8 +114,8 @@ export async function buildPropertyListWhere(
   if (undeliverable === "1") where.dmUndeliverableAt = { not: null };
   if (caseStatus) where.caseStatus = caseStatus;
   if (introductionRoute) where.introductionRoute = introductionRoute;
-  // 一括査定の会社(会社 / none=不明=空)。
-  if (bulkAssessmentSite) where.bulkAssessmentSite = bulkAssessmentSiteWhere(bulkAssessmentSite);
+  // 一括査定の会社(会社 / none=不明=一括査定で会社が空)。⚠AND に足す(導入ルートの絞り込みと食い違えば0件)。
+  if (bulkAssessmentSite) where.AND = [...(where.AND ?? []), bulkAssessmentSiteWhere(bulkAssessmentSite)];
   // 取扱区分(仲介 / 買取再販 / 未定=空)。
   if (businessType) where.businessType = businessTypeWhere(businessType);
   // 除外申請(申請中 / 申請中で7日以上 / 除外された / 認められなかった)。

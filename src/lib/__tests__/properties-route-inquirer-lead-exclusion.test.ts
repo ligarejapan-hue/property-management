@@ -159,23 +159,24 @@ describe("GET /api/properties — 一括査定の会社の絞り込み(2026-11-3
 
   it("★未指定・空=絞らない", async () => {
     await GET(req("?bulkAssessmentSite="));
-    expect(whereOf()).not.toHaveProperty("bulkAssessmentSite");
+    expect(JSON.stringify(whereOf())).not.toContain("bulkAssessmentSite");
   });
 
-  it("★会社で絞る・不明(none)は空の物件", async () => {
+  it("★会社で絞る・不明(none)は一括査定で会社が空の物件だけ", async () => {
     for (const v of ["home4u", "takauru", "ieyi", "other"]) {
       pm.property.findMany.mockClear();
       await GET(req(`?bulkAssessmentSite=${v}`));
-      expect(whereOf().bulkAssessmentSite).toBe(v);
+      expect(whereOf().AND).toContainEqual({ bulkAssessmentSite: v });
     }
     pm.property.findMany.mockClear();
     await GET(req("?bulkAssessmentSite=none"));
-    expect(whereOf()).toHaveProperty("bulkAssessmentSite", null);
+    expect(whereOf().AND).toContainEqual({ introductionRoute: "bulk_assessment", bulkAssessmentSite: null });
   });
 
-  it("導入ルートの絞り込みと一緒に使える", async () => {
+  it("導入ルートの絞り込みと一緒に使える(AND で重ねる)", async () => {
     await GET(req("?introductionRoute=bulk_assessment&bulkAssessmentSite=ieyi"));
-    expect(whereOf()).toMatchObject({ introductionRoute: "bulk_assessment", bulkAssessmentSite: "ieyi" });
+    expect(whereOf()).toMatchObject({ introductionRoute: "bulk_assessment" });
+    expect(whereOf().AND).toContainEqual({ bulkAssessmentSite: "ieyi" });
   });
 
   it("知らない値は断る(絞り込みを黙って外さない)", async () => {

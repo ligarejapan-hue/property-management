@@ -149,9 +149,9 @@ describe("物件の更新(planBulkAssessmentSitePatch)", () => {
 });
 
 describe("物件一覧の絞り込み", () => {
-  it("会社はその値・不明(none)は空", () => {
-    expect(bulkAssessmentSiteWhere("takauru")).toBe("takauru");
-    expect(bulkAssessmentSiteWhere("none")).toBeNull();
+  it("★会社はその値・不明(none)は一括査定で会社が空の物件だけ(一括査定でない物件は出さない)", () => {
+    expect(bulkAssessmentSiteWhere("takauru")).toEqual({ bulkAssessmentSite: "takauru" });
+    expect(bulkAssessmentSiteWhere("none")).toEqual({ introductionRoute: "bulk_assessment", bulkAssessmentSite: null });
   });
 });
 

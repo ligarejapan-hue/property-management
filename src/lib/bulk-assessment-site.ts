@@ -105,8 +105,16 @@ export const BULK_ASSESSMENT_SITE_FILTER_OPTIONS: { value: BulkAssessmentSiteFil
   { value: "none", label: BULK_ASSESSMENT_SITE_NONE_LABEL },
 ];
 
-export function bulkAssessmentSiteWhere(filter: BulkAssessmentSiteFilter): string | null {
-  return filter === "none" ? null : filter;
+/**
+ * 絞り込みの条件。会社=その値。不明(none)=**導入ルートが一括査定で**会社が空の物件
+ * (空だけで絞ると一括査定でない物件まで「不明」に出てしまう)。
+ */
+export function bulkAssessmentSiteWhere(
+  filter: BulkAssessmentSiteFilter,
+): { bulkAssessmentSite: string | null; introductionRoute?: string } {
+  return filter === "none"
+    ? { introductionRoute: BULK_ASSESSMENT_ROUTE, bulkAssessmentSite: null }
+    : { bulkAssessmentSite: filter };
 }
 
 // ---------------------------------------------------------------------------
