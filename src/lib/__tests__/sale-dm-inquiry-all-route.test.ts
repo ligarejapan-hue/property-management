@@ -60,6 +60,11 @@ const { countInquiryNotifyRecipients } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/sale-dm-letter/inquiry-notify", () => ({ countInquiryNotifyRecipients }));
 
+const { loadSaleDmPublicPageConfig } = vi.hoisted(() => ({
+  loadSaleDmPublicPageConfig: vi.fn(async () => ({ trackingBaseUrl: "https://app.example.jp" as string | undefined })),
+}));
+vi.mock("@/lib/sale-dm-letter/config-store", () => ({ loadSaleDmPublicPageConfig }));
+
 const db = vi.hoisted(() => ({
   dmInquiry: { findMany: vi.fn(), groupBy: vi.fn() },
 }));
@@ -261,5 +266,37 @@ describe("GET /api/properties/sale-dm/inquiries(横断)", () => {
     expect(audit).not.toHaveProperty("targetId");
     expect(Object.keys(audit.detail).sort()).toEqual(["count", "viewedAt"]);
     expect(audit.detail.count).toBe(1);
+  });
+});
+
+describe("広告ページからの申込: 申し込まれたLPへのリンク(2026-11-30)", () => {
+  const PUB = {
+    ...INQ, draftId: null, draft: null, source: "public", publicSlug: "baikyaku-compare",
+    utmSource: "google", utmMedium: "cpc", utmCampaign: "baikyaku_search", scenario: { id: "s1", name: "売却" },
+  };
+  beforeEach(() => {
+    requireSaleDmAccess.mockResolvedValue({ session, permissions: [], ownerDisplayConfig: { phone: "full", email: "full" } });
+    db.dmInquiry.groupBy.mockResolvedValue([]);
+    loadSaleDmPublicPageConfig.mockResolvedValue({ trackingBaseUrl: "https://app.example.jp" });
+  });
+
+  it("公開名と追跡用URLから、utm を付けない LP の絶対URLを返す", async () => {
+    db.dmInquiry.findMany.mockResolvedValueOnce([PUB]);
+    const body = (await (await get()).json()) as { inquiries: Array<{ lpUrl: string | null; adRoute: string | null }> };
+    expect(body.inquiries[0].lpUrl).toBe("https://app.example.jp/lp/baikyaku-compare");
+    expect(body.inquiries[0].adRoute).toBe("google / cpc / baikyaku_search");
+  });
+
+  it("追跡用URLが未設定ならリンクは null", async () => {
+    loadSaleDmPublicPageConfig.mockResolvedValueOnce({ trackingBaseUrl: undefined });
+    db.dmInquiry.findMany.mockResolvedValueOnce([PUB]);
+    const body = (await (await get()).json()) as { inquiries: Array<{ lpUrl: string | null }> };
+    expect(body.inquiries[0].lpUrl).toBeNull();
+  });
+
+  it("手紙(宛先あり)の申込にはリンクを付けない", async () => {
+    db.dmInquiry.findMany.mockResolvedValueOnce([INQ]);
+    const body = (await (await get()).json()) as { inquiries: Array<{ lpUrl: string | null }> };
+    expect(body.inquiries[0].lpUrl).toBeNull();
   });
 });

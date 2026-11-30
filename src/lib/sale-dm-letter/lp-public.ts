@@ -38,6 +38,17 @@ export function publicLpPath(slug: string): string {
   return `/lp/${slug}`;
 }
 
+/**
+ * 査定の申込の一覧から、申し込まれた公開ページ(LP)を開くための絶対URL(2026-11-30 発注者: 流入経路にリンク)。
+ * base は「LPの設定」の追跡用URL(公開側のドメイン)。base 未設定・非絶対・公開名が規則外なら null=リンクを出さない。
+ * utm は付けない(社内の確認で広告の数字を汚さないため)。
+ */
+export function publicLpUrl(slug: string | null | undefined, base: string | null | undefined): string | null {
+  const v = normalizedValue(normalizePublicSlug(slug));
+  if (!v || !base || !/^https?:\/\/[^/]/i.test(base)) return null;
+  return `${base.replace(/\/+$/, "")}${publicLpPath(v)}`;
+}
+
 /** フォームの隠し欄・URL の query の鍵(そのまま保存する列名は camelCase)。 */
 export const AD_PARAM_KEYS = [
   ["utm_source", "utmSource"],

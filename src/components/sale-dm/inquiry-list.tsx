@@ -34,7 +34,7 @@ function fixLinkFor(code: string | null | undefined): { href: string; label: str
 
 // 一覧の1行の形。campaign モード(SaleDmInquiry)・all モード(SaleDmInquiryAcrossCampaigns)の
 // どちらの応答もそのまま items に積めるよう、横断項目は任意にしておく。
-type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute">>;
+type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl">>;
 
 function formatJst(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -274,7 +274,23 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
                   <span className="mr-1 inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950/40 dark:text-sky-300">広告ページ</span>
                   {i.scenarioName ?? "-"}
                   {` ・ ${i.propertyAddress ?? (i.freeTextHidden ? "所在地は表示する権限がありません" : "所在地の記入なし")}`}
-                  {i.adRoute ? ` ・ 経路: ${i.adRoute}` : ""}
+                  {i.adRoute ? (
+                    <>
+                      {" ・ 経路: "}
+                      {i.lpUrl ? (
+                        <a href={i.lpUrl} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline underline-offset-2 hover:text-sky-900 dark:text-sky-400" title="申し込まれたLPを開く">
+                          {i.adRoute}
+                        </a>
+                      ) : i.adRoute}
+                    </>
+                  ) : i.lpUrl ? (
+                    <>
+                      {" ・ "}
+                      <a href={i.lpUrl} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline underline-offset-2 hover:text-sky-900 dark:text-sky-400">
+                        申し込まれたLPを開く
+                      </a>
+                    </>
+                  ) : ""}
                 </span>
               ) : (
                 <span className="text-xs text-gray-500">

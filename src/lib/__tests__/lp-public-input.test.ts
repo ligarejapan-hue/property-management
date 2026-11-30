@@ -10,6 +10,7 @@ import {
   googleConversionTarget,
   buildPublicLpHeaders,
   publicLpPath,
+  publicLpUrl,
 } from "@/lib/sale-dm-letter/lp-public";
 import { LP_PAGE_HEADERS } from "@/lib/sale-dm-letter/lp-page";
 
@@ -152,5 +153,19 @@ describe("buildPublicLpHeaders(広告ページの応答ヘッダ)", () => {
 describe("publicLpPath", () => {
   it("/lp/<公開名>", () => {
     expect(publicLpPath("souzoku")).toBe("/lp/souzoku");
+  });
+});
+
+describe("publicLpUrl(査定の申込の一覧から開くLPのURL)", () => {
+  it("追跡用URL+/lp/<公開名>(末尾の / は1つに)", () => {
+    expect(publicLpUrl("baikyaku-compare", "https://app.example.jp/")).toBe("https://app.example.jp/lp/baikyaku-compare");
+    expect(publicLpUrl("Souzoku", "https://app.example.jp")).toBe("https://app.example.jp/lp/souzoku");
+  });
+  it("公開名が無い・規則外、または追跡用URLが無い・絶対URLでなければ null", () => {
+    expect(publicLpUrl(null, "https://app.example.jp")).toBeNull();
+    expect(publicLpUrl("../admin", "https://app.example.jp")).toBeNull();
+    expect(publicLpUrl("souzoku", undefined)).toBeNull();
+    expect(publicLpUrl("souzoku", "javascript:alert(1)")).toBeNull();
+    expect(publicLpUrl("souzoku", "/relative")).toBeNull();
   });
 });
