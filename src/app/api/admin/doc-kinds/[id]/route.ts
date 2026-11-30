@@ -39,6 +39,12 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code 
 
 class Conflict extends Error {}
 
+/**
+ * 付いている添付が多い種類でも直せるように、tx の時間の上限を延ばす(既定の 5 秒では、数百の物件の
+ * ロックと名前の書き換えで切れて 500 になる・提出前レビュー)。
+ */
+const TX_OPTIONS = { timeout: 60_000, maxWait: 10_000 } as const;
+
 interface KindRow {
   id: string;
   code: string;
@@ -76,12 +82,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     let result;
     try {
       result = await prisma.$transaction(async (tx) => {
-        // ① その種類が付いている添付の物件の行を先にロック(並びを決めてデッドロックを避ける)。
-        const owners = await tx.attachment.findMany({
-          where: { docKind: before.code, targetType: "property" },
-          select: { targetId: true },
-          distinct: ["targetId"],
-        });
+        // ① 名前・段階を直すときだけ、その種類が付いている添付の物件の行を先にロック(並びを決めてデッドロックを避ける)。
+        //   使わない/使うに戻す・並び順だけなら添付は触らない=種類の行のロックだけでよい(付ける側は物件のロックの
+        //   あとに種類の行を FOR SHARE で読むので、使わない印は確実に効く)。
+        const touchesAttachments = body.name !== undefined || body.stage !== undefined;
+        const owners = touchesAttachments
+          ? await tx.attachment.findMany({
+              where: { docKind: before.code, targetType: "property" },
+              select: { targetId: true },
+              distinct: ["targetId"],
+            })
+          : [];
         const lockedProperties = [...new Set(owners.map((o) => o.targetId))].sort();
         for (const propertyId of lockedProperties) await lockPropertyRow(tx, propertyId);
 
@@ -206,7 +217,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           movedAttachments,
           retitledAttachments,
         };
-      });
+      }, TX_OPTIONS);
     } catch (e) {
       if (e instanceof Conflict) throw new ApiError(409, CONFLICT_MESSAGE, "CONFLICT");
       if (isUniqueViolation(e)) throw new ApiError(409, DUPLICATE_KIND_MESSAGE, "DUPLICATE");

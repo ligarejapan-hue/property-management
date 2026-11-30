@@ -211,6 +211,11 @@ describe("PATCH /api/admin/doc-kinds/:id(直す)", () => {
     expect(writeAuditLog.mock.calls[0][0].detail).toMatchObject({ previousStage: "pre_contract", stage: "management", movedAttachments: 1 });
   });
 
+  it("付いている添付が多くても切れないよう、tx の時間の上限を延ばす", async () => {
+    await PATCH(patch({ name: "B2" }), ctx());
+    expect(db.$transaction.mock.calls[0][1]).toEqual({ timeout: 60_000, maxWait: 10_000 });
+  });
+
   it("本人確認の段階には移せない → 422", async () => {
     expect((await PATCH(patch({ stage: "identity" }), ctx())).status).toBe(422);
     expect(db.attachmentDocKind.update).not.toHaveBeenCalled();
@@ -238,6 +243,9 @@ describe("PATCH /api/admin/doc-kinds/:id(直す)", () => {
     expect(db.attachment.updateMany).not.toHaveBeenCalled();
     expect(db.attachment.update).not.toHaveBeenCalled();
     expect(writeAuditLog.mock.calls[0][0]).toMatchObject({ action: "doc_kind_deactivate", detail: { code: CODE, isActive: false, result: "updated" } });
+    // 添付を触らない直しは、物件の行をロックしない(種類の行だけ)
+    expect(db.attachment.findMany).not.toHaveBeenCalled();
+    expect(db.$queryRaw.mock.calls.map(sqlOf).every((q: string) => q.includes("attachment_doc_kinds"))).toBe(true);
     row.is_active = false;
     expect((await PATCH(patch({ isActive: true }), ctx())).status).toBe(200);
     expect(writeAuditLog.mock.calls[1][0].action).toBe("doc_kind_reactivate");

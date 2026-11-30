@@ -11,7 +11,13 @@ import { ModalShell } from "@/components/ui/modal-shell";
 import { Button } from "@/components/ui/button";
 import RoleLink from "@/components/ui/role-link";
 import { DOC_STAGES } from "@/lib/doc-classify/classify";
-import { CUSTOM_KIND_NAME_MAX, CUSTOM_KIND_STAGES, checkCustomKindName, kindOptionGroups } from "@/lib/doc-classify/custom-kinds";
+import {
+  CUSTOM_KIND_NAME_MAX,
+  CUSTOM_KIND_STAGES,
+  checkCustomKindName,
+  isCustomKindCode,
+  kindOptionGroups,
+} from "@/lib/doc-classify/custom-kinds";
 import { createCustomDocKind } from "@/lib/api-client";
 import { reloadCustomDocKinds, useCustomDocKinds } from "./use-custom-doc-kinds";
 
@@ -42,9 +48,13 @@ export default function DocKindSelect({
   /** 一覧に出さない決まった種類(元のファイルなど)。 */
   excludeFixed?: readonly string[];
 }) {
-  const { kinds, canCreate } = useCustomDocKinds();
+  const { kinds, canCreate, loaded } = useCustomDocKinds();
   const [creating, setCreating] = useState(false);
   const groups = kindOptionGroups(kinds, { currentCode: value, excludeFixed });
+  // 作った種類の一覧を読む前(または読めなかった)は、今の種類が選択肢に無い=先頭の選択肢が選ばれて見えてしまう。
+  //   その間は今の種類を「読み込み中」として残す(別の種類に見せない・提出前レビュー)。
+  const missingCurrent =
+    isCustomKindCode(value) && !groups.some((g) => g.options.some((o) => o.code === value));
   return (
     <>
       <select
@@ -61,6 +71,11 @@ export default function DocKindSelect({
         }}
         className={className}
       >
+        {missingCurrent && (
+          <option value={value} disabled>
+            {loaded ? "(種類を読み込めませんでした)" : "(読み込み中…)"}
+          </option>
+        )}
         {before}
         {groups.map((g) => (
           <optgroup key={g.stage} label={g.label}>
