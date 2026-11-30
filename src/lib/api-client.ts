@@ -487,6 +487,8 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   scenarioName: string | null;
   /** 広告用の公開ページからの申込だけ: 経路「utm_source / utm_medium / utm_campaign」(無ければ null・PII ではない)。 */
   adRoute: string | null;
+  /** 広告用の公開ページからの申込だけ: 申し込まれたLPの絶対URL(LPの設定の追跡用URLが無ければ null)。 */
+  lpUrl: string | null;
 }
 
 // 全キャンペーン横断の申込一覧。振り分け(状態)は画面側、カーソルは fetchSaleDmInquiries と同じ作法。

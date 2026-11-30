@@ -14,6 +14,8 @@ import {
   inquiryCursorWhere,
 } from "@/lib/sale-dm-letter/inquiry-list";
 import { FOLLOWUP_VIEW_SELECT, followupViewsForList } from "@/lib/lead-followup/view";
+import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
+import { publicLpUrl } from "@/lib/sale-dm-letter/lp-public";
 
 const PAGE_SIZE = 100;
 
@@ -34,7 +36,7 @@ export async function GET(req: NextRequest) {
       session.role === "field_staff"
         ? { draft: { property: { OR: [{ createdBy: session.id }, { assignedTo: session.id }] } } }
         : {};
-    const [rows, groups, notifyRecipientCount] = await Promise.all([
+    const [rows, groups, notifyRecipientCount, publicPageCfg] = await Promise.all([
       prisma.dmInquiry.findMany({
         where: { ...scopeWhere, ...(cursor ? inquiryCursorWhere(cursor) : {}) },
         orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
@@ -44,7 +46,7 @@ export async function GET(req: NextRequest) {
           contactPref: true, contactTime: true, message: true, handleStatus: true, handledAt: true, handleNote: true,
           notifyStatus: true, notifyLastError: true, autoReplyStatus: true,
           // 広告用の公開ページからの申込(設計 2026-10-20): draft は null・scenario と所在地・広告の印を持つ。
-          source: true, propertyAddress: true, utmSource: true, utmMedium: true, utmCampaign: true,
+          source: true, propertyAddress: true, publicSlug: true, utmSource: true, utmMedium: true, utmCampaign: true,
           scenario: { select: { id: true, name: true } },
           // 追客メールの様子(何通目をいつ・止まった理由)。メールを見られる人にだけ返す(下)。
           leadFollowup: { select: FOLLOWUP_VIEW_SELECT },
@@ -59,6 +61,8 @@ export async function GET(req: NextRequest) {
       // 状態別の件数(カーソルなし=範囲全体)。個人情報は含まない。
       prisma.dmInquiry.groupBy({ by: ["handleStatus"], where: scopeWhere, _count: { _all: true } }),
       countInquiryNotifyRecipients(),
+      // 申し込まれたLPへのリンク用の公開側ドメイン(LPの設定の追跡用URL)。
+      loadSaleDmPublicPageConfig(),
     ]);
     const counts = countInquiriesByGroup(groups);
     const hasMore = rows.length > PAGE_SIZE;
@@ -110,6 +114,7 @@ export async function GET(req: NextRequest) {
               propertyTypeLabel: propertyTypeLabel(r.property.propertyType),
               scenarioName: null as string | null,
               adRoute: null as string | null,
+              lpUrl: null as string | null,
             }
           : {
               campaignId: null,
@@ -120,6 +125,8 @@ export async function GET(req: NextRequest) {
               adRoute: freeTextVisible && [r.utmSource, r.utmMedium, r.utmCampaign].some((v) => v)
                 ? [r.utmSource, r.utmMedium, r.utmCampaign].map((v) => v ?? "-").join(" / ")
                 : null,
+              // 申し込まれたLP(公開名は個人情報ではない=権限に関係なく返す)。
+              lpUrl: publicLpUrl(r.publicSlug, publicPageCfg.trackingBaseUrl),
             },
       ]),
     );
@@ -127,7 +134,7 @@ export async function GET(req: NextRequest) {
     const inquiries = maskedRows.map((row) => ({
       ...row,
       followup: followups.get(row.id) ?? null,
-      ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null }),
+      ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null }),
     }));
     await writeAuditLog({
       userId: session.id,
