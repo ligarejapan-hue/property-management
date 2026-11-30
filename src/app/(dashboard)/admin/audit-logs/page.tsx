@@ -294,6 +294,7 @@ const ACTION_LABELS: Record<string, string> = {
   deal_party_delete: "取引の当事者を削除",
   deal_settings_update: "取引の設定を変更",
   doc_kind_create: "添付ファイルの種類を作成",
+  bulk_assessment_site_backfill: "一括査定の会社をまとめて入れた(件数だけ)",
   doc_kind_update: "添付ファイルの種類を変更",
   doc_kind_deactivate: "添付ファイルの種類を使わないに",
   doc_kind_reactivate: "添付ファイルの種類を使うに戻す",

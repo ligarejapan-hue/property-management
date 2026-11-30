@@ -154,6 +154,7 @@ import {
   INTRODUCTION_ROUTE_OPTIONS,
   OCCUPANCY_STATUS_LABELS,
 } from "@/lib/property-types";
+import BulkAssessmentSiteFieldView from "@/components/properties/bulk-assessment-site-field";
 
 const REGISTRY_STATUS_LABELS: Record<string, string> = {
   unconfirmed: "未取得",
@@ -342,6 +343,8 @@ interface ApiProperty {
   occupancyStatus: string | null;
   ownershipShareNote: string | null;
   introductionRoute: string | null;
+  /** 一括査定の会社(home4u/takauru/ieyi/other・null=不明)。導入ルートが一括査定の物件だけ。 */
+  bulkAssessmentSite?: string | null;
   /** 問い合わせ者(反響の申込者の氏名)。owner:read が無いと API が返さない(undefined)。 */
   inquirerName?: string | null;
   /** 除外申請(requested/approved/rejected・null=なし)と日付("YYYY-MM-DD")。 */
@@ -1565,6 +1568,13 @@ function BasicTab({
         </div>
       )}
       <IntroductionRouteField
+        property={property}
+        onRefresh={onRefresh}
+        canWrite={canWrite}
+        editLockHeld={editLockHeld}
+      />
+      {/* 一括査定の会社(導入ルートの隣・導入ルートが一括査定のときだけ選べる・2026-11-30)。 */}
+      <BulkAssessmentSiteField
         property={property}
         onRefresh={onRefresh}
         canWrite={canWrite}
@@ -3079,6 +3089,48 @@ function IntroductionRouteField({
         {error && <span className="ml-2 text-xs text-red-600 dark:text-red-400">{error}</span>}
       </dd>
     </div>
+  );
+}
+
+/**
+ * 一括査定の会社(2026-11-30 発注者)。取り込みで送り元が分かれば自動で入る。ここで選び直せる。
+ * 見た目は部品(bulk-assessment-site-field.tsx)。保存は導入ルートと同じ鍵を持たない入口の保存。
+ */
+function BulkAssessmentSiteField({
+  property,
+  onRefresh,
+  canWrite,
+  editLockHeld,
+}: {
+  property: ApiProperty;
+  onRefresh: () => void;
+  canWrite: boolean;
+  editLockHeld: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saveSeqRef = useRef(0);
+
+  return (
+    <BulkAssessmentSiteFieldView
+      site={property.bulkAssessmentSite ?? null}
+      introductionRoute={property.introductionRoute}
+      canWrite={canWrite}
+      disabled={saving || editLockHeld}
+      saving={saving}
+      error={error}
+      onChange={(value) =>
+        runNoLockPropertyPatch(
+          property.id,
+          property.version,
+          { bulkAssessmentSite: value },
+          setSaving,
+          setError,
+          onRefresh,
+          saveSeqRef,
+        )
+      }
+    />
   );
 }
 

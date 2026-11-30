@@ -28,6 +28,8 @@ export const EXPORT_COLUMNS: readonly ExportColumn[] = [
   { key: "contractPlannedOn", header: "契約予定日" },
   { key: "settlementPlannedOn", header: "決済予定日" },
   { key: "introductionRoute", header: "導入ルート" },
+  // 一括査定の会社(導入ルートが一括査定の物件だけ・不明は空欄・2026-11-30)。
+  { key: "bulkAssessmentSite", header: "一括査定の会社" },
   { key: "assigneeName", header: "担当者名" },
   { key: "ownerNames", header: "所有者名" },
   // 反響の申込者の氏名(個人情報=所有者名と同じく owner:read と表示レベルで出す)。

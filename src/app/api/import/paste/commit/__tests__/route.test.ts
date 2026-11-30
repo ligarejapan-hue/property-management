@@ -351,6 +351,39 @@ describe("POST /api/import/paste/commit", () => {
     expect(created.property?.[0]).toMatchObject({ introductionRoute: "web_inquiry" });
   });
 
+  it("★一括査定の会社: 送り元ごとに自動で入る(HOME4U の2書式・タカウル・イエイ)", async () => {
+    const cases: [string, string][] = [
+      ["home4u_assessment", "home4u"],
+      ["home4u_vacant_house", "home4u"],
+      ["takauru_assessment", "takauru"],
+      ["ieyi_assessment", "ieyi"],
+    ];
+    for (const [leadSource, site] of cases) {
+      for (const k of Object.keys(created)) delete created[k];
+      const res = await POST(req({ ...baseBody, leadSource }));
+      expect(res.status).toBe(200);
+      expect(created.property?.[0]).toMatchObject({ introductionRoute: "bulk_assessment", bulkAssessmentSite: site });
+    }
+  });
+
+  it("★一括査定の会社: 見分けられない貼り付け(generic)・未指定は入れない(Web問い合わせ)", async () => {
+    for (const leadSource of ["generic", undefined]) {
+      for (const k of Object.keys(created)) delete created[k];
+      await POST(req({ ...baseBody, leadSource, leadSourceProfile: "home4u_assessment" }));
+      expect(created.property?.[0]).toMatchObject({ introductionRoute: "web_inquiry", bulkAssessmentSite: null });
+    }
+  });
+
+  it("★一括査定の会社: Excel は行を読み取った書式で決め、分からない行は null", async () => {
+    await POST(req({ ...baseBody, leadSource: "excel_lead", leadSourceProfile: "takauru_assessment" }));
+    expect(created.property?.[0]).toMatchObject({ introductionRoute: "bulk_assessment", bulkAssessmentSite: "takauru" });
+    for (const leadSourceProfile of ["generic", undefined, "unknown_site"]) {
+      for (const k of Object.keys(created)) delete created[k];
+      await POST(req({ ...baseBody, leadSource: "excel_lead", leadSourceProfile }));
+      expect(created.property?.[0]).toMatchObject({ introductionRoute: "bulk_assessment", bulkAssessmentSite: null });
+    }
+  });
+
   it("★所有者の住所は currentAddress に入れる(登記上住所には入れない)", async () => {
     await POST(req({
       ...baseBody,

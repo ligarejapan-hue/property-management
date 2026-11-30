@@ -52,6 +52,8 @@ const AUDIT_FILTER_KEYS = [
   "registryStatus",
   "caseStatus",
   "introductionRoute",
+  // 一括査定の会社の絞り込み(非PIIの固定値・2026-11-30)。
+  "bulkAssessmentSite",
   // 取扱区分の絞り込み(非PIIの固定値・2026-11-04)。
   "businessType",
   "assignedTo",

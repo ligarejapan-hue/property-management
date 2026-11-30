@@ -237,6 +237,34 @@ export const INTRODUCTION_ROUTE_LABELS: Record<string, string> = {
 export const INTRODUCTION_ROUTE_OPTIONS: { value: string; label: string }[] =
   INTRODUCTION_ROUTE_VALUES.map((v) => ({ value: v, label: INTRODUCTION_ROUTE_LABELS[v] }));
 
+/**
+ * 一括査定の会社(どの査定サイトから入った反響か・2026-11-30 発注者)。
+ * ⚠会社を足すときは**ここに1行足すだけ**(値と表示名)。値は DB の properties.bulk_assessment_site に
+ *   文字列で入る(検査はアプリ側=zod)。導入ルートが「一括査定」の物件にだけ入る。
+ */
+export const BULK_ASSESSMENT_SITES = [
+  { value: "home4u", label: "HOME4U" },
+  { value: "takauru", label: "タカウル（マンションレビュー）" },
+  { value: "ieyi", label: "イエイ" },
+  { value: "other", label: "その他" },
+] as const;
+
+export type BulkAssessmentSiteValue = (typeof BULK_ASSESSMENT_SITES)[number]["value"];
+
+export const BULK_ASSESSMENT_SITE_VALUES = BULK_ASSESSMENT_SITES.map((s) => s.value) as unknown as readonly [
+  BulkAssessmentSiteValue,
+  ...BulkAssessmentSiteValue[],
+];
+
+export const BULK_ASSESSMENT_SITE_LABELS: Record<string, string> = Object.fromEntries(
+  BULK_ASSESSMENT_SITES.map((s) => [s.value, s.label]),
+);
+
+export const BULK_ASSESSMENT_SITE_OPTIONS: { value: string; label: string }[] = BULK_ASSESSMENT_SITES.map((s) => ({
+  value: s.value,
+  label: s.label,
+}));
+
 // 表示ラベル → enum 値のリバースマップ（INTRODUCTION_ROUTE_LABELS から自動生成）。
 // これにより表示ラベルが常に round-trip できる。
 const _labelToValue = Object.fromEntries(

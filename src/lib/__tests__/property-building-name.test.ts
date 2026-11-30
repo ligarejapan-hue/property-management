@@ -219,8 +219,9 @@ describe("配線 — 同じ判定を UI と API の両方が通る", () => {
     expect(src).toMatch(/buildingName: true,/);
     // 履歴は正規化後の値を混ぜた persistedFields から作る。
     // 区分専用の欄も同じ判定(normalizeUnitOnlyFields)を通した値を混ぜる(@codex #505 P2)。
+    // 一括査定の会社も検査した値(planBulkAssessmentSitePatch)を最後に混ぜる(2026-11-30)。
     expect(src).toMatch(
-      /const persistedFields = \{\s*\.\.\.updateFields,\s*\.\.\.unitOnlyPatch,\s*\.\.\.buildingNamePatch,\s*\.\.\.leadExclusionPatch,\s*\.\.\.\(leadExclusionCaseStatus \? \{ caseStatus: leadExclusionCaseStatus \} : \{\}\),?\s*\}/,
+      /const persistedFields = \{\s*\.\.\.updateFields,\s*\.\.\.unitOnlyPatch,\s*\.\.\.buildingNamePatch,\s*\.\.\.leadExclusionPatch,\s*\.\.\.\(leadExclusionCaseStatus \? \{ caseStatus: leadExclusionCaseStatus \} : \{\}\),\s*(?:\/\/[^\n]*\n\s*)?\.\.\.\(sitePlan\.value !== undefined \? \{ bulkAssessmentSite: sitePlan\.value \} : \{\}\),?\s*\}/,
     );
     expect(src).toMatch(/const unitOnlyPatch = normalizeUnitOnlyFields\(effectiveType, unitOnlySent\)/);
     expect(src).toMatch(/Object\.entries\(persistedFields\)/);

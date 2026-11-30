@@ -144,10 +144,10 @@ describe("画面の配線(ソース)", () => {
     expect(list).toContain('setLeadExclusionFilter("")');
     expect(list).toContain("!!leadExclusionFilter");
     // activeFilterCount・advancedFilterCount・buildFilterParams と URL 同期の依存配列の4つ
-    // (間に取扱区分の絞り込みが入った・2026-11-04)
-    expect(list.match(/introductionRouteFilter, businessTypeFilter, leadExclusionFilter,/g)?.length).toBe(4);
+    // (間に取扱区分の絞り込み・2026-11-04 と一括査定の会社の絞り込み・2026-11-30 が入った)
+    expect(list.match(/introductionRouteFilter, bulkAssessmentSiteFilter, businessTypeFilter, leadExclusionFilter,/g)?.length).toBe(4);
     // buildFilterParams と URL 同期の依存配列
-    expect(list.match(/caseFilter, introductionRouteFilter, businessTypeFilter, leadExclusionFilter, assigneeFilter/g)?.length).toBe(2);
+    expect(list.match(/caseFilter, introductionRouteFilter, bulkAssessmentSiteFilter, businessTypeFilter, leadExclusionFilter, assigneeFilter/g)?.length).toBe(2);
     expect(list).toContain("LEAD_EXCLUSION_FILTER_OPTIONS");
   });
 
@@ -158,6 +158,15 @@ describe("画面の配線(ソース)", () => {
     expect(list).toContain('setBusinessTypeFilter("")');
     expect(list).toContain("!!businessTypeFilter");
     expect(list).toContain("PROPERTY_BUSINESS_TYPE_FILTER_OPTIONS");
+  });
+
+  it("一覧: 一括査定の会社の絞り込みも並行する一覧(状態・URL・API・リセット・件数・初期の開閉)すべてに入っている", () => {
+    expect(list.match(/sp\.get\("bulkAssessmentSite"\)/g)?.length).toBe(2); // 初期値+詳細条件を開くか
+    expect(list).toContain("params.bulkAssessmentSite = bulkAssessmentSiteFilter");
+    expect(list).toContain('params.set("bulkAssessmentSite", bulkAssessmentSiteFilter)');
+    expect(list).toContain('setBulkAssessmentSiteFilter("")');
+    expect(list).toContain("!!bulkAssessmentSiteFilter");
+    expect(list).toContain("BULK_ASSESSMENT_SITE_FILTER_OPTIONS");
   });
 
   it("取込: 貼り付け画面は申込者の氏名を問い合わせ者として送る", () => {

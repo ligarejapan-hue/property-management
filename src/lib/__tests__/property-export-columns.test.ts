@@ -24,6 +24,7 @@ const ALL_KEYS = [
   "contractPlannedOn",
   "settlementPlannedOn",
   "introductionRoute",
+  "bulkAssessmentSite",
   "assigneeName",
   "ownerNames",
   "inquirerName",
@@ -45,6 +46,7 @@ const ALL_HEADERS = [
   "契約予定日",
   "決済予定日",
   "導入ルート",
+  "一括査定の会社",
   "担当者名",
   "所有者名",
   "問い合わせ者",
@@ -54,7 +56,7 @@ const ALL_HEADERS = [
 ];
 
 describe("EXPORT_COLUMNS", () => {
-  it("現行18列(2026-10-24 問い合わせ者を追加)を安定キー↔日本語ヘッダで定義順に保持する", () => {
+  it("現行19列(2026-10-24 問い合わせ者・2026-11-30 一括査定の会社を追加)を安定キー↔日本語ヘッダで定義順に保持する", () => {
     expect(EXPORT_COLUMNS.map((c) => c.key)).toEqual(ALL_KEYS);
     expect(EXPORT_COLUMNS.map((c) => c.header)).toEqual(ALL_HEADERS);
   });

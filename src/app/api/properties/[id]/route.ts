@@ -18,6 +18,7 @@ import { countRegistryAttachmentGroups } from "@/lib/attachments/registry-count-
 import { assertNotEditLockedByOther, deleteEditLocksFor } from "@/lib/edit-lock/service";
 import { readScreenTokenHash, readLockId } from "@/lib/edit-lock/screen-token";
 import { updatePropertySchema } from "@/lib/validators";
+import { planBulkAssessmentSitePatch } from "@/lib/bulk-assessment-site";
 import { lockScenarioForShare } from "@/lib/sale-dm-letter/scenario-guard";
 import { canAccessPropertyRecord, isPropertyScopedRole } from "@/lib/property-access";
 import {
@@ -340,6 +341,8 @@ export async function PATCH(
         contractPlannedOn: true,
         settlementPlannedOn: true,
         introductionRoute: true,
+        // 一括査定の会社(変更履歴の「変更前」・導入ルートを変えたときに空にするかの判断に使う)。
+        bulkAssessmentSite: true,
         // 取扱区分(変更履歴の「変更前」に使う)。
         businessType: true,
         // 問い合わせ者・除外申請(変更履歴の「変更前」・除外申請の日付の補いに使う)。
@@ -516,12 +519,22 @@ export async function PATCH(
             current.caseStatus,
           )
         : null;
+    // 一括査定の会社(2026-11-30 発注者): 更新後の導入ルートが一括査定のときだけ選べる。
+    // 一括査定以外に変えたら(会社を送っていなくても)空にする。⚠読んだ current は版番号つきの
+    // 書き込み条件で守られる(読んだ後に別の更新が入れば書き込みが 409 になる)。
+    const sitePlan = planBulkAssessmentSitePatch(current, {
+      introductionRoute: updateFields.introductionRoute,
+      bulkAssessmentSite: updateFields.bulkAssessmentSite,
+    });
+    if (!sitePlan.ok) throw new ApiError(400, sitePlan.message, "VALIDATION_ERROR");
     const persistedFields = {
       ...updateFields,
       ...unitOnlyPatch,
       ...buildingNamePatch,
       ...leadExclusionPatch,
       ...(leadExclusionCaseStatus ? { caseStatus: leadExclusionCaseStatus } : {}),
+      // ⚠送られた会社は検査済みの値で上書き・導入ルートを一括査定以外にしたときは null を足す。
+      ...(sitePlan.value !== undefined ? { bulkAssessmentSite: sitePlan.value } : {}),
     };
 
     // 棟へのつなぎ直しが要るか(設計 2026-10-04 §4.4)。物件名・種別・住所のどれかが変わったとき、
