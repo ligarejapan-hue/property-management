@@ -221,10 +221,14 @@ describe("見ている側の行の再利用は撤去済み(review round2 N2: 構
   it("案件ステータス・導入ルートのプルダウンはeditLockPropertyRow(状態行)を持たない・runNoLockPropertyPatchへ追加引数を渡さない", () => {
     expect(CASE_STATUS_FIELD_SRC).not.toContain("editLockPropertyRow");
     expect(INTRODUCTION_ROUTE_FIELD_SRC).not.toContain("editLockPropertyRow");
-    // ⚠saveSeqRefの直後がrunNoLockPropertyPatch呼び出しの閉じ`)`であること
-    //   (=第7引数(seqRef)より後に何も渡していないこと)を固定する。
-    expect(CASE_STATUS_FIELD_SRC).toMatch(/runNoLockPropertyPatch\([\s\S]*?saveSeqRef,\s*\n\s*\);/);
-    expect(INTRODUCTION_ROUTE_FIELD_SRC).toMatch(/runNoLockPropertyPatch\([\s\S]*?saveSeqRef,\s*\n\s*\);/);
+    // ⚠saveSeqRefの後に渡すのは、版の行き違いで送り直すための材料(画面の物件・選んだ値の名前・
+    //   静かな取り直し)だけ(2026-12-01)。状態行などを足していないことを固定する。
+    for (const field of [CASE_STATUS_FIELD_SRC, INTRODUCTION_ROUTE_FIELD_SRC]) {
+      const m = field.match(/runNoLockPropertyPatch\([\s\S]*?saveSeqRef,\s*\n([\s\S]*?)\n\s*\);/);
+      expect(m).not.toBeNull();
+      const rest = m![1].replace(/\s+/g, " ").trim();
+      expect(rest).toMatch(/^\{ shown: property, chosenLabel: [^{}]*, refreshQuietly: onRefreshQuietly,? \},?$/);
+    }
   });
 
   it("composeEditLockedMessageは3引数のまま呼ばれる(preFetchedRowsは撤去済み)", () => {

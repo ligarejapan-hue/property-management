@@ -37,12 +37,15 @@ export interface LeadExclusionProperty {
 export default function LeadExclusionField({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   editLockHeld,
   today = jstTodayDateOnly(new Date()),
 }: {
   property: LeadExclusionProperty;
   onRefresh: () => void;
+  /** 画面を「読み込み中」にしない取り直し(行き違いの知らせを消さない・2026-12-01)。 */
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   editLockHeld: boolean;
   /** 「申請中 N日」と既定の日付の基準(JST の今日・テスト用に差し替え可)。 */
@@ -72,7 +75,10 @@ export default function LeadExclusionField({
   const badge = leadExclusionBadge(status, property.leadExclusionRequestedAt, today);
   const disabled = saving || editLockHeld;
   const save = (patch: Record<string, unknown>) =>
-    void runNoLockPropertyPatch(property.id, property.version, patch, setSaving, setError, onRefresh, saveSeqRef);
+    void runNoLockPropertyPatch(property.id, property.version, patch, setSaving, setError, onRefresh, saveSeqRef, {
+      shown: property,
+      refreshQuietly: onRefreshQuietly,
+    });
   const dateOrNull = (el: HTMLInputElement | null) => (el && el.value ? el.value : null);
   const inputClass =
     "rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";

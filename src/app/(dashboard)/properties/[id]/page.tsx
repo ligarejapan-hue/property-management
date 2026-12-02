@@ -73,6 +73,7 @@ import { takeBuildingLinkNotice } from "@/lib/building-link/notice";
 // ⚠apply.ts は prisma を読むサーバー側のファイル。型だけを読む。
 import type { BuildingLinkOutcome } from "@/lib/building-link/apply";
 import InvestigationTab from "@/components/properties/investigation-tab";
+import { decideNoLockRetry, noLockChangedMessage } from "@/lib/no-lock-patch-retry";
 import { fetchPropertyDetail, deleteProperty, updatePropertyOwner, unlinkPropertyOwner, updateOwner, clearOwnerDmUndeliverable, fetchQualityCheck, apiErrorCode, codeFromErrorBody, type EditLockStatusRow } from "@/lib/api-client";
 import { REGISTRY_OWNER_MISMATCH_CODES, REGISTRY_OWNER_REVIEW_HREF } from "@/lib/quality-check-rules";
 // 編集中の鍵(仕様 6.1・6.2)。所有者カードは1枚ごとに別資源として鍵を持つ(Task 6)。
@@ -151,10 +152,12 @@ import {
   CASE_STATUS_LABELS,
   CASE_STATUS_OPTIONS,
   INTRODUCTION_ROUTE_LABELS,
+  BULK_ASSESSMENT_SITE_LABELS,
   INTRODUCTION_ROUTE_OPTIONS,
   OCCUPANCY_STATUS_LABELS,
 } from "@/lib/property-types";
 import BulkAssessmentSiteFieldView from "@/components/properties/bulk-assessment-site-field";
+import { BULK_ASSESSMENT_SITE_NONE_LABEL } from "@/lib/bulk-assessment-site";
 
 const REGISTRY_STATUS_LABELS: Record<string, string> = {
   unconfirmed: "未取得",
@@ -1206,6 +1209,7 @@ export default function PropertyDetailPage({
           <BasicTab
             property={property}
             onRefresh={fetchProperty}
+            onRefreshQuietly={() => void refreshPropertyQuietly()}
             canWrite={canWriteProperty}
             onOpenAttachments={() => setActiveTab("attachments")}
             editLockHeld={propertyNoLockWritesBlocked}
@@ -1308,6 +1312,7 @@ export default function PropertyDetailPage({
 function BasicTab({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   onOpenAttachments,
   editLockHeld,
@@ -1315,6 +1320,8 @@ function BasicTab({
 }: {
   property: ApiProperty;
   onRefresh: () => void;
+  /** 画面を「読み込み中」にしない取り直し(その場で保存する欄の行き違いの知らせを消さない・2026-12-01)。 */
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   onOpenAttachments: () => void;
   /** 取引を作れる(deal:write)。契約予定のときに「この物件で取引を作成」を出す(2026-10-25)。 */
@@ -1549,6 +1556,7 @@ function BasicTab({
       <CaseStatusField
         property={property}
         onRefresh={onRefresh}
+        onRefreshQuietly={onRefreshQuietly}
         canWrite={canWrite}
         editLockHeld={editLockHeld}
       />
@@ -1570,6 +1578,7 @@ function BasicTab({
       <IntroductionRouteField
         property={property}
         onRefresh={onRefresh}
+        onRefreshQuietly={onRefreshQuietly}
         canWrite={canWrite}
         editLockHeld={editLockHeld}
       />
@@ -1577,6 +1586,7 @@ function BasicTab({
       <BulkAssessmentSiteField
         property={property}
         onRefresh={onRefresh}
+        onRefreshQuietly={onRefreshQuietly}
         canWrite={canWrite}
         editLockHeld={editLockHeld}
       />
@@ -1586,6 +1596,7 @@ function BasicTab({
       <LeadExclusionField
         property={property}
         onRefresh={onRefresh}
+        onRefreshQuietly={onRefreshQuietly}
         canWrite={canWrite}
         editLockHeld={editLockHeld}
       />
@@ -1594,6 +1605,7 @@ function BasicTab({
       <DmScenarioField
         property={property}
         onRefresh={onRefresh}
+        onRefreshQuietly={onRefreshQuietly}
         canWrite={canWrite}
         editLockHeld={editLockHeld}
       />
@@ -2909,6 +2921,15 @@ async function patchPropertyNoLock(
  *   構造的にあり得ない(使えるときは呼ばれず、呼ばれるときは使えない死んだ
  *   最適化だった)。`composeEditLockedMessage` は常に1回問い合わせる。
  */
+/** 版の行き違いで断られたときに送り直すための材料(画面が持っていた物件と、選んだ値の名前)。 */
+export interface NoLockRetryContext {
+  /** 画面が持っていた物件(送る前に見ていた値)。 */
+  shown: object;
+  chosenLabel?: string | null;
+  /** 知らせを出したまま画面を最新にする取り直し(「読み込み中」にしない=知らせが消えない)。無ければ onRefresh。 */
+  refreshQuietly?: () => void;
+}
+
 export async function runNoLockPropertyPatch(
   propertyId: string,
   version: number,
@@ -2917,12 +2938,33 @@ export async function runNoLockPropertyPatch(
   setError: Dispatch<SetStateAction<string | null>>,
   onRefresh: () => void,
   seqRef: { current: number } = { current: 0 },
+  retry?: NoLockRetryContext,
 ): Promise<void> {
   const mySeq = ++seqRef.current;
   setSaving(true);
   setError(null);
   try {
-    await patchPropertyNoLock(propertyId, version, patch);
+    try {
+      await patchPropertyNoLock(propertyId, version, patch);
+    } catch (first) {
+      // 版の行き違い(作った直後の調査情報の自動取得・ほかの人の保存)。最新を読み直し、
+      // 送った欄がほかで変わっていなければ新しい版でもう1回だけ送る(2026-12-01 発注者)。
+      if (!retry || apiErrorCode(first) !== "VERSION_CONFLICT") throw first;
+      let latest: Record<string, unknown>;
+      try {
+        latest = (await fetchPropertyDetail(propertyId)) as unknown as Record<string, unknown>;
+      } catch {
+        throw first;
+      }
+      const decision = decideNoLockRetry(patch, retry.shown as Record<string, unknown>, latest);
+      if (!decision.retry) {
+        // 同じ欄がほかで変わっていた=送らない(黙って上書きしない)。画面を最新にして、選んだ値を添えて知らせる。
+        setError(noLockChangedMessage(decision.changedLabels, retry.chosenLabel));
+        (retry.refreshQuietly ?? onRefresh)();
+        return;
+      }
+      await patchPropertyNoLock(propertyId, decision.version, patch);
+    }
     onRefresh();
   } catch (err) {
     if (apiErrorCode(err) === "EDIT_LOCKED" && err instanceof Error) {
@@ -2948,11 +2990,13 @@ export async function runNoLockPropertyPatch(
 function CaseStatusField({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   editLockHeld,
 }: {
   property: ApiProperty;
   onRefresh: () => void;
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   /** 見ている側(仕様 6.3・Task 9)。物件が他の人の鍵ならプルダウンを止める。 */
   editLockHeld: boolean;
@@ -2972,6 +3016,7 @@ function CaseStatusField({
       setError,
       onRefresh,
       saveSeqRef,
+      { shown: property, chosenLabel: CASE_STATUS_LABELS[value] ?? value, refreshQuietly: onRefreshQuietly },
     );
 
   const label = CASE_STATUS_LABELS[property.caseStatus] ?? property.caseStatus;
@@ -3025,11 +3070,13 @@ function CaseStatusField({
 function IntroductionRouteField({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   editLockHeld,
 }: {
   property: ApiProperty;
   onRefresh: () => void;
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   /** 見ている側(仕様 6.3・Task 9)。物件が他の人の鍵ならプルダウンを止める。 */
   editLockHeld: boolean;
@@ -3049,6 +3096,11 @@ function IntroductionRouteField({
       setError,
       onRefresh,
       saveSeqRef,
+      {
+        shown: property,
+        chosenLabel: value ? (INTRODUCTION_ROUTE_LABELS[value] ?? value) : "未設定",
+        refreshQuietly: onRefreshQuietly,
+      },
     );
 
   const label = property.introductionRoute
@@ -3099,11 +3151,13 @@ function IntroductionRouteField({
 function BulkAssessmentSiteField({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   editLockHeld,
 }: {
   property: ApiProperty;
   onRefresh: () => void;
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   editLockHeld: boolean;
 }) {
@@ -3128,6 +3182,11 @@ function BulkAssessmentSiteField({
           setError,
           onRefresh,
           saveSeqRef,
+          {
+            shown: property,
+            chosenLabel: value ? (BULK_ASSESSMENT_SITE_LABELS[value] ?? value) : BULK_ASSESSMENT_SITE_NONE_LABEL,
+            refreshQuietly: onRefreshQuietly,
+          },
         )
       }
     />
