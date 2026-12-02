@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dealScopeOf,
   dealScopeOptions,
+  estimateBoundaryLabel,
   estimatedAssignments,
   filterByScope,
   parseScopeInput,
@@ -176,5 +177,24 @@ describe("仲介の取引も分ける(2026-11-24 発注者 案a)", () => {
     expect(quietUploadDealOf([buy], null)).toBeNull();
     expect(quietUploadDealOf(null, "bb")).toBeNull();
     expect(quietUploadDealOf([buy], "other")).toBeNull();
+  });
+});
+
+describe("推定の境目の言い方(説明文・2026-12-01 発注者)", () => {
+  const buy: ScopeDeal = { id: "bb", dealNo: "2026-0007", status: "settled", side: null, businessType: "brokerage", tradeSide: "buyer", settlementAt: "2026-06-10T01:00:00.000Z", createdAt: "2026-04-01T00:00:00.000Z" };
+  const sell: ScopeDeal = { id: "bs", dealNo: "2026-0012", status: "considering", side: null, businessType: "brokerage", tradeSide: "seller", settlementAt: null, createdAt: "2026-09-01T00:00:00.000Z" };
+  it("★買取再販は「仕入の決済日」", () => {
+    expect(estimateBoundaryLabel([sale, purchase])).toBe("仕入の決済日");
+  });
+  it("★仲介2件は先に作った取引の名前(購入仲介の決済日)。渡す順に左右されない", () => {
+    expect(estimateBoundaryLabel([sell, buy])).toBe("購入仲介の決済日");
+    expect(estimateBoundaryLabel([buy, sell])).toBe("購入仲介の決済日");
+    // 先に作ったのが売却仲介なら、その名前
+    expect(estimateBoundaryLabel([{ ...sell, createdAt: "2026-01-01T00:00:00.000Z" }, buy])).toBe("売却仲介の決済日");
+  });
+  it("仲介が入って3件以上は「前の取引の決済日」・中止した取引は数えない", () => {
+    const third = { ...sell, id: "bc", createdAt: "2026-10-01T00:00:00.000Z" };
+    expect(estimateBoundaryLabel([third, sell, buy])).toBe("前の取引の決済日");
+    expect(estimateBoundaryLabel([{ ...third, status: "cancelled" }, sell, buy])).toBe("購入仲介の決済日");
   });
 });

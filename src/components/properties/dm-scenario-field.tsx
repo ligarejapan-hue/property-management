@@ -17,11 +17,14 @@ import { dmScenarioFieldView, DM_SCENARIO_UNAVAILABLE_LABEL, DM_SCENARIO_UNAVAIL
 export default function DmScenarioField({
   property,
   onRefresh,
+  onRefreshQuietly,
   canWrite,
   editLockHeld,
 }: {
   property: { id: string; version: number; dmScenarioId: string | null; introductionRoute: string | null; propertyType: string | null };
   onRefresh: () => void;
+  /** 画面を「読み込み中」にしない取り直し(行き違いの知らせを消さない・2026-12-01)。 */
+  onRefreshQuietly?: () => void;
   canWrite: boolean;
   /** 見ている側。物件が他の人の鍵ならプルダウンを止める。 */
   editLockHeld: boolean;
@@ -51,6 +54,11 @@ export default function DmScenarioField({
       setError,
       onRefresh,
       saveSeqRef,
+      {
+        shown: property,
+        chosenLabel: value ? (options?.find((o) => o.id === value)?.name ?? null) : "自動",
+        refreshQuietly: onRefreshQuietly,
+      },
     );
     // 断られた(使えなくなった種類を選んでいた等)ときに、いまの選択肢へ揃える。
     void loadOptions();

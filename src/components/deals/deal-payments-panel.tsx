@@ -46,25 +46,33 @@ const conflictText = (e: unknown) =>
  * 入れた内容は、残金決済のご案内と書類確認書(契約時・決済時)の払い方の初期値に入る(書類の画面で直せる)。
  */
 export default function DealPaymentsPanel({
-  deal, calc, selfAccount, onSaved,
+  deal, calc, selfAccount, onSaved, justSaved = false, onDismissSaved,
 }: {
   deal: DealView;
   calc: DealCalc | null;
   /** 取引の設定の自社の口座(自社が受け取るお金の初期値)。 */
   selfAccount: BankAccount;
   onSaved: () => Promise<void>;
+  /**
+   * 保存した直後か(取引の画面が持つ印・2026-12-01)。保存のあと取引の画面が中身に合わせてこの部品を作り直すので、
+   * 部品の中だけで持つと「保存しました」が一瞬で消えていた。作り直された部品はこの印から出す。
+   */
+  justSaved?: boolean;
+  /** 次に何か入れたら印を消す(作り直されても「保存しました」が戻らないように)。 */
+  onDismissSaved?: () => void;
 }) {
   const rows = paymentRows(deal, calc);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(rows.map((r) => [r.key, draftFromRow(r)])));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(justSaved);
   const selfText = formatBankAccount(selfAccount);
 
   const draftOf = (r: PaymentRow): Draft => drafts[r.key] ?? draftFromRow(r);
   const update = (key: string, fn: (d: Draft) => Draft) => {
     setSaved(false);
+    onDismissSaved?.();
     setDrafts((ds) => {
       const r = rows.find((x) => x.key === key)!;
       return { ...ds, [key]: fn(ds[key] ?? draftFromRow(r)) };

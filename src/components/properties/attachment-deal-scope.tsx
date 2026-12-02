@@ -3,6 +3,7 @@ import {
   dealScopeOf,
   dealScopeOptions,
   estimatedAssignments,
+  estimateBoundaryLabel,
   filterByScope,
   type ScopeAttachment,
   type ScopeDeal,
@@ -61,7 +62,7 @@ export function DealScopeBar({
       {estimates > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
           <span>
-            取引が決まっていない添付が{estimates}件あります。仕入の決済日を境に推定した取引を「推定」と出しています。
+            取引が決まっていない添付が{estimates}件あります。{estimateBoundaryLabel(deals)}を境に推定した取引を「推定」と出しています。
           </span>
           <Button type="button" size="sm" variant="secondary" disabled={saving} loading={saving} loadingLabel="確定中" onClick={onConfirmEstimates} className="h-7 px-2 text-xs">
             推定どおりに確定
