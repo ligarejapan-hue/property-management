@@ -19,6 +19,16 @@ describe("取引で分ける部品", () => {
     for (const label of ["すべて", "売却 2026-0031", "仕入 2026-0012", "共通", "未区分"]) expect(html).toContain(label);
     expect(html).toContain("取引が決まっていない添付が1件あります");
     expect(html).toContain("推定どおりに確定");
+    expect(html).toContain("仕入の決済日を境に推定した取引");
+  });
+  it("★仲介の取引で分けている物件の説明文は「購入仲介の決済日」(仕入と言わない)", () => {
+    const buy: ScopeDeal = { id: "bb", dealNo: "2026-0007", status: "settled", side: null, businessType: "brokerage", tradeSide: "buyer", settlementAt: "2026-06-10T01:00:00.000Z", createdAt: "2026-04-01T00:00:00.000Z" };
+    const sell: ScopeDeal = { id: "bs", dealNo: "2026-0012", status: "considering", side: null, businessType: "brokerage", tradeSide: "seller", settlementAt: null, createdAt: "2026-09-01T00:00:00.000Z" };
+    const html = renderToStaticMarkup(
+      <DealScopeBar deals={[sell, buy]} items={[att()]} filter="all" onFilter={noop} onConfirmEstimates={noop} saving={false} />,
+    );
+    expect(html).toContain("購入仲介の決済日を境に推定した取引");
+    expect(html).not.toContain("仕入");
   });
   it("推定が無ければ確定のボタンを出さない", () => {
     const html = renderToStaticMarkup(

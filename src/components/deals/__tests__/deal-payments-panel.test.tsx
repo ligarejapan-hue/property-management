@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import DealPaymentsPanel from "../deal-payments-panel";
 import { computeDealCalc } from "@/lib/deals/calc/deal-calc";
@@ -97,5 +99,27 @@ describe("説明の文", () => {
     const html = render(base);
     expect(html).toContain("残金決済のご案内と書類確認書の払い方に最初から入ります");
     expect(html).not.toContain("準備チェックリスト");
+  });
+});
+
+describe("保存したあとの「保存しました」(2026-12-01 発注者「一瞬で消える」)", () => {
+  it("★保存のあと作り直された部品は、画面が持つ印(justSaved)から「保存しました」を出す", () => {
+    const d = { ...base };
+    const html = renderToStaticMarkup(
+      <DealPaymentsPanel deal={d} calc={calcOf(d)} selfAccount={SELF_ACC} onSaved={async () => {}} justSaved />,
+    );
+    expect(html).toContain("保存しました");
+    expect(render(d)).not.toContain("保存しました");
+  });
+
+  it("★取引の画面の配線: 印を画面が持ち、保存したら立てて読み直し、入力したら消す", () => {
+    const page = readFileSync(join(process.cwd(), "src/app/(dashboard)/deals/[id]/page.tsx"), "utf8");
+    const panel = page.slice(page.indexOf("<DealPaymentsPanel"), page.indexOf("/>", page.indexOf("<DealPaymentsPanel")));
+    expect(panel).toContain("justSaved={paymentsJustSaved}");
+    expect(panel).toContain("onDismissSaved={() => setPaymentsJustSaved(false)}");
+    expect(panel).toMatch(/onSaved=\{async \(\) => \{ setPaymentsJustSaved\(true\); await reload\(\); \}\}/);
+    const src = readFileSync(join(process.cwd(), "src/components/deals/deal-payments-panel.tsx"), "utf8");
+    expect(src).toMatch(/useState\(justSaved\)/);
+    expect(src).toMatch(/setSaved\(false\);\s*onDismissSaved\?\.\(\);/);
   });
 });

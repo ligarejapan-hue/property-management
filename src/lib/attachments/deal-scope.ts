@@ -89,6 +89,18 @@ function estimate(a: ScopeAttachment, deals: readonly ScopeDeal[]): DealScope {
   return purchase?.id ?? sale?.id ?? null;
 }
 
+/**
+ * 推定の境目の言い方(添付の取引の並びの説明文・2026-12-01 発注者)。estimate と同じ決まりで言い分ける。
+ * 買取再販=「仕入の決済日」。仲介が入る物件は作った順の前の取引が境=2件なら「購入仲介の決済日」のように名前で、3件以上は「前の取引の決済日」。
+ */
+export function estimateBoundaryLabel(deals: readonly ScopeDeal[]): string {
+  const split = splitDealsOf(deals);
+  if (!split.some(isBrokerage)) return "仕入の決済日";
+  if (split.length !== 2) return "前の取引の決済日";
+  const first = [...split].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))[0];
+  return `${dealKindLabel(first)}の決済日`;
+}
+
 /** 仲介が入る物件: 作った順に並べ、前の取引の決済日(無ければ次の取引を作った日)までは前の取引。 */
 function estimateByOrder(a: ScopeAttachment, split: readonly ScopeDeal[]): DealScope {
   const ordered = [...split].sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt));

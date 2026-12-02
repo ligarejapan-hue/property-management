@@ -64,6 +64,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   const [data, setData] = useState<DealDetailResponse | null>(null);
   const [caseStatusNotChanged, setCaseStatusNotChanged] = useState(false);
   const [calc, setCalc] = useState<DealCalc | null>(null);
+  // お金の受け渡しを保存した直後か(部品が作り直されても「保存しました」を残す・2026-12-01)。
+  const [paymentsJustSaved, setPaymentsJustSaved] = useState(false);
   const [options, setOptions] = useState<DealOptions | null>(null);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [selected, setSelected] = useState<DealTabKey>("basic");
@@ -212,7 +214,16 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           <DealSettlementPanel key={k([{ ...deal.settlementTerms, depositMode: null }, pickOverrides(deal.overrides, SETTLEMENT_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={reload} />
         </div>
         <div hidden={tab !== "payments"}>
-          <DealPaymentsPanel key={k([deal.payments ?? {}])} deal={deal} calc={calc} selfAccount={options?.selfBankAccount ?? EMPTY_BANK_ACCOUNT} onSaved={reload} />
+          <DealPaymentsPanel
+            key={k([deal.payments ?? {}])}
+            deal={deal}
+            calc={calc}
+            selfAccount={options?.selfBankAccount ?? EMPTY_BANK_ACCOUNT}
+            // 保存のあと作り直されても「保存しました」を残す(印は画面が持つ・2026-12-01)。
+            justSaved={paymentsJustSaved}
+            onDismissSaved={() => setPaymentsJustSaved(false)}
+            onSaved={async () => { setPaymentsJustSaved(true); await reload(); }}
+          />
         </div>
         {deal.hasOc && (
           <div hidden={tab !== "oc"}>
