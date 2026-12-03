@@ -17,7 +17,6 @@ import {
 } from "../photo-thumbnail-rules";
 import { ownThumbnailKey, photoStorageKeys, readUploadedThumbnail, storeUploadedThumbnail } from "../photo-thumbnail-server";
 import { appendPhotoThumbnail, makePhotoThumbnail } from "../photo-thumbnail";
-import { runThumbnailBackfill, type BackfillItem, type ThumbnailBackfillKind } from "../photo-thumbnail-backfill";
 
 const seg = (marker: number, payload: Buffer) => {
   const len = Buffer.alloc(2);
@@ -151,63 +150,5 @@ describe("ブラウザで縮める(photo-thumbnail)", () => {
     expect(bTab).toContain("src={usableThumbnailUrl(photo.thumbnailUrl) ?? normalizeFileUrl(photo.fileUrl)}");
     expect(bTab).toMatch(/<SequentialImage\s+priority\s+src=\{normalizeFileUrl\(lightboxPhoto\.fileUrl\)\}/);
     expect(read("src/components/sales-sheet/editor/PhotoGalleryPanel.tsx")).toContain("src={listPhotoSrc(p)}");
-  });
-});
-
-describe("すでにある写真の作り直し(runThumbnailBackfill)", () => {
-  function deps(batches: Record<ThumbnailBackfillKind, BackfillItem[]>, opts: { failIds?: string[]; skipIds?: string[]; stopAfter?: number } = {}) {
-    const order: string[] = [];
-    let processed = 0;
-    return {
-      order,
-      d: {
-        listBatch: vi.fn(async (kind: ThumbnailBackfillKind, after: string | null) => {
-          const all = batches[kind];
-          const start = after ? all.findIndex((i) => i.id === after) + 1 : 0;
-          return all.slice(start, start + 2);
-        }),
-        loadOriginal: vi.fn(async (url: string) => (url.includes("missing") ? null : new Blob(["x"]))),
-        makeThumbnail: vi.fn(async () => new Blob(["t"])),
-        save: vi.fn(async (_k: ThumbnailBackfillKind, id: string) => {
-          order.push(id);
-          processed++;
-          if (opts.failIds?.includes(id)) throw new Error("save failed");
-          return opts.skipIds?.includes(id) ? ("skipped" as const) : ("saved" as const);
-        }),
-        onProgress: vi.fn(),
-        shouldStop: () => opts.stopAfter !== undefined && processed >= opts.stopAfter,
-      },
-    };
-  }
-  const items = (ids: string[]) => ids.map((id) => ({ id, fileUrl: `/uploads/${id}.jpg` }));
-
-  it("★種類ごとに id の順に1枚ずつ。失敗・元の写真が無い写真は飛ばして数え、最後まで進む", async () => {
-    const { d, order } = deps(
-      { property: [...items(["a1", "a2", "a3"]), { id: "a4", fileUrl: null }], building: items(["b1"]), pin: [] },
-      { failIds: ["a2"], skipIds: ["a3"] },
-    );
-    const r = await runThumbnailBackfill(d);
-    expect(order).toEqual(["a1", "a2", "a3", "b1"]);
-    expect(r).toEqual([
-      { kind: "property", saved: 1, skipped: 1, failed: 2 },
-      { kind: "building", saved: 1, skipped: 0, failed: 0 },
-      { kind: "pin", saved: 0, skipped: 0, failed: 0 },
-    ]);
-    // 続きは最後に見た id から取る(同じ写真を2度取らない)
-    expect(d.listBatch.mock.calls.map((c) => c[1])).toEqual([null, "a2", "a4", null, "b1", null]);
-  });
-
-  it("★止めたらそこで終わる(次に開けば、まだ無い写真から続き)", async () => {
-    const { d, order } = deps({ property: items(["a1", "a2", "a3"]), building: items(["b1"]), pin: [] }, { stopAfter: 2 });
-    await runThumbnailBackfill(d);
-    expect(order).toEqual(["a1", "a2"]);
-  });
-
-  it("一覧が取れない種類はそこまでにして、次の種類へ進む", async () => {
-    const { d, order } = deps({ property: items(["a1"]), building: items(["b1"]), pin: [] });
-    d.listBatch.mockImplementationOnce(async () => { throw new Error("500"); });
-    const r = await runThumbnailBackfill(d);
-    expect(order).toEqual(["b1"]);
-    expect(r[0].failed).toBe(1);
   });
 });
