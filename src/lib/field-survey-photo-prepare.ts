@@ -9,9 +9,10 @@
  * 対応: アップロード前に端末内で JPEG へ変換・縮小して吸収する。
  * - 上限内の JPEG/PNG/WebP は無変換で通す (画質無劣化)
  * - それ以外は decode → canvas → JPEG 再エンコード (長辺・画質を段階的に縮小)
- * - decode できない端末 (例: Android Chrome は HEIC を decode 不可) では
- *   平易な日本語で各端末のカメラ設定 (iPhone=互換性優先 / Android=HEIF オフ)
- *   へ誘導する
+ * - ブラウザが HEIC/HEIF を読めない端末 (Windows・Android の Chrome/Edge など) では
+ *   heic-to (libheif) で JPEG にしてから同じ手順で縮める (2026-12-03 発注者承認)。
+ *   それでも読めないときだけ、平易な日本語で各端末のカメラ設定
+ *   (iPhone=互換性優先 / Android=HEIF オフ) へ誘導する
  *
  * 注意:
  * - canvas 再エンコードで EXIF は全て消える (GPS 含む)。サーバー側の
@@ -23,6 +24,7 @@
  */
 
 import { MAX_FILE_SIZE } from "@/lib/storage/types";
+import { convertHeifToJpegFile, isHeifPhoto } from "@/lib/heic-photo";
 
 /** 無変換で通す形式 (サーバーの EXIF strip が対応している形式)。 */
 export const PHOTO_PASS_THROUGH_MIMES = [
@@ -128,7 +130,7 @@ export async function prepareFieldSurveyPhotoForUpload(
   ) {
     return { ok: true, file, converted: false };
   }
-  const decoded = await decodeImage(file);
+  const decoded = (await decodeImage(file)) ?? (await decodeHeifWithLibheif(file));
   if (!decoded) {
     return {
       ok: false,
@@ -224,6 +226,26 @@ async function decodeImage(file: File): Promise<DecodedImage | null> {
     URL.revokeObjectURL(url);
     return null;
   }
+}
+
+/**
+ * ブラウザが読めなかった HEIC/HEIF を heic-to で JPEG にしてから読む。
+ * HEIC でなければ何もしない (heic-to も読み込まない)。
+ */
+async function decodeHeifWithLibheif(file: File): Promise<DecodedImage | null> {
+  if (!(await isHeifPhoto(file))) return null;
+  const jpeg = await convertHeifToJpegFile(file);
+  if (!jpeg) return null;
+  return decodeImage(jpeg);
+}
+
+/**
+ * 物件・棟・販売図面作成の写真を送る前の準備。HEIC/HEIF だけ JPEG に変える
+ * (ほかの写真は今までどおりそのまま送る=画質を落とさない)。
+ */
+export async function prepareHeifPhotoForUpload(file: File): Promise<PreparedPhoto> {
+  if (!(await isHeifPhoto(file))) return { ok: true, file, converted: false };
+  return prepareFieldSurveyPhotoForUpload(file);
 }
 
 /** canvas へ縮小描画して JPEG Blob を作る。作れない環境は null。 */

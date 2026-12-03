@@ -12,6 +12,14 @@ import {
 } from "@/lib/field-survey-photo-prepare";
 import { MAX_FILE_SIZE } from "@/lib/storage/types";
 
+// HEIC を読む部品(WebAssembly)は node では動かさない。読めない端末と同じく失敗させる
+// (heic-to で読めたときの流れは heic-photo.test.ts)。
+vi.mock("heic-to/next", () => ({
+  heicTo: async () => {
+    throw new Error("heic-to is not used in this test");
+  },
+}));
+
 interface FakeCtx {
   fillStyle: string;
   fillRect: ReturnType<typeof vi.fn>;

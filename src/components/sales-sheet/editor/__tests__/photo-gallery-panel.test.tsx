@@ -45,7 +45,8 @@ describe("PhotoGalleryPanel — SSR構造", () => {
     expect(html).toContain("ドラッグ＆ドロップ");
     expect(html).toContain("写真をアップロード");
     expect(html).toContain('type="file"');
-    expect(html).toContain('accept="image/*"');
+    // Windows で .heic が選択の画面に出るよう、拡張子も並べる(2026-12-03 HEIC 対応)。
+    expect(html).toContain('accept="image/*,.heic,.heif"');
     expect(html).toContain("multiple");
     expect(html).toContain("JPEG/PNG/WebP・1枚8MBまで・複数可");
     // 初期状態(uploading=false・uploadError=null)ではアップロード中表示やエラーは出ない

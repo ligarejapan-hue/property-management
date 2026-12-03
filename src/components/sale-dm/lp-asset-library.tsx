@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { uploadSaleDmLpAsset, LP_ASSET_URL, type SaleDmLpAsset } from "@/lib/api-client";
 import { prepareLpAssetForUpload } from "@/lib/lp-asset-prepare";
+import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
 
 /**
  * LP用の写真ライブラリ(全キャンペーン共通・設計 §2.3)。
@@ -25,7 +26,7 @@ export default function LpAssetLibrary({ open, onClose, onPick, assets, onAssets
 
   const addFiles = async (files: File[]) => {
     if (busy) return;
-    const images = files.filter((f) => f.type.startsWith("image/"));
+    const images = files.filter((f) => isPhotoCandidate(f));
     if (images.length === 0) { setError("画像ファイルを選んでください"); return; }
     setBusy(true);
     setError(null);
@@ -72,7 +73,7 @@ export default function LpAssetLibrary({ open, onClose, onPick, assets, onAssets
         <div className="space-y-2 text-xs text-gray-600 dark:text-gray-300">
           <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} placeholder="ラベル(任意・例: 会社の外観)" className="rounded border border-gray-300 px-2 py-1 text-xs" />
           <FileDropZone
-            accept="image/*"
+            accept={`image/*,${HEIF_ACCEPT_EXTENSIONS}`}
             multiple
             icon={ImagePlus}
             title={<>写真をここにドラッグ＆ドロップ（<strong>貼り付け Ctrl+V</strong> もできます）</>}
@@ -87,7 +88,7 @@ export default function LpAssetLibrary({ open, onClose, onPick, assets, onAssets
               ) : undefined
             }
           />
-          <p>iPhoneの写真(HEIC)はiPhone・iPad・Macのブラウザなら自動で変換されます。Windows/Androidでは JPEG に変換してから追加してください(iPhoneは「設定 &gt; カメラ &gt; フォーマット &gt; 互換性優先」にすると最初からJPEGで撮れます)。写真はどの形式でも端末側でJPEGに変換して登録します(長辺1600pxに縮小・透過は白・撮影情報は残しません)。</p>
+          <p>iPhoneの写真(HEIC)もそのまま追加できます(はじめての変換は数秒かかります)。写真はどの形式でも端末側でJPEGに変換して登録します(長辺1600pxに縮小・透過は白・撮影情報は残しません)。</p>
           {error && <p className="text-red-600">{error}</p>}
         </div>
         {assets.length === 0 ? (

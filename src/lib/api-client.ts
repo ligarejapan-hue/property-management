@@ -39,6 +39,7 @@ import type { DropTarget } from "./import-drop/detect";
 import type { CatalogSearchItem } from "@/lib/mansion-catalog/search";
 import type { FollowupView } from "@/lib/lead-followup/view";
 import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { prepareHeifPhotoForUpload } from "@/lib/field-survey-photo-prepare";
 
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 
@@ -3161,10 +3162,13 @@ export async function uploadBuildingPhoto(
       } satisfies BuildingPhotoData,
     };
   }
+  // HEIC/HEIF は送る前に JPEG に変える(どのブラウザでも表示・サムネイルができるように・2026-12-03)。
+  const prepared = await prepareHeifPhotoForUpload(file);
+  if (!prepared.ok) throw new Error(prepared.error);
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append("file", prepared.file);
   // 一覧用の小さな写真をブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
-  await appendPhotoThumbnail(formData, file);
+  await appendPhotoThumbnail(formData, prepared.file);
   if (caption?.trim()) formData.append("caption", caption.trim());
   // Content-Type は FormData の場合ブラウザが自動設定するため指定しない
   return apiFetch<{ data: BuildingPhotoData }>(
@@ -4000,10 +4004,17 @@ export async function uploadFile(
       },
     };
   }
+  // 写真の HEIC/HEIF は送る前に JPEG に変える(どのブラウザでも表示・サムネイルができるように・2026-12-03)。
+  let sendFile = file;
+  if (type === "photo") {
+    const prepared = await prepareHeifPhotoForUpload(file);
+    if (!prepared.ok) throw new Error(prepared.error);
+    sendFile = prepared.file;
+  }
   const formData = new FormData();
-  formData.append("file", file);
+  formData.append("file", sendFile);
   // 写真は一覧用の小さな写真もブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
-  if (type === "photo") await appendPhotoThumbnail(formData, file);
+  if (type === "photo") await appendPhotoThumbnail(formData, sendFile);
   if (type === "attachment" && options?.attachmentType) {
     formData.append("type", options.attachmentType);
   }

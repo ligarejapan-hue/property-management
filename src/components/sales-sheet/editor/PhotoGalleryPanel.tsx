@@ -15,6 +15,8 @@ import FileDropZone from "@/components/ui/file-drop-zone";
 import { Button } from "@/components/ui/button";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
+import { prepareHeifPhotoForUpload } from "@/lib/field-survey-photo-prepare";
 import { listPhotoSrc } from "@/lib/photo-thumbnail-rules";
 
 export interface GalleryPhoto {
@@ -97,7 +99,7 @@ const MAX_PHOTO_SIZE_MB = 8;
 
 function isValidPhotoFile(file: File): boolean {
   return (
-    file.type.startsWith("image/") &&
+    isPhotoCandidate(file) &&
     file.size > 0 &&
     file.size <= MAX_PHOTO_SIZE_MB * 1024 * 1024
   );
@@ -135,10 +137,17 @@ export async function uploadPhotoFiles(
       continue;
     }
     try {
+      // HEIC/HEIF は送る前に JPEG に変える(どのブラウザでも表示・サムネイルができるように・2026-12-03)。
+      const prepared = await prepareHeifPhotoForUpload(file);
+      if (!prepared.ok) {
+        failedCount += 1;
+        if (!firstErrorMessage) firstErrorMessage = prepared.error;
+        continue;
+      }
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", prepared.file);
       // 一覧用の小さな写真もブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
-      await appendPhotoThumbnail(formData, file);
+      await appendPhotoThumbnail(formData, prepared.file);
       // Content-Type はブラウザに multipart boundary を付与させるため手動指定しない。
       const res = await fetchImpl(`/api/properties/${propertyId}/photos`, {
         method: "POST",
@@ -259,7 +268,7 @@ export function PhotoGalleryPanel({
             ローカルからアップロード
           </h3>
           <FileDropZone
-            accept="image/*"
+            accept={`image/*,${HEIF_ACCEPT_EXTENSIONS}`}
             multiple
             title="写真をアップロード（ここにドラッグ＆ドロップ）"
             hint="JPEG/PNG/WebP・1枚8MBまで・複数可"

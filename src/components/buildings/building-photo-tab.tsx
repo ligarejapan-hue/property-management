@@ -25,6 +25,7 @@ import {
 import { normalizeFileUrl } from "@/lib/url-normalize";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
+import { HEIF_ACCEPT_EXTENSIONS } from "@/lib/heic-photo";
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("ja-JP", {
@@ -217,7 +218,7 @@ export default function BuildingPhotoTab({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+        accept={`image/jpeg,image/png,image/webp,image/heic,image/heif,${HEIF_ACCEPT_EXTENSIONS}`}
         className="hidden"
         onChange={handleFileChange}
       />
@@ -267,7 +268,7 @@ export default function BuildingPhotoTab({
       <FileDropZone
         size={photos.length === 0 ? "lg" : "sm"}
         icon={photos.length === 0 ? Camera : Upload}
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+        accept={`image/jpeg,image/png,image/webp,image/heic,image/heif,${HEIF_ACCEPT_EXTENSIONS}`}
         disabled={uploading}
         title={photos.length === 0 ? "棟写真はありません。写真をここにドラッグ＆ドロップ" : "写真をここにドラッグ＆ドロップ"}
         hint="外観・エントランス・館銘板など（JPEG / PNG / WebP / HEIC）"

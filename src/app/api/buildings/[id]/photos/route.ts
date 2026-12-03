@@ -1,3 +1,4 @@
+import { HEIF_UPLOAD_REJECTED_MESSAGE, isHeifUpload } from "@/lib/heic-photo-rules";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -110,6 +111,11 @@ export async function POST(
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    // HEIC/HEIF はそのまま保存しない(Safari 以外で表示できない・撮影場所も残る)。
+    // 画面は送る前に JPEG に変える(2026-12-03)。ここに来るのは古い画面のままのときなど。
+    if (isHeifUpload({ type: mimeType, name: fileName, head: buffer.subarray(0, 16) })) {
+      throw new ApiError(422, HEIF_UPLOAD_REJECTED_MESSAGE, "VALIDATION_ERROR");
+    }
     const ext = fileName.split(".").pop() ?? "jpg";
     // key に randomUUID を含め、同一棟・同一ミリ秒の upload でも衝突しない
     // （key 非再利用は /uploads の key 由来 ETag/304 の前提。uploads-etag.ts 参照）。

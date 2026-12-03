@@ -26,6 +26,7 @@ import {
   type FieldSurveyPinType,
 } from "@/lib/field-survey-pin-util";
 import { FIELD_SURVEY_MEMO_MAX_LEN } from "@/lib/field-survey-constants";
+import { HEIF_ACCEPT_EXTENSIONS } from "@/lib/heic-photo";
 
 interface PinCreateModalProps {
   /** 地図クリック / 現在地で確定した座標。表示専用。 */
@@ -323,7 +324,7 @@ export default function PinCreateModal({
           <input
             ref={galleryInputRef}
             type="file"
-            accept="image/*"
+            accept={`image/*,${HEIF_ACCEPT_EXTENSIONS}`}
             className="hidden"
             data-testid="pin-create-photo-file-input"
             onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
