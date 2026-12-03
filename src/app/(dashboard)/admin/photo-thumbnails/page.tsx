@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { makePhotoThumbnail } from "@/lib/photo-thumbnail";
 import { PHOTO_THUMBNAIL_FIELD } from "@/lib/photo-thumbnail-rules";
-import { normalizeFileUrl } from "@/lib/url-normalize";
 import {
   THUMBNAIL_BACKFILL_KINDS,
   THUMBNAIL_BACKFILL_KIND_LABELS,
@@ -58,7 +57,9 @@ export default function AdminPhotoThumbnailsPage() {
           return ((await res.json()) as { data: { items: BackfillItem[] } }).data.items;
         },
         loadOriginal: async (fileUrl) => {
-          const res = await fetch(normalizeFileUrl(fileUrl), { cache: "no-store" });
+          // サーバーが確かめた保存名から組み立てた /uploads/<key> だけを取りに行く(DB の生の URL は使わない)。
+          if (!/^\/uploads\/[A-Za-z0-9/_.-]+$/.test(fileUrl) || fileUrl.includes("..")) return null;
+          const res = await fetch(fileUrl, { cache: "no-store" });
           return res.ok ? await res.blob() : null;
         },
         makeThumbnail: makePhotoThumbnail,

@@ -178,9 +178,16 @@ describe("すでにある写真の作り直し(/api/admin/photo-thumbnails)", ()
     expect(counts.data.counts).toEqual({ property: 3, building: 1, pin: 0 });
     expect(pm.propertyPhoto.count.mock.calls[0][0]).toEqual({ where: { thumbnailUrl: null, fileUrl: { startsWith: "/uploads/" } } });
 
-    pm.propertyPhoto.findMany.mockResolvedValue([{ id: PHOTO_ID, fileUrl: "/uploads/properties/p-1/photos/1.jpg" }]);
+    pm.propertyPhoto.findMany.mockResolvedValue([
+      { id: PHOTO_ID, fileUrl: "/uploads/properties/p-1/photos/1.jpg", propertyId: "p-1" },
+      { id: "22222222-2222-3333-4444-555555555555", fileUrl: "/uploads/properties/p-1/photos/%2e%2e/%2e%2e/p-9/attachments/a.jpg", propertyId: "p-1" },
+    ]);
     const list = await getBackfill(new Request(`http://x/api/admin/photo-thumbnails?kind=property&after=${PHOTO_ID}`) as unknown as NextRequest);
-    expect((await list.json()).data.items).toHaveLength(1);
+    // 取りに行く URL は確かめた保存名から組み立て直したものだけ。置き場の外・符号化入りは null(飛ばす)
+    expect((await list.json()).data.items).toEqual([
+      { id: PHOTO_ID, fileUrl: "/uploads/properties/p-1/photos/1.jpg" },
+      { id: "22222222-2222-3333-4444-555555555555", fileUrl: null },
+    ]);
     expect(pm.propertyPhoto.findMany.mock.calls[0][0]).toMatchObject({ where: { id: { gt: PHOTO_ID } }, orderBy: { id: "asc" } });
     expect((await getBackfill(new Request("http://x/api/admin/photo-thumbnails?kind=evil") as unknown as NextRequest)).status).toBe(422);
   });

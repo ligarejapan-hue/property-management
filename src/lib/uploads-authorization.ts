@@ -119,6 +119,11 @@ export interface AuthorizeUploadAccessArgs {
    * 場合に registry_pdf:download も要求するかどうかの gate に使う。既定 false（preview 扱い）。
    */
   downloadIntent?: boolean;
+  /**
+   * 内部用: サムネイルの key を確かめる途中で、元の写真の key を確かめているとき true(入れ子にしない)。
+   * 呼び出し側は渡さない。
+   */
+  checkingThumbnailOriginal?: boolean;
 }
 
 const UPLOADS_PREFIX = "/uploads/";
@@ -240,6 +245,8 @@ export async function authorizeUploadAccess(
    * (削除済みの書類が「あること」を、権限の無い人に推測させない=従来の方針のまま)。
    */
   let blockedAsNotFound = false;
+  /** このリクエストの key がサムネイルだった写真の、元の写真の key(元の写真の確かめ結果を重ねる)。 */
+  const thumbnailOriginalKeys = new Set<string>();
 
   // 物件・棟の写真は fileUrl / thumbnailUrl(一覧用の小さな写真・2026-12-03 案A)のどちらの key でも認可する。
   // サムネイルは「元の写真名-thumb.jpg」(サーバーが決めた名前)と一致するときだけ数える(昔の入口で好きな URL を
@@ -254,7 +261,11 @@ export async function authorizeUploadAccess(
     select: { propertyId: true, fileUrl: true, thumbnailUrl: true },
   });
   for (const p of photos) {
-    if (resolveStoredFileUrlToKey(p.fileUrl) !== key && !isOwnThumbnailKey(p, key, "property", p.propertyId)) continue;
+    const pFileKey = resolveStoredFileUrlToKey(p.fileUrl);
+    if (pFileKey !== key) {
+      if (!isOwnThumbnailKey(p, key, "property", p.propertyId) || pFileKey === null) continue;
+      thumbnailOriginalKeys.add(pFileKey);
+    }
     decisions.push(
       await authorizePropertyAccess(p.propertyId, session, permissions, db),
     );
@@ -270,7 +281,11 @@ export async function authorizeUploadAccess(
     select: { buildingId: true, fileUrl: true, thumbnailUrl: true },
   });
   for (const b of buildingPhotos) {
-    if (resolveStoredFileUrlToKey(b.fileUrl) !== key && !isOwnThumbnailKey(b, key, "building", b.buildingId)) continue;
+    const bFileKey = resolveStoredFileUrlToKey(b.fileUrl);
+    if (bFileKey !== key) {
+      if (!isOwnThumbnailKey(b, key, "building", b.buildingId) || bFileKey === null) continue;
+      thumbnailOriginalKeys.add(bFileKey);
+    }
     decisions.push(
       hasPermission(permissions, "property", "read") ? "ok" : "forbidden",
     );
@@ -389,6 +404,26 @@ export async function authorizeUploadAccess(
     }
     // 未知 targetType は安全側で forbidden（bypass 防止）
     decisions.push("forbidden");
+  }
+
+  // サムネイルには、元の写真の確かめ結果をそのまま重ねる(@codex P1)。元の写真が守られた添付(反響資料など)や
+  // 別の物件にも登録されていて「見てはいけない」なら、サムネイルも見せない。さらに、元の写真が添付としても
+  // 登録されているときは、配り方(キャッシュさせない・記録)を守る道が無いのでサムネイルは出さない(404)。
+  if (!args.checkingThumbnailOriginal) {
+    for (const originalKey of thumbnailOriginalKeys) {
+      const d = await authorizeUploadAccess({ ...args, key: originalKey, checkingThumbnailOriginal: true });
+      if (d === "forbidden") decisions.push("forbidden");
+      else if (d === "not_found") blockedAsNotFound = true;
+      else decisions.push("ok");
+      const attachmentRefs = await db.attachment.findMany({
+        where: { fileUrl: { contains: escapePrismaLikePattern(originalKey) } },
+        select: { fileUrl: true },
+      });
+      if (attachmentRefs.some((a) => resolveStoredFileUrlToKey(a.fileUrl) === originalKey)) blockedAsNotFound = true;
+    }
+  } else if (thumbnailOriginalKeys.size > 0) {
+    // 元の写真の確かめの中で、さらにサムネイルとして当たった(名前が偶然そろった)ものは数えない。
+    blockedAsNotFound = true;
   }
 
   // 優先順: forbidden > (保護に当たる=not_found) > ok > not_found

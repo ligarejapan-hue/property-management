@@ -41,12 +41,23 @@ async function countMissing(kind: ThumbnailBackfillKind): Promise<number> {
   return prisma.fieldSurveyPinPhoto.count({ where: MISSING });
 }
 
-async function listMissing(kind: ThumbnailBackfillKind, after: string | null) {
+/**
+ * サムネイルの無い写真を id の順に少しずつ。返す fileUrl は、確かめた保存名から組み立て直した `/uploads/<key>` だけ
+ * (DB の生の URL をブラウザに取りに行かせない)。自分の置き場の外・名前の形が違う行は、続きの位置(id)だけ返して飛ばす。
+ */
+async function listMissing(kind: ThumbnailBackfillKind, after: string | null): Promise<{ id: string; fileUrl: string | null }[]> {
   const where = after ? { ...MISSING, id: { gt: after } } : MISSING;
-  const args = { where, select: { id: true, fileUrl: true }, orderBy: { id: "asc" as const }, take: PHOTO_THUMBNAIL_BACKFILL_BATCH };
-  if (kind === "property") return prisma.propertyPhoto.findMany(args);
-  if (kind === "building") return prisma.buildingPhoto.findMany(args);
-  return prisma.fieldSurveyPinPhoto.findMany(args);
+  const base = { where, orderBy: { id: "asc" as const }, take: PHOTO_THUMBNAIL_BACKFILL_BATCH };
+  const rows: { id: string; fileUrl: string; parentId: string }[] =
+    kind === "property"
+      ? (await prisma.propertyPhoto.findMany({ ...base, select: { id: true, fileUrl: true, propertyId: true } })).map((r) => ({ id: r.id, fileUrl: r.fileUrl, parentId: r.propertyId }))
+      : kind === "building"
+        ? (await prisma.buildingPhoto.findMany({ ...base, select: { id: true, fileUrl: true, buildingId: true } })).map((r) => ({ id: r.id, fileUrl: r.fileUrl, parentId: r.buildingId }))
+        : (await prisma.fieldSurveyPinPhoto.findMany({ ...base, select: { id: true, fileUrl: true, pinId: true } })).map((r) => ({ id: r.id, fileUrl: r.fileUrl, parentId: r.pinId }));
+  return rows.map((r) => {
+    const key = extractStorageKeyFromUrl(r.fileUrl);
+    return { id: r.id, fileUrl: key && isUnderOwnPhotoPrefix(kind, r.parentId, key) ? `/uploads/${key}` : null };
+  });
 }
 
 /** 写真の行と、その持ち主(物件・棟・ピン)の id。 */

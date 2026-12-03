@@ -205,6 +205,40 @@ describe("authorizeUploadAccess", () => {
       ).toBe("not_found");
     });
 
+    it("★元の写真が守られた添付としても登録されていたら、サムネイルは出さない(元の確かめを重ねる・@codex P1)", async () => {
+      const prisma = makeDb({
+        photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }],
+        attachments: [{ fileUrl, isDeleted: false, targetType: "property", targetId: "p1", propertyId: "p1", type: "referral" }],
+        properties: props,
+      });
+      // 元の写真(反響資料)を開けない人には、サムネイルも見せない
+      expect(await authorizeUploadAccess({ key: thumbKey, session: admin, permissions: permsWithOwnerRead, prisma })).toBe("forbidden");
+    });
+
+    it("★元の写真が(守られていない)添付としても登録されていたら、配り方を守れないのでサムネイルは 404", async () => {
+      const prisma = makeDb({
+        photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }],
+        attachments: [{ fileUrl, isDeleted: false, targetType: "property", targetId: "p1", propertyId: "p1", type: "general" }],
+        properties: props,
+      });
+      expect(await authorizeUploadAccess({ key: fileUrl.replace("/uploads/", ""), session: admin, permissions: permsWithOwnerRead, prisma })).toBe("ok");
+      expect(await authorizeUploadAccess({ key: thumbKey, session: admin, permissions: permsWithOwnerRead, prisma })).toBe("not_found");
+    });
+
+    it("★元の写真が別の物件にも登録されていて見てはいけないなら、サムネイルも forbidden(元の確かめを重ねる)", async () => {
+      const prisma = makeDb({
+        photos: [
+          { fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` },
+          { fileUrl, propertyId: "p2" },
+        ],
+        properties: [
+          { id: "p1", createdBy: fieldStaff.id, assignedTo: null },
+          { id: "p2", createdBy: "u-x", assignedTo: null },
+        ],
+      });
+      expect(await authorizeUploadAccess({ key: thumbKey, session: fieldStaff, permissions: permsWithPropertyRead, prisma })).toBe("forbidden");
+    });
+
     it("棟の写真のサムネイルも property:read で見られ、無ければ forbidden", async () => {
       const prisma = makeDb({
         bPhotos: [{ fileUrl: "/uploads/buildings/b1/photos/2.png", buildingId: "b1", thumbnailUrl: "/uploads/buildings/b1/photos/2-thumb.jpg" }],

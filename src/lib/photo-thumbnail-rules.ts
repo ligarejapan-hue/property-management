@@ -53,9 +53,15 @@ export function ownPhotoKeyPrefix(kind: PhotoOwnerKind, parentId: string): strin
  *   サムネイルは作らない・認めない(作ると、守られた画像の縮小コピーが「見てはいけない」判定を通らずに出てしまう)。
  */
 export function isUnderOwnPhotoPrefix(kind: PhotoOwnerKind, parentId: string, key: string): boolean {
-  if (!parentId || key.includes("..")) return false;
-  return key.startsWith(ownPhotoKeyPrefix(kind, parentId));
+  if (!parentId) return false;
+  const prefix = ownPhotoKeyPrefix(kind, parentId);
+  if (!key.startsWith(prefix)) return false;
+  // ⚠置き場の直下の、英数字・ハイフン・点だけの名前に限る(上げる入口が作る名前は必ずこの形)。
+  //   「%2e%2e」「%2f」などの符号化や「..」「\」を含む名前は、確かめた場所と実際に読まれる場所が
+  //   食い違うおそれがあるので認めない(セキュリティ点検)。
+  return SAFE_PHOTO_FILE_NAME.test(key.slice(prefix.length));
 }
+const SAFE_PHOTO_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$/;
 
 /** JPEG の先頭のしるし(FF D8 FF)か。 */
 export function looksLikeJpeg(bytes: Uint8Array): boolean {

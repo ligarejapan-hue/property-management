@@ -22,7 +22,8 @@ export function isThumbnailBackfillKind(v: string): v is ThumbnailBackfillKind {
 
 export interface BackfillItem {
   id: string;
-  fileUrl: string;
+  /** サーバーが確かめた保存名から組み立てた `/uploads/<key>`。作れない行(置き場の外など)は null=飛ばす。 */
+  fileUrl: string | null;
 }
 
 export interface BackfillProgress {
@@ -66,7 +67,7 @@ export async function runThumbnailBackfill(
         if (deps.shouldStop()) return results;
         after = item.id;
         try {
-          const original = await deps.loadOriginal(item.fileUrl);
+          const original = item.fileUrl ? await deps.loadOriginal(item.fileUrl) : null;
           const thumb = original ? await deps.makeThumbnail(original) : null;
           if (!thumb) {
             progress.failed += 1;

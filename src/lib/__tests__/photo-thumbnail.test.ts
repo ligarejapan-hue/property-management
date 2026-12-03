@@ -65,6 +65,11 @@ describe("サムネイルの決まり(photo-thumbnail-rules)", () => {
     expect(isUnderOwnPhotoPrefix("pin", "x", "field-survey/pins/x/photos/u.jpg")).toBe(true);
     expect(isUnderOwnPhotoPrefix("pin", "x", "field-survey/pins/x/photos/../../y/photos/u.jpg")).toBe(false);
     expect(isUnderOwnPhotoPrefix("property", "", "properties//photos/1.jpg")).toBe(false);
+    // 符号化・入れ子・区切りの紛れ込みは認めない(確かめた場所と読まれる場所が食い違わないように)
+    for (const bad of ["properties/p1/photos/%2e%2e/%2e%2e/p9/attachments/a.jpg", "properties/p1/photos/sub/a.jpg", "properties/p1/photos/a%2fb.jpg", "properties/p1/photos/..", "properties/p1/photos/.a.jpg", "properties/p1/photos/a\\b.jpg"]) {
+      expect(isUnderOwnPhotoPrefix("property", "p1", bad), bad).toBe(false);
+    }
+    expect(isUnderOwnPhotoPrefix("property", "p1", "properties/p1/photos/1750000000000-0f8e2c1a-1111-2222-3333-444455556666.jpeg")).toBe(true);
   });
 
   it("JPEG の先頭のしるしを見る", () => {
@@ -178,7 +183,7 @@ describe("すでにある写真の作り直し(runThumbnailBackfill)", () => {
 
   it("★種類ごとに id の順に1枚ずつ。失敗・元の写真が無い写真は飛ばして数え、最後まで進む", async () => {
     const { d, order } = deps(
-      { property: [...items(["a1", "a2", "a3"]), { id: "a4", fileUrl: "/uploads/missing.jpg" }], building: items(["b1"]), pin: [] },
+      { property: [...items(["a1", "a2", "a3"]), { id: "a4", fileUrl: null }], building: items(["b1"]), pin: [] },
       { failIds: ["a2"], skipIds: ["a3"] },
     );
     const r = await runThumbnailBackfill(d);
