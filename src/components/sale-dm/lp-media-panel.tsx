@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Copy, Image as ImageIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SequentialImage } from "@/components/ui/sequential-image";
 import {
   fetchSaleDmLpAssets, LP_ASSET_URL,
   type LpMediaApi, type SaleDmLpAsset, type SaleDmLpMediaPlan, type SaleDmLpMediaResponse,
@@ -97,8 +98,8 @@ export default function LpMediaPanel({ api, label, onClose }: { api: LpMediaApi;
     if (!a) return <span className="text-red-600">(削除された写真)</span>;
     if (!a.referenced) return <span className="inline-flex h-16 w-28 items-center justify-center rounded bg-gray-100 text-center text-[10px] text-gray-500">{a.label ?? "写真"}(保存後に見本)</span>;
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} className="h-16 w-28 rounded object-cover" />
+      // 段ごとの写真も1枚ずつ順番に読む(2026-12-03)。図(figureDataUrl)は読み込みが無いのでそのまま。
+      <SequentialImage src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} wrapperClassName="h-16 w-28 shrink-0 rounded" className="h-16 w-28 rounded object-cover" />
     );
   };
   const clearSection = (heading: string) => { if (!plan) return; setPlan(setSectionChoice(plan, heading, { kind: "none" })); };

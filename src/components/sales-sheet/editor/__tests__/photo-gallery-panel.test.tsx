@@ -5,6 +5,8 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { PhotoGalleryPanel, photoAlt, PhotoGrid, uploadPhotoFiles } from "../PhotoGalleryPanel";
 
 const galleryPhoto = (over: Record<string, unknown>) => ({
@@ -52,14 +54,18 @@ describe("PhotoGalleryPanel — SSR構造", () => {
 });
 
 describe("PhotoGrid — 追加可否（@codex対応）", () => {
-  it("data-photo-grid を描画し、画像は認可済み fileUrl を lazy 読み込みする", () => {
+  it("data-photo-grid を描画し、画像は認可済み fileUrl を、画面に近づいてから1枚ずつ読む(2026-12-03)", () => {
     const html = renderToStaticMarkup(
       <PhotoGrid photos={[galleryPhoto({ fileUrl: "/uploads/a/1.jpg", thumbnailUrl: "/property-management/x/t.jpg" })]} onPick={() => {}} />,
     );
     expect(html).toContain("data-photo-grid");
-    expect(html).toContain('loading="lazy"');
-    expect(html).toContain("/uploads/a/1.jpg"); // fileUrl を表示（thumbnailUrl は使わない）
+    // 最初は待ちの枠(src は順番が来てから入れる=画面外の先読みをしない)
+    expect(html).toContain('data-seq-image="pending"');
     expect(html).not.toContain("/property-management/x/t.jpg"); // 未認可 thumbnail を出さない
+    // 渡す src は fileUrl（thumbnailUrl は使わない）
+    const src = readFileSync(join(process.cwd(), "src/components/sales-sheet/editor/PhotoGalleryPanel.tsx"), "utf8");
+    expect(src).toMatch(/<SequentialImage\s+src=\{p\.fileUrl\}/);
+    expect(src).not.toContain("thumbnailUrl}");
   });
 
   it("/uploads/ の写真は追加可能（disabled でない）", () => {

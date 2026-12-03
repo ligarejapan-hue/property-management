@@ -42,6 +42,7 @@ import {
   type PinPhoto,
 } from "@/components/field-survey/use-field-survey-pin-photo-mutations";
 import ConvertPinToPropertyModal from "@/components/field-survey/convert-pin-to-property-modal";
+import { SequentialImage } from "@/components/ui/sequential-image";
 
 interface PinDetailPanelProps {
   pinId: string;
@@ -713,14 +714,14 @@ function PinPhotoSection({
                     プレビューを表示できません
                   </span>
                 ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  // thumbnailUrl が null の場合は原本 (/uploads 原寸) に fallback するため、
+                  // 画面外サムネの先読みを抑止する（F11 uploads 配信負荷・C前段）。
+                  // 2026-12-03: 画面に近づいてから、1枚ずつ順番に読む部品に置き換え。
+                  <SequentialImage
                     src={p.thumbnailUrl ?? p.fileUrl}
                     alt="調査ピンの写真"
                     onError={() => markBroken(p.id)}
-                    // thumbnailUrl が null の場合は原本 (/uploads 原寸) に fallback するため、
-                    // 画面外サムネの先読みを抑止する（F11 uploads 配信負荷・C前段）。
-                    loading="lazy"
+                    wrapperClassName="h-full w-full"
                     className="h-full w-full object-cover"
                   />
                 )}
@@ -767,11 +768,14 @@ function PinPhotoSection({
           data-testid="pin-photo-preview"
           className="mt-2 rounded border border-gray-200 dark:border-gray-800 p-1"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          {/* 拡大表示は順番待ちを飛ばしてすぐ読む。 */}
+          <SequentialImage
+            priority
             src={preview.fileUrl}
             alt="調査ピンの写真 (プレビュー)"
             onError={() => markBroken(preview.id)}
+            wrapperClassName="w-full"
+            pendingClassName="min-h-32"
             className="max-h-64 w-full object-contain"
           />
           {/* data-ui=raw: 拡大表示の下の下線リンク(文字だけの閉じる) */}

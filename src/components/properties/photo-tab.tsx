@@ -23,6 +23,7 @@ import {
   uploadFile,
 } from "@/lib/api-client";
 import { normalizeFileUrl } from "@/lib/url-normalize";
+import { SequentialImage } from "@/components/ui/sequential-image";
 import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
 
 interface Photo {
@@ -372,12 +373,12 @@ export default function PhotoTab({
                   className={`block aspect-square w-full overflow-hidden ${isPlaceholder ? getPlaceholderColor(index) : "bg-gray-100 dark:bg-gray-800"} cursor-pointer`}
                 >
                   {!isPlaceholder ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    // 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。
+                    <SequentialImage
                       src={url}
                       alt={photo.caption ?? photo.fileName ?? "写真"}
+                      wrapperClassName="h-full w-full"
                       className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                      loading="lazy"
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center">
@@ -537,10 +538,13 @@ export default function PhotoTab({
                 const url = getPhotoUrl(lightboxPhoto);
                 const isReal = !!url && !url.startsWith("/mock/");
                 return isReal ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  // 拡大表示は順番待ちを飛ばしてすぐ読む。
+                  <SequentialImage
+                    priority
                     src={url}
                     alt={lightboxPhoto.caption ?? lightboxPhoto.fileName ?? "写真"}
+                    wrapperClassName="w-full"
+                    pendingClassName="min-h-[40vh]"
                     className="max-h-[80vh] w-full object-contain"
                   />
                 ) : (

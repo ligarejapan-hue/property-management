@@ -69,7 +69,8 @@ describe("完成待ち: 現地写真サムネイル (場所特定)", () => {
       /\{photoShown && r\.coverPhotoUrl && !photoBroken &&[\s\S]{0,200}?data-testid="candidate-photo-view"/,
     );
     expect(QUEUE).toMatch(/src=\{r\.coverPhotoUrl\}/);
-    expect(QUEUE).toMatch(/loading="lazy"/);
+    // 2026-12-03: 何行も開いたときは1枚ずつ順番に読む部品(画面に近づくまで src を入れない)。
+    expect(QUEUE).toMatch(/<SequentialImage\s+src=\{r\.coverPhotoUrl\}/);
     expect(QUEUE).toMatch(/onError=\{\(\) => markThumbBroken\(r\.id\)\}/);
     // 表示状態は Set で管理し、読込のたびにリセット (前回の展開を持ち越さない)
     expect(QUEUE).toMatch(/shownPhotoIds/);

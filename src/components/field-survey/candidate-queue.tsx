@@ -24,6 +24,7 @@ import {
   msUntilNextJstMidnight,
   CANDIDATE_LIST_LIMIT,
 } from "@/lib/field-survey-candidate-util";
+import { SequentialImage } from "@/components/ui/sequential-image";
 
 /**
  * 事務所向け「物件化の完成待ち」一覧。
@@ -685,12 +686,13 @@ export default function CandidateQueue({
                     に入れる = 表示していない行は原寸を落とさない)。 */}
                 {photoShown && r.coverPhotoUrl && !photoBroken && (
                   <div data-testid="candidate-photo-view" className="mt-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    {/* 何行も開いたときは1枚ずつ順番に読む(2026-12-03)。 */}
+                    <SequentialImage
                       src={r.coverPhotoUrl}
                       alt="現地写真"
-                      loading="lazy"
                       onError={() => markThumbBroken(r.id)}
+                      wrapperClassName="w-fit max-w-full rounded"
+                      pendingClassName="h-32 w-48"
                       className="max-h-48 w-auto max-w-full rounded border border-gray-200 object-contain dark:border-gray-800"
                     />
                     {photoCount > 1 && (
