@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isSafeImageSrc } from "@/lib/sales-sheet/css-safety";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { Button } from "@/components/ui/button";
+import { SequentialImage } from "@/components/ui/sequential-image";
 
 export interface GalleryPhoto {
   id: string;
@@ -62,12 +63,12 @@ export function PhotoGrid({
             }`}
           >
             {/* thumbnailUrl は /uploads 認可(PropertyPhoto は fileUrl のみ逆引き)対象外ゆえ
-                proxy せず、認可済みの fileUrl で表示。多数写真での一括取得を避け lazy 読み込み。 */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+                proxy せず、認可済みの fileUrl で表示。多数写真での一括取得を避け、
+                画面に近づいてから1枚ずつ順番に読む(2026-12-03)。 */}
+            <SequentialImage
               src={p.fileUrl}
               alt={photoAlt(p) ?? ""}
-              loading="lazy"
+              wrapperClassName="h-full w-full"
               className="h-full w-full object-cover"
             />
           </button>

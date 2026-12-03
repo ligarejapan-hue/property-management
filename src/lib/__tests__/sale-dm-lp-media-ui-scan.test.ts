@@ -14,7 +14,8 @@ describe("LP写真の画面: 公開口だけを使い、生HTMLを流し込ま�
       expect(src).not.toContain("/uploads/");
       expect(src).not.toContain("dangerouslySetInnerHTML");
       expect(src).not.toContain("createObjectURL");
-      const imgTags = [...src.matchAll(/<img\b/g)];
+      // 2026-12-03: 写真は SequentialImage(1枚ずつ順番に読む <img>)で出す。どちらも src={…} の決まりは同じ。
+      const imgTags = [...src.matchAll(/<(?:img|SequentialImage)\b/g)];
       const srcAttrs = [...src.matchAll(/\bsrc=\{([^}]+)\}/g)];
       expect(imgTags.length).toBeGreaterThan(0);
       // <img> の数と src={…} の数が一致すること(素の src="…" が紛れていない確認)。

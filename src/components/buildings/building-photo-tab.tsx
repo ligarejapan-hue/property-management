@@ -23,6 +23,7 @@ import {
   type BuildingPhotoData,
 } from "@/lib/api-client";
 import { normalizeFileUrl } from "@/lib/url-normalize";
+import { SequentialImage } from "@/components/ui/sequential-image";
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("ja-JP", {
@@ -290,12 +291,12 @@ export default function BuildingPhotoTab({
                 }}
                 className="block aspect-square w-full overflow-hidden bg-gray-100 dark:bg-gray-800"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                {/* 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。 */}
+                <SequentialImage
                   src={normalizeFileUrl(photo.fileUrl)}
                   alt={photo.caption ?? photo.fileName}
+                  wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                  loading="lazy"
                 />
               </button>
 
@@ -445,10 +446,13 @@ export default function BuildingPhotoTab({
               <X className="h-5 w-5" />
             </button>
             <div className="overflow-hidden rounded-lg bg-black shadow-2xl">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              {/* 拡大表示は順番待ちを飛ばしてすぐ読む。 */}
+              <SequentialImage
+                priority
                 src={normalizeFileUrl(lightboxPhoto.fileUrl)}
                 alt={lightboxPhoto.caption ?? lightboxPhoto.fileName}
+                wrapperClassName="w-full"
+                pendingClassName="min-h-[40vh]"
                 className="max-h-[80vh] w-full object-contain"
               />
             </div>

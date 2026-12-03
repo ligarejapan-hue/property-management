@@ -116,7 +116,7 @@ describe("photo-tab.tsx dark: 配色 (物件詳細タブ群)", () => {
   it("ライトモード bg-blue-50 は残っている", () => {
     expect(src).toContain("bg-blue-50");
   });
-  it("loading='lazy' は維持されている", () => {
-    expect(src).toContain('loading="lazy"');
+  it("画面外の写真を先に読まない(2026-12-03: loading='lazy' から、画面に近づいてから1枚ずつ読む SequentialImage へ)", () => {
+    expect(src).toContain("<SequentialImage");
   });
 });

@@ -8,6 +8,7 @@ import { BackLink } from "@/components/ui/back-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { fetchSaleDmLpAssets, deleteSaleDmLpAsset, LP_ASSET_URL, type SaleDmLpAsset } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { SequentialImage } from "@/components/ui/sequential-image";
 
 /** LP用写真ライブラリの管理(管理者)。追加は「DMの種類」の各種類(または各キャンペーンのLP型)の「写真と図」から。ここは一覧と削除だけ。 */
 export default function AdminLpAssetsPage() {
@@ -53,8 +54,8 @@ export default function AdminLpAssetsPage() {
           {assets.map((a) => (
             <li key={a.id} className="overflow-hidden rounded-md border border-gray-200 bg-white">
               {a.referenced ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} className="aspect-video w-full object-cover" loading="lazy" />
+                // 画面に近づいてから1枚ずつ順番に読む(2026-12-03)。
+                <SequentialImage src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} wrapperClassName="w-full" className="aspect-video w-full object-cover" />
               ) : (
                 <div className="flex aspect-video w-full items-center justify-center bg-gray-100 text-xs text-gray-500">未使用(LP型に付けると見本が出ます)</div>
               )}

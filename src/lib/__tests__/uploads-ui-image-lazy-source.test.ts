@@ -22,37 +22,51 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
 }
 
-/** marker を含む <img ... /> タグ全体を切り出す（marker は src 式などタグ内の一意文字列） */
-function imgTagContaining(source: string, marker: string): string {
+/**
+ * marker を含む画像のタグ全体を切り出す（marker は src 式などタグ内の一意文字列）。
+ * 2026-12-03: 写真が並ぶ画面は SequentialImage(画面に近づいてから1枚ずつ順番に読む)に置き換えた。
+ * 画面外の先読みを抑止するという狙いは同じで、確かめ方を「loading="lazy" の <img>」から
+ * 「SequentialImage(IntersectionObserver で画面に近づくまで src を入れない)」に変えた。
+ */
+function imageTagContaining(source: string, marker: string): string {
   const idx = source.indexOf(marker);
   expect(idx, `marker not found: ${marker}`).toBeGreaterThan(-1);
-  const start = source.lastIndexOf("<img", idx);
+  const start = Math.max(source.lastIndexOf("<img", idx), source.lastIndexOf("<SequentialImage", idx));
   const end = source.indexOf("/>", idx);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(idx);
   return source.slice(start, end);
 }
 
-describe("uploads UI 画像 lazy ロック（F11 C前段）", () => {
-  it("field-survey pin サムネの <img> に loading=\"lazy\" が付いている", () => {
+describe("uploads UI 画像 画面外の先読み抑止ロック（F11 C前段・2026-12-03 SequentialImage へ）", () => {
+  it("SequentialImage は画面に近づくまで src を入れない(IntersectionObserver)", () => {
+    const src = readSrc("src/components/ui/sequential-image.tsx");
+    expect(src).toContain("new IntersectionObserver(");
+    expect(src).toContain("src={granted ? src : undefined}");
+  });
+
+  it("field-survey pin サムネは SequentialImage で出す(priority を付けない)", () => {
     const src = readSrc("src/components/field-survey/pin-detail-panel.tsx");
-    const tag = imgTagContaining(src, "src={p.thumbnailUrl ?? p.fileUrl}");
-    expect(tag).toContain('loading="lazy"');
+    const tag = imageTagContaining(src, "src={p.thumbnailUrl ?? p.fileUrl}");
+    expect(tag.startsWith("<SequentialImage")).toBe(true);
+    expect(tag).not.toMatch(/\bpriority\b/);
   });
 
-  it("building photo グリッドの <img> は loading=\"lazy\" を維持している（現状ロック）", () => {
+  it("building photo グリッドは SequentialImage で出す(priority を付けない)", () => {
     const src = readSrc("src/components/buildings/building-photo-tab.tsx");
-    const tag = imgTagContaining(src, "src={normalizeFileUrl(photo.fileUrl)}");
-    expect(tag).toContain('loading="lazy"');
+    const idx = src.indexOf("{/* 1枚ずつ順番に・画面に近づいてから読む");
+    expect(idx).toBeGreaterThan(-1);
+    const tag = imageTagContaining(src.slice(idx), "src={normalizeFileUrl(photo.fileUrl)}");
+    expect(tag.startsWith("<SequentialImage")).toBe(true);
+    expect(tag).not.toMatch(/\bpriority\b/);
   });
 
-  it("property photo グリッドの <img> は loading=\"lazy\" を維持している（現状ロック）", () => {
+  it("property photo グリッドは SequentialImage で出す(priority を付けない)", () => {
     const src = readSrc("src/components/properties/photo-tab.tsx");
-    // グリッドの <img src={url}> は loading="lazy" 付き（行 ~400）。同ファイルの
-    // ライトボックス <img> は click 後 mount のため対象外。
-    const idx = src.indexOf('loading="lazy"');
+    const idx = src.indexOf("// 1枚ずつ順番に・画面に近づいてから読む");
     expect(idx).toBeGreaterThan(-1);
-    const tag = src.slice(src.lastIndexOf("<img", idx), src.indexOf("/>", idx));
-    expect(tag).toContain("src={url}");
+    const tag = imageTagContaining(src.slice(idx), "src={url}");
+    expect(tag.startsWith("<SequentialImage")).toBe(true);
+    expect(tag).not.toMatch(/\bpriority\b/);
   });
 });

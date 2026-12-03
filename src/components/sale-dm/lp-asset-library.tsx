@@ -5,6 +5,7 @@ import { Loader2, ImagePlus } from "lucide-react";
 import { ModalShell } from "@/components/ui/modal-shell";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { Button } from "@/components/ui/button";
+import { SequentialImage } from "@/components/ui/sequential-image";
 import { uploadSaleDmLpAsset, LP_ASSET_URL, type SaleDmLpAsset } from "@/lib/api-client";
 import { prepareLpAssetForUpload } from "@/lib/lp-asset-prepare";
 
@@ -98,8 +99,8 @@ export default function LpAssetLibrary({ open, onClose, onPick, assets, onAssets
                 {/* data-ui=raw: 写真の縮小表示(カード全体が押せる面) */}
                 <button type="button" data-ui="raw" onClick={() => onPick(a)} className="block w-full overflow-hidden rounded-md border border-gray-200 text-left hover:border-indigo-400">
                   {a.referenced ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} className="aspect-video w-full object-cover" loading="lazy" />
+                    // 画面に近づいてから1枚ずつ順番に読む(2026-12-03)。
+                    <SequentialImage src={LP_ASSET_URL(a.publicId)} alt={a.label ?? "写真"} width={a.width} height={a.height} wrapperClassName="w-full" className="aspect-video w-full object-cover" />
                   ) : (
                     <div className="flex aspect-video w-full flex-col items-center justify-center bg-gray-100 text-gray-500"><ImagePlus className="h-5 w-5" /><span className="mt-1 text-[10px]">LP型に付けて保存すると見本が出ます</span></div>
                   )}
