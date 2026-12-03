@@ -16,6 +16,8 @@ import {
   ALLOWED_PHOTO_MIMES,
 } from "@/lib/storage";
 import { normalizeFileUrlsInRecord } from "@/lib/url-normalize";
+import { storeUploadedThumbnail } from "@/lib/photo-thumbnail-server";
+import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 
 // ---------- GET /api/buildings/[id]/photos ----------
 
@@ -115,6 +117,10 @@ export async function POST(
 
     const storage = getStorage();
     const result = await storage.upload(buffer, { key, mimeType, fileName });
+    // 一覧用の小さな写真(ブラウザが作って thumbnail 欄で送る・2026-12-03 案A)。無ければ元の写真だけ。
+    const thumbnailUrl =
+      (await storeUploadedThumbnail(formData, result.key || key, storage, "POST /api/buildings/[id]/photos")) ??
+      usableThumbnailUrl(result.thumbnailUrl);
 
     const maxSort = await prisma.buildingPhoto.aggregate({
       where: { buildingId: id },
@@ -126,7 +132,7 @@ export async function POST(
       data: {
         buildingId: id,
         fileUrl: result.url,
-        thumbnailUrl: result.thumbnailUrl ?? null,
+        thumbnailUrl,
         fileName,
         fileSize,
         mimeType,

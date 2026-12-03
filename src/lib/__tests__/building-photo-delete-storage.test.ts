@@ -17,10 +17,9 @@ const routeSrc = fs.readFileSync(
 );
 
 describe("BuildingPhoto DELETE — storage cleanup", () => {
-  it("getStorage と extractStorageKeyFromUrl を import している", () => {
+  it("getStorage と photoStorageKeys(元の写真+この写真のサムネイルの key・2026-12-03)を import している", () => {
     expect(routeSrc).toMatch(/from\s+"@\/lib\/storage"/);
-    expect(routeSrc).toMatch(/from\s+"@\/lib\/storage\/url-to-key"/);
-    expect(routeSrc).toMatch(/extractStorageKeyFromUrl/);
+    expect(routeSrc).toMatch(/import \{ photoStorageKeys \} from "@\/lib\/photo-thumbnail-server"/);
     expect(routeSrc).toMatch(/getStorage/);
   });
 
@@ -30,7 +29,7 @@ describe("BuildingPhoto DELETE — storage cleanup", () => {
     );
     expect(dbDeleteIdx).toBeGreaterThan(0);
     const beforeDelete = routeSrc.slice(0, dbDeleteIdx);
-    expect(beforeDelete).toMatch(/photo\.fileUrl/);
+    expect(beforeDelete).toMatch(/photoStorageKeys\(photo\)/);
   });
 
   it("DB 削除成功後に storage.delete を呼ぶ順序", () => {
@@ -74,7 +73,7 @@ describe("BuildingPhoto DELETE — storage cleanup", () => {
     expect(routeSrc).toMatch(/apiResponse\(\{\s*message:\s*"削除しました"\s*\}\)/);
   });
 
-  it("extractStorageKeyFromUrl が null の場合は storage.delete を呼ばない (skip ガード)", () => {
-    expect(routeSrc).toMatch(/storageKey\s*!=\s*null/);
+  it("消すのは photoStorageKeys が返した key だけ(/uploads に戻せない URL は含まれない=skip ガードは photoStorageKeys 側・単体テストあり)", () => {
+    expect(routeSrc).toMatch(/for \(const storageKey of storageKeysBeforeDelete\)/);
   });
 });

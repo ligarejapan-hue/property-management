@@ -19,8 +19,8 @@ import {
 import { __resetStorageForTest } from "@/lib/storage";
 import type { ApiSession, PermissionEntry } from "@/lib/api-helpers";
 
-type Photo = { fileUrl: string; propertyId: string };
-type BPhoto = { fileUrl: string; buildingId: string };
+type Photo = { fileUrl: string; propertyId: string; thumbnailUrl?: string | null };
+type BPhoto = { fileUrl: string; buildingId: string; thumbnailUrl?: string | null };
 type Att = {
   fileUrl: string;
   isDeleted: boolean;
@@ -68,14 +68,25 @@ function makeDb(opts: {
   const matchContains = (url: string, where: ContainsWhere) =>
     typeof url === "string" && url.includes(unescapeLike(where.fileUrl.contains));
 
+  // 物件・棟の写真は fileUrl / thumbnailUrl の OR で探す(2026-12-03 サムネイル)。どちらの形でも受ける。
+  type PhotoWhere = ContainsWhere | { OR: ({ fileUrl: { contains: string } } | { thumbnailUrl: { contains: string } })[] };
+  const matchPhoto = (p: { fileUrl: string; thumbnailUrl?: string | null }, where: PhotoWhere) => {
+    if (!("OR" in where)) return matchContains(p.fileUrl, where);
+    return where.OR.some((c) =>
+      "fileUrl" in c
+        ? matchContains(p.fileUrl, c)
+        : typeof p.thumbnailUrl === "string" && p.thumbnailUrl.includes(unescapeLike(c.thumbnailUrl.contains)),
+    );
+  };
+
   return {
     propertyPhoto: {
-      findMany: async ({ where }: { where: ContainsWhere }) =>
-        photos.filter((p) => matchContains(p.fileUrl, where)),
+      findMany: async ({ where }: { where: PhotoWhere }) =>
+        photos.filter((p) => matchPhoto(p, where)),
     },
     buildingPhoto: {
-      findMany: async ({ where }: { where: ContainsWhere }) =>
-        bPhotos.filter((p) => matchContains(p.fileUrl, where)),
+      findMany: async ({ where }: { where: PhotoWhere }) =>
+        bPhotos.filter((p) => matchPhoto(p, where)),
     },
     attachment: {
       findMany: async ({ where }: { where: ContainsWhere }) =>
@@ -159,6 +170,83 @@ describe("authorizeUploadAccess", () => {
       const decision = await authorizeUploadAccess({ key, session: admin, permissions: permsWithOwnerRead, prisma });
       expect(decision, key).toBe("not_found");
     }
+  });
+
+  describe("物件・棟の写真のサムネイル(2026-12-03 案A)", () => {
+    const fileUrl = "/uploads/properties/p1/photos/1.jpg";
+    const thumbKey = "properties/p1/photos/1-thumb.jpg";
+    const props: Prop[] = [{ id: "p1", createdBy: "u-x", assignedTo: "u-y" }];
+
+    it("★サムネイルの key でも、元の写真と同じく物件の権限で見られる", async () => {
+      const prisma = makeDb({ photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }], properties: props });
+      expect(await authorizeUploadAccess({ key: thumbKey, session: admin, permissions: permsWithPropertyRead, prisma })).toBe("ok");
+    });
+
+    it("★担当でない field_staff はサムネイルも見られない(元の写真と同じ)", async () => {
+      const prisma = makeDb({ photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }], properties: props });
+      expect(await authorizeUploadAccess({ key: thumbKey, session: fieldStaff, permissions: permsWithPropertyRead, prisma })).toBe("forbidden");
+    });
+
+    it("★決まった名前(元の写真名-thumb.jpg)でない thumbnail_url は数えない(昔の入口で入った他の写真への URL を入口にしない)", async () => {
+      const otherKey = "properties/p2/photos/9.jpg";
+      const prisma = makeDb({ photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${otherKey}` }], properties: props });
+      expect(await authorizeUploadAccess({ key: otherKey, session: admin, permissions: permsWithPropertyRead, prisma })).toBe("not_found");
+    });
+
+    it("★元の写真がその行自身の置き場に無い行のサムネイルは数えない(他人のファイルを登録した行を、縮小コピーの入口にしない)", async () => {
+      // p1 の行が、p9 の添付(守られた画像)を元の写真として登録していた
+      const foreign = "properties/p9/attachments/id-card.jpg";
+      const prisma = makeDb({
+        photos: [{ fileUrl: `/uploads/${foreign}`, propertyId: "p1", thumbnailUrl: "/uploads/properties/p9/attachments/id-card-thumb.jpg" }],
+        properties: props,
+      });
+      expect(
+        await authorizeUploadAccess({ key: "properties/p9/attachments/id-card-thumb.jpg", session: admin, permissions: permsWithPropertyRead, prisma }),
+      ).toBe("not_found");
+    });
+
+    it("★元の写真が守られた添付としても登録されていたら、サムネイルは出さない(元の確かめを重ねる・@codex P1)", async () => {
+      const prisma = makeDb({
+        photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }],
+        attachments: [{ fileUrl, isDeleted: false, targetType: "property", targetId: "p1", propertyId: "p1", type: "referral" }],
+        properties: props,
+      });
+      // 元の写真(反響資料)を開けない人には、サムネイルも見せない
+      expect(await authorizeUploadAccess({ key: thumbKey, session: admin, permissions: permsWithOwnerRead, prisma })).toBe("forbidden");
+    });
+
+    it("★元の写真が(守られていない)添付としても登録されていたら、配り方を守れないのでサムネイルは 404", async () => {
+      const prisma = makeDb({
+        photos: [{ fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` }],
+        attachments: [{ fileUrl, isDeleted: false, targetType: "property", targetId: "p1", propertyId: "p1", type: "general" }],
+        properties: props,
+      });
+      expect(await authorizeUploadAccess({ key: fileUrl.replace("/uploads/", ""), session: admin, permissions: permsWithOwnerRead, prisma })).toBe("ok");
+      expect(await authorizeUploadAccess({ key: thumbKey, session: admin, permissions: permsWithOwnerRead, prisma })).toBe("not_found");
+    });
+
+    it("★元の写真が別の物件にも登録されていて見てはいけないなら、サムネイルも forbidden(元の確かめを重ねる)", async () => {
+      const prisma = makeDb({
+        photos: [
+          { fileUrl, propertyId: "p1", thumbnailUrl: `/uploads/${thumbKey}` },
+          { fileUrl, propertyId: "p2" },
+        ],
+        properties: [
+          { id: "p1", createdBy: fieldStaff.id, assignedTo: null },
+          { id: "p2", createdBy: "u-x", assignedTo: null },
+        ],
+      });
+      expect(await authorizeUploadAccess({ key: thumbKey, session: fieldStaff, permissions: permsWithPropertyRead, prisma })).toBe("forbidden");
+    });
+
+    it("棟の写真のサムネイルも property:read で見られ、無ければ forbidden", async () => {
+      const prisma = makeDb({
+        bPhotos: [{ fileUrl: "/uploads/buildings/b1/photos/2.png", buildingId: "b1", thumbnailUrl: "/uploads/buildings/b1/photos/2-thumb.jpg" }],
+      });
+      const key = "buildings/b1/photos/2-thumb.jpg";
+      expect(await authorizeUploadAccess({ key, session: officeStaff, permissions: permsWithPropertyRead, prisma })).toBe("ok");
+      expect(await authorizeUploadAccess({ key, session: officeStaff, permissions: permsNoRead, prisma })).toBe("forbidden");
+    });
   });
 
   describe("PropertyPhoto", () => {

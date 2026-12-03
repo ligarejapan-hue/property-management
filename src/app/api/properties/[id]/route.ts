@@ -52,6 +52,7 @@ import { syncDealFromCaseStatus } from "@/lib/deals/status-link";
 import { syncDealScheduleAfterCaseStatus } from "@/lib/deals/schedule-sync";
 import { summarizePropertyDeals } from "@/lib/property-business-type";
 import { extraParcelsText } from "@/lib/property-parcels";
+import { ownThumbnailKey } from "@/lib/photo-thumbnail-server";
 
 // ---------- GET /api/properties/[id] ----------
 
@@ -886,12 +887,14 @@ export async function DELETE(
       await tx.propertyDriveFolder.deleteMany({ where: { propertyId: id } });
       const photos = await tx.propertyPhoto.findMany({
         where: { propertyId: id },
-        select: { fileUrl: true },
+        select: { fileUrl: true, thumbnailUrl: true },
       });
       for (const p of photos) {
         if (typeof p.fileUrl === "string" && p.fileUrl.length > 0) {
           photoFileUrls.push(p.fileUrl);
         }
+        // この写真のためにサーバーが作ったサムネイル(2026-12-03 案A)も一緒に消す(決まった名前のときだけ)。
+        if (ownThumbnailKey(p) !== null && p.thumbnailUrl) photoFileUrls.push(p.thumbnailUrl);
       }
       // 添付(Attachment)は FK が SET NULL のため cascade で消えず、そのままだと
       // isDeleted=false の孤児になる。孤児は日次お掃除(isDeleted=true のみ対象)にも

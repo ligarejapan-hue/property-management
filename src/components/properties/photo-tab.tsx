@@ -25,6 +25,7 @@ import {
 import { normalizeFileUrl } from "@/lib/url-normalize";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
+import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 
 interface Photo {
   id: string;
@@ -373,9 +374,9 @@ export default function PhotoTab({
                   className={`block aspect-square w-full overflow-hidden ${isPlaceholder ? getPlaceholderColor(index) : "bg-gray-100 dark:bg-gray-800"} cursor-pointer`}
                 >
                   {!isPlaceholder ? (
-                    // 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。
+                    // 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。一覧は小さな写真(あれば)、拡大は元の写真。
                     <SequentialImage
-                      src={url}
+                      src={usableThumbnailUrl(photo.thumbnailUrl) ?? url}
                       alt={photo.caption ?? photo.fileName ?? "写真"}
                       wrapperClassName="h-full w-full"
                       className="h-full w-full object-cover transition-transform group-hover:scale-105"

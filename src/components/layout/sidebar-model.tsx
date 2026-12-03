@@ -26,6 +26,7 @@ import {
   Globe,
   Handshake,
   Tags,
+  Images,
 } from "lucide-react";
 import { canSee, type AppRole } from "@/lib/nav/roles";
 
@@ -245,6 +246,8 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
       { label: "ドライブ連携", href: "/admin/drive", icon: ic(Cloud), minRole: "admin" },
       // 人が作った添付ファイルの種類を直す(名前・段階・並び順・使わない・2026-11-30 発注者)。直すのは管理者だけ。
       { label: "添付ファイルの種類", href: "/admin/doc-kinds", icon: ic(Tags), minRole: "admin" },
+      // すでにある写真の一覧用の小さな写真(サムネイル)を作る(2026-12-03 発注者 案A)。管理者だけ。
+      { label: "写真のサムネイルを作る", href: "/admin/photo-thumbnails", icon: ic(Images), minRole: "admin" },
       // ⚠添付ファイル検索は「物件」グループへ移した(日々の道具のため)。
     ],
   },

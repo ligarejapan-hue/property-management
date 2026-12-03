@@ -29,7 +29,9 @@ describe("Property DELETE — storage cleanup (cascade)", () => {
     const delIdx = routeSrc.search(/tx\.property\.delete\(/);
     expect(findIdx).toBeGreaterThan(0);
     expect(delIdx).toBeGreaterThan(findIdx);
-    expect(routeSrc).toMatch(/select:\s*\{\s*fileUrl:\s*true\s*\}/);
+    // 2026-12-03: この写真のサムネイルも一緒に消すため thumbnailUrl も読む。
+    expect(routeSrc).toMatch(/select:\s*\{\s*fileUrl:\s*true,\s*thumbnailUrl:\s*true\s*\}/);
+    expect(routeSrc).toMatch(/if \(ownThumbnailKey\(p\) !== null && p\.thumbnailUrl\) photoFileUrls\.push\(p\.thumbnailUrl\)/);
   });
 
   it("findMany が delete より先に走る順序", () => {

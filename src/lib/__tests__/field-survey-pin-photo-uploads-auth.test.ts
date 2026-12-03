@@ -31,9 +31,10 @@ function makeDb(opts: {
   const matchContains = (url: string, where: ContainsWhere) =>
     typeof url === "string" && url.includes(where.fileUrl.contains);
   return {
+    // 物件の写真は fileUrl / thumbnailUrl の OR で探す(2026-12-03)。ここでは fileUrl 側だけを再現する。
     propertyPhoto: {
-      findMany: async ({ where }: { where: ContainsWhere }) =>
-        photos.filter((p) => matchContains(p.fileUrl, where)),
+      findMany: async ({ where }: { where: ContainsWhere | { OR: ContainsWhere[] } }) =>
+        photos.filter((p) => matchContains(p.fileUrl, "OR" in where ? where.OR[0] : where)),
     },
     buildingPhoto: { findMany: async () => [] },
     attachment: { findMany: async () => [] },

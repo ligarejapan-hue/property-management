@@ -46,6 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
   csv_export: "CSVエクスポート",
   photo_upload: "写真アップロード",
   photo_delete: "写真削除",
+  photo_thumbnail_backfill: "写真のサムネイル作成",
   permission_update: "権限変更",
   password_reset: "パスワードリセット",
   user_create: "ユーザー作成",
