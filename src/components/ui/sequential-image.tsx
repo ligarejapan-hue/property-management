@@ -25,7 +25,10 @@ export interface SequentialImageProps {
   className?: string;
   /** 枠(外側の span)の class。<img> の大きさが親に頼るとき(h-full など)は同じ大きさを渡す。 */
   wrapperClassName?: string;
-  /** 待つあいだだけ付ける class(高さが中身で決まる写真の最小の高さなど)。 */
+  /**
+   * 表示できるまで(待ち・失敗のあいだ)付ける class(高さが中身で決まる写真の最小の高さなど)。
+   * 失敗のときも残す(外すと「表示できませんでした」と再読み込みが枠からはみ出して見えない・@codex P2)。
+   */
   pendingClassName?: string;
   width?: number;
   height?: number;
@@ -110,7 +113,7 @@ export function SequentialImage({
       ref={ref}
       data-seq-image={status}
       data-testid={testId}
-      className={`relative block overflow-hidden${wrapperClassName ? ` ${wrapperClassName}` : ""}${status === "pending" && pendingClassName ? ` ${pendingClassName}` : ""}`}
+      className={`relative block overflow-hidden${wrapperClassName ? ` ${wrapperClassName}` : ""}${status !== "loaded" && pendingClassName ? ` ${pendingClassName}` : ""}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img

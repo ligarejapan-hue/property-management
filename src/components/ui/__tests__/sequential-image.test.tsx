@@ -42,6 +42,8 @@ describe("SequentialImage の最初の表示", () => {
     expect(src).toMatch(/if \(priority\) \{\s*ticket\.startNow\(\);/);
     expect(src).toMatch(/const handleLoad = \(\) => \{[\s\S]{0,120}finishRef\.current\?\.\(\)/);
     expect(src).toMatch(/const handleError = \(\) => \{[\s\S]{0,120}finishRef\.current\?\.\(\)/);
+    // 待ちの高さは失敗のときも残す(拡大表示で再読み込みが見切れない・@codex P2)
+    expect(src).toContain('status !== "loaded" && pendingClassName');
     expect(src).toContain("表示できませんでした");
     expect(src).toContain("再読み込み");
   });
