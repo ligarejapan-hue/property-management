@@ -68,6 +68,7 @@ export const PAGE_ALIASES: Record<string, string[]> = {
   "/admin/deal-settings": ["取引の設定", "宅建業", "免許番号"],
   "/admin/drive": ["ドライブ", "グーグルドライブ", "google"],
   "/admin/doc-kinds": ["種類", "書類の種類", "添付の種類"],
+  "/admin/photo-thumbnails": ["サムネイル", "写真の縮小", "小さな写真"],
   "/docs/guide.html": ["使い方", "ガイド", "説明"],
   "/docs/manual.html": ["マニュアル", "取扱説明書", "手引き"],
   "/help": ["ヘルプ", "困ったとき"],

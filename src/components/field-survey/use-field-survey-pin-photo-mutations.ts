@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pinApiErrorMessage } from "@/lib/field-survey-pin-util";
 import { prepareFieldSurveyPhotoForUpload } from "@/lib/field-survey-photo-prepare";
+import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
 
 export interface PinPhoto {
   id: string;
@@ -317,6 +318,8 @@ export function useFieldSurveyPinPhotoMutations() {
         }
         const formData = new FormData();
         formData.append("file", prepared.file);
+        // 一覧用の小さな写真もブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
+        await appendPhotoThumbnail(formData, prepared.file);
         const res = await fetch(
           `/api/field-survey/pins/${encodeURIComponent(pinId)}/photos`,
           {

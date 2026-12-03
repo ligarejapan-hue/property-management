@@ -62,10 +62,9 @@ describe("PhotoGrid — 追加可否（@codex対応）", () => {
     // 最初は待ちの枠(src は順番が来てから入れる=画面外の先読みをしない)
     expect(html).toContain('data-seq-image="pending"');
     expect(html).not.toContain("/property-management/x/t.jpg"); // 未認可 thumbnail を出さない
-    // 渡す src は fileUrl（thumbnailUrl は使わない）
+    // 渡す src は listPhotoSrc(サーバーが作った /uploads の …-thumb.jpg だけを使い、無ければ fileUrl・2026-12-03 案A)
     const src = readFileSync(join(process.cwd(), "src/components/sales-sheet/editor/PhotoGalleryPanel.tsx"), "utf8");
-    expect(src).toMatch(/<SequentialImage\s+src=\{p\.fileUrl\}/);
-    expect(src).not.toContain("thumbnailUrl}");
+    expect(src).toMatch(/<SequentialImage\s+src=\{listPhotoSrc\(p\)\}/);
   });
 
   it("/uploads/ の写真は追加可能（disabled でない）", () => {

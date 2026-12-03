@@ -11,7 +11,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { hasPermission } from "@/lib/permissions";
 import { getStorage } from "@/lib/storage";
 import { lockBuildingRow } from "@/lib/edit-lock/row-locks";
-import { extractStorageKeyFromUrl } from "@/lib/storage/url-to-key";
+import { photoStorageKeys } from "@/lib/photo-thumbnail-server";
 
 // ---------- DELETE /api/buildings/[id]/photos/[photoId] ----------
 
@@ -36,7 +36,8 @@ export async function DELETE(
       throw new ApiError(404, "写真が見つかりません", "NOT_FOUND");
     }
 
-    const fileUrlBeforeDelete = photo.fileUrl;
+    // 元の写真と、この写真のためにサーバーが作ったサムネイル(2026-12-03 案A)の両方を消す。
+    const storageKeysBeforeDelete = photoStorageKeys(photo);
     // ⚠2人がほぼ同時に削除すると、後の人の delete が「対象が無い」で 500 になっていた。
     //   0件なら 404(ほかの操作で削除済み)で知らせ、実体ファイルの削除にも進まない。
     const removed = await prisma.buildingPhoto.deleteMany({ where: { id: photoId, buildingId: id } });
@@ -46,8 +47,7 @@ export async function DELETE(
 
     // best-effort: DB 削除成功後に実体ファイルも消す。失敗は orphan を残すだけで
     // ユーザ向け成功レスポンスは維持する（DB が source of truth）。
-    const storageKey = extractStorageKeyFromUrl(fileUrlBeforeDelete);
-    if (storageKey != null) {
+    for (const storageKey of storageKeysBeforeDelete) {
       try {
         await getStorage().delete(storageKey);
       } catch (err) {

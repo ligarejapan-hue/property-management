@@ -56,7 +56,8 @@ describe("uploads UI 画像 画面外の先読み抑止ロック（F11 C前段�
     const src = readSrc("src/components/buildings/building-photo-tab.tsx");
     const idx = src.indexOf("{/* 1枚ずつ順番に・画面に近づいてから読む");
     expect(idx).toBeGreaterThan(-1);
-    const tag = imageTagContaining(src.slice(idx), "src={normalizeFileUrl(photo.fileUrl)}");
+    // 2026-12-03: 一覧は小さな写真(あれば)を出す
+    const tag = imageTagContaining(src.slice(idx), "src={usableThumbnailUrl(photo.thumbnailUrl) ?? normalizeFileUrl(photo.fileUrl)}");
     expect(tag.startsWith("<SequentialImage")).toBe(true);
     expect(tag).not.toMatch(/\bpriority\b/);
   });
@@ -65,7 +66,8 @@ describe("uploads UI 画像 画面外の先読み抑止ロック（F11 C前段�
     const src = readSrc("src/components/properties/photo-tab.tsx");
     const idx = src.indexOf("// 1枚ずつ順番に・画面に近づいてから読む");
     expect(idx).toBeGreaterThan(-1);
-    const tag = imageTagContaining(src.slice(idx), "src={url}");
+    // 2026-12-03: 一覧は小さな写真(あれば)を出す
+    const tag = imageTagContaining(src.slice(idx), "src={usableThumbnailUrl(photo.thumbnailUrl) ?? url}");
     expect(tag.startsWith("<SequentialImage")).toBe(true);
     expect(tag).not.toMatch(/\bpriority\b/);
   });

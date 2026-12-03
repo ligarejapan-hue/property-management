@@ -17,6 +17,8 @@ import {
   ALLOWED_PHOTO_MIMES,
 } from "@/lib/storage";
 import { normalizeFileUrlsInRecord, normalizeFileUrl } from "@/lib/url-normalize";
+import { storeUploadedThumbnail } from "@/lib/photo-thumbnail-server";
+import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 
 // ---------- GET /api/properties/[id]/photos ----------
 
@@ -59,9 +61,9 @@ export async function GET(
     // 認可済み /uploads/ を叩く必要があるため（server backend で /{bucket}/{key} や絶対URL
     // でも key を解決。local backend は /uploads/{key} のまま＝挙動不変。解決不能な外部URLは
     // 表示用 normalizeFileUrl にフォールバック）。
-    // thumbnailUrl は /uploads 認可が PropertyPhoto では fileUrl しか逆引きしない（thumbnail
-    // key は 404）ため /uploads/ へは proxy せず表示用正規化のまま。ギャラリーのサムネ表示は
-    // 認可済みの fileUrl を用いる（PhotoGrid・@codex 対応）。
+    // thumbnailUrl は表示用正規化のまま返す。2026-12-03(案A)から /uploads 認可はサーバーが作ったサムネイル
+    // (元の写真名-thumb.jpg・元の写真がこの物件の置き場にあるもの)も逆引きする。一覧はそれだけを表示に使い
+    // (listPhotoSrc / usableThumbnailUrl)、それ以外は認可済みの fileUrl を出す。
     const storage = getStorage();
     const canonFileUrl = (url: string | null | undefined): string | null | undefined => {
       if (url == null) return url;
@@ -142,12 +144,18 @@ export async function POST(
       const storage = getStorage();
       const result = await storage.upload(buffer, { key, mimeType, fileName });
       fileUrl = result.url;
-      thumbnailUrl = result.thumbnailUrl ?? null;
+      // 一覧用の小さな写真(ブラウザが作って thumbnail 欄で送る・2026-12-03 案A)。
+      // 使えない・無いときは元の写真だけで保存する(一覧は元の写真で出る)。
+      thumbnailUrl =
+        (await storeUploadedThumbnail(formData, result.key || key, storage, "POST /api/properties/[id]/photos")) ??
+        usableThumbnailUrl(result.thumbnailUrl);
     } else {
       // JSON metadata-only (legacy / URL-based)
       const body = await request.json();
       fileUrl = body.url ?? body.fileUrl ?? "";
-      thumbnailUrl = body.thumbnailUrl ?? null;
+      // ⚠呼び出し側が渡すサムネイルの URL は受け取らない(一覧に出すのはサーバーが作ったものだけ・
+      //   /uploads の認可がサムネイルの URL でも引くようになったため、他人の key を登録させない)。
+      thumbnailUrl = null;
       fileName = body.fileName ?? body.caption ?? "photo.jpg";
       fileSize = body.fileSize ?? 0;
       mimeType = body.mimeType ?? "image/jpeg";

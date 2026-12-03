@@ -38,6 +38,7 @@ import type { BuildingLinkOutcome } from "./building-link/apply";
 import type { DropTarget } from "./import-drop/detect";
 import type { CatalogSearchItem } from "@/lib/mansion-catalog/search";
 import type { FollowupView } from "@/lib/lead-followup/view";
+import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
 
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 
@@ -3162,6 +3163,8 @@ export async function uploadBuildingPhoto(
   }
   const formData = new FormData();
   formData.append("file", file);
+  // 一覧用の小さな写真をブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
+  await appendPhotoThumbnail(formData, file);
   if (caption?.trim()) formData.append("caption", caption.trim());
   // Content-Type は FormData の場合ブラウザが自動設定するため指定しない
   return apiFetch<{ data: BuildingPhotoData }>(
@@ -3999,6 +4002,8 @@ export async function uploadFile(
   }
   const formData = new FormData();
   formData.append("file", file);
+  // 写真は一覧用の小さな写真もブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
+  if (type === "photo") await appendPhotoThumbnail(formData, file);
   if (type === "attachment" && options?.attachmentType) {
     formData.append("type", options.attachmentType);
   }

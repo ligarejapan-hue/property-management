@@ -15,6 +15,7 @@ import { getStorage, validateFile, ALLOWED_PHOTO_MIMES } from "@/lib/storage";
 import { extractStorageKeyFromUrl } from "@/lib/storage/url-to-key";
 import { stripFieldSurveyPhotoMetadata } from "@/lib/field-survey/exif-strip";
 import { normalizeFileUrl, normalizeFileUrlsInRecord } from "@/lib/url-normalize";
+import { storeUploadedThumbnail } from "@/lib/photo-thumbnail-server";
 
 // storage key を app proxy 経由の相対 URL にする。絶対 URL / public URL は保存しない。
 // leading slash / duplicate slash / backslash を正規化する (空 key は呼び出し側で来ない)。
@@ -184,7 +185,10 @@ export async function POST(
     // key 復元 (extractStorageKeyFromUrl) も絶対 URL を弾く。常に proxy 相対 URL
     // (= /uploads/{key}) を保存し、thumbnail も proxy 相対化できる場合のみ保持する。
     const proxyFileUrl = toUploadProxyUrl(result.key);
-    const proxyThumbnailUrl = toProxyThumbnailUrl(result.thumbnailUrl);
+    // 一覧用の小さな写真(ブラウザが作って thumbnail 欄で送る・2026-12-03 案A)。付随情報は除去してから保存。
+    const proxyThumbnailUrl =
+      (await storeUploadedThumbnail(formData, result.key || key, storage, "POST /api/field-survey/pins/[id]/photos")) ??
+      toProxyThumbnailUrl(result.thumbnailUrl);
 
     // ⚠冒頭の archived チェックは check-then-write で、検証と INSERT のすき間に
     // ピンが archive されると**アーカイブ済みピンに写真が付く**（UI から見えない

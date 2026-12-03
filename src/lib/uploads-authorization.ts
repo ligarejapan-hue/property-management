@@ -27,6 +27,7 @@ import { isValidStorageKey } from "@/lib/storage/key-validation";
 import { isDealDocumentStorageKey } from "@/lib/deals/documents/issue";
 import { isDealSettingsStorageKey } from "@/lib/deals/branding";
 import { getStorage } from "@/lib/storage";
+import { isUnderOwnPhotoPrefix, thumbnailKeyFor, type PhotoOwnerKind } from "@/lib/photo-thumbnail-rules";
 import type { ApiSession, PermissionEntry } from "@/lib/api-helpers";
 
 type PrismaLike = typeof prismaDefault;
@@ -240,23 +241,36 @@ export async function authorizeUploadAccess(
    */
   let blockedAsNotFound = false;
 
+  // 物件・棟の写真は fileUrl / thumbnailUrl(一覧用の小さな写真・2026-12-03 案A)のどちらの key でも認可する。
+  // サムネイルは「元の写真名-thumb.jpg」(サーバーが決めた名前)と一致するときだけ数える(昔の入口で好きな URL を
+  // 入れられた行を、他の写真への入口にしない)。同じ key が別物件にも載っていた場合は、全候補を評価して forbidden を優先する。
   const photos = await db.propertyPhoto.findMany({
-    where: { fileUrl: { contains: escapedKey } },
-    select: { propertyId: true, fileUrl: true },
+    where: {
+      OR: [
+        { fileUrl: { contains: escapedKey } },
+        { thumbnailUrl: { contains: escapedKey } },
+      ],
+    },
+    select: { propertyId: true, fileUrl: true, thumbnailUrl: true },
   });
   for (const p of photos) {
-    if (resolveStoredFileUrlToKey(p.fileUrl) !== key) continue;
+    if (resolveStoredFileUrlToKey(p.fileUrl) !== key && !isOwnThumbnailKey(p, key, "property", p.propertyId)) continue;
     decisions.push(
       await authorizePropertyAccess(p.propertyId, session, permissions, db),
     );
   }
 
   const buildingPhotos = await db.buildingPhoto.findMany({
-    where: { fileUrl: { contains: escapedKey } },
-    select: { buildingId: true, fileUrl: true },
+    where: {
+      OR: [
+        { fileUrl: { contains: escapedKey } },
+        { thumbnailUrl: { contains: escapedKey } },
+      ],
+    },
+    select: { buildingId: true, fileUrl: true, thumbnailUrl: true },
   });
   for (const b of buildingPhotos) {
-    if (resolveStoredFileUrlToKey(b.fileUrl) !== key) continue;
+    if (resolveStoredFileUrlToKey(b.fileUrl) !== key && !isOwnThumbnailKey(b, key, "building", b.buildingId)) continue;
     decisions.push(
       hasPermission(permissions, "property", "read") ? "ok" : "forbidden",
     );
@@ -382,6 +396,22 @@ export async function authorizeUploadAccess(
   if (blockedAsNotFound) return "not_found";
   if (decisions.some((d) => d === "ok")) return "ok";
   return "not_found";
+}
+
+/**
+ * thumbnail_url が key を指し、「元の写真名-thumb.jpg」の決まった名前で、しかも元の写真がその行自身の置き場
+ * (properties/<物件>/photos/ など)にあるか。置き場の外を指す行(昔の入口で他人のファイルを登録した行)の
+ * サムネイルは数えない=元のファイルの持ち主の「見てはいけない」を飛び越える入口にしない(社内点検 P2)。
+ */
+function isOwnThumbnailKey(
+  photo: { fileUrl: string | null; thumbnailUrl: string | null },
+  key: string,
+  kind: PhotoOwnerKind,
+  parentId: string,
+): boolean {
+  if (resolveStoredFileUrlToKey(photo.thumbnailUrl) !== key) return false;
+  const fileKey = resolveStoredFileUrlToKey(photo.fileUrl);
+  return fileKey !== null && thumbnailKeyFor(fileKey) === key && isUnderOwnPhotoPrefix(kind, parentId, fileKey);
 }
 
 /**

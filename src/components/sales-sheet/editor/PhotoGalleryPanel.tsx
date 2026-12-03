@@ -14,6 +14,8 @@ import { isSafeImageSrc } from "@/lib/sales-sheet/css-safety";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { Button } from "@/components/ui/button";
 import { SequentialImage } from "@/components/ui/sequential-image";
+import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { listPhotoSrc } from "@/lib/photo-thumbnail-rules";
 
 export interface GalleryPhoto {
   id: string;
@@ -62,11 +64,10 @@ export function PhotoGrid({
                 : "cursor-not-allowed border-neutral-200 opacity-40"
             }`}
           >
-            {/* thumbnailUrl は /uploads 認可(PropertyPhoto は fileUrl のみ逆引き)対象外ゆえ
-                proxy せず、認可済みの fileUrl で表示。多数写真での一括取得を避け、
-                画面に近づいてから1枚ずつ順番に読む(2026-12-03)。 */}
+            {/* 一覧は小さな写真(サーバーが作った /uploads のサムネイル・2026-12-03 案A)を、無ければ認可済みの fileUrl を出す。
+                図面に貼るのは元の写真(onPick に渡すのは写真の行そのまま)。画面に近づいてから1枚ずつ順番に読む。 */}
             <SequentialImage
-              src={p.fileUrl}
+              src={listPhotoSrc(p)}
               alt={photoAlt(p) ?? ""}
               wrapperClassName="h-full w-full"
               className="h-full w-full object-cover"
@@ -136,6 +137,8 @@ export async function uploadPhotoFiles(
     try {
       const formData = new FormData();
       formData.append("file", file);
+      // 一覧用の小さな写真もブラウザで作って一緒に送る(作れなければ元の写真だけ・2026-12-03 案A)。
+      await appendPhotoThumbnail(formData, file);
       // Content-Type はブラウザに multipart boundary を付与させるため手動指定しない。
       const res = await fetchImpl(`/api/properties/${propertyId}/photos`, {
         method: "POST",

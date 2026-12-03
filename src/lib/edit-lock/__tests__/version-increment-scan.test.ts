@@ -105,7 +105,7 @@ const VERSIONED: Record<string, string> = {
     "property.extraParcels(この筆を別の物件にする・2026-11-06)+version increment" +
     "(物件の行ロック→編集中の鍵の確認→版の条件つき更新。新しい物件は同じトランザクションで作る)",
   // 2026-11-30: 一括査定の会社の検査(planBulkAssessmentSitePatch)を足して 628→641。
-  "src/app/api/properties/[id]/route.ts:641":
+  "src/app/api/properties/[id]/route.ts:642":
     "property の編集画面フィールド一式(編集画面の本体保存窓口)+version increment",
   "src/lib/bulk-assessment-site-backfill.ts:117":
     "property.bulkAssessmentSite(既にある一括査定の物件に会社を入れる one-shot・2026-11-30)+version increment" +

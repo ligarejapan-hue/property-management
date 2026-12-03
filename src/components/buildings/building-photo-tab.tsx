@@ -24,6 +24,7 @@ import {
 } from "@/lib/api-client";
 import { normalizeFileUrl } from "@/lib/url-normalize";
 import { SequentialImage } from "@/components/ui/sequential-image";
+import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString("ja-JP", {
@@ -291,9 +292,9 @@ export default function BuildingPhotoTab({
                 }}
                 className="block aspect-square w-full overflow-hidden bg-gray-100 dark:bg-gray-800"
               >
-                {/* 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。 */}
+                {/* 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。一覧は小さな写真(あれば)、拡大は元の写真。 */}
                 <SequentialImage
-                  src={normalizeFileUrl(photo.fileUrl)}
+                  src={usableThumbnailUrl(photo.thumbnailUrl) ?? normalizeFileUrl(photo.fileUrl)}
                   alt={photo.caption ?? photo.fileName}
                   wrapperClassName="h-full w-full"
                   className="h-full w-full object-cover transition-transform group-hover:scale-105"
