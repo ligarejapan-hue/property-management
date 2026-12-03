@@ -2,7 +2,8 @@
  * LP用写真の端末側前処理(設計 2026-09-08 §2.3)。
  *  - サーバーは JPEG/PNG/WebP・8MB以下・長辺1600px以下だけ受ける(画像ライブラリを入れない方針)。
  *  - **例外なく全ての画像**を canvas で再エンコードする(長辺1600に縮小し JPEG 品質0.85)。
- *    HEIC は端末のデコーダが対応する場合(Apple 製)だけ変換できる。無変換で送る道(pass)は用意しない。
+ *    HEIC は端末のデコーダが読めなければ heic-to(libheif)で JPEG にしてから同じ手順で縮める
+ *    (2026-12-03 発注者承認=Windows・Android でも追加できる)。無変換で送る道(pass)は用意しない。
  *  - 無変換を廃した理由:
  *      (1) サーバー側の許可リスト strip(src/lib/lp-asset-metadata-strip.ts)は
  *          **Orientation の APP1 も含めて付随情報を全て落とす**(docs/deploy.md)。
@@ -17,6 +18,7 @@
  */
 import { MAX_FILE_SIZE } from "@/lib/storage/types";
 import { fitWithinMaxEdge } from "@/lib/field-survey-photo-prepare";
+import { convertHeifToJpegFile, isHeifPhoto, isPhotoCandidate } from "@/lib/heic-photo";
 
 export const LP_ASSET_MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.85;
@@ -40,22 +42,32 @@ export function lpAssetFileName(name: string, action: LpAssetAction): string {
 export type PreparedLpAsset = { ok: true; blob: Blob; fileName: string } | { ok: false; message: string };
 
 const UNSUPPORTED = "画像ファイル(JPEG / PNG / WebP)を選んでください";
-const DECODE_FAILED = "この画像はこの端末では読み込めませんでした。HEIC(iPhoneの写真)は iPhone・iPad・Mac のブラウザからなら追加できます。ほかの端末では JPEG に変換してから追加するか、iPhone の「設定 > カメラ > フォーマット > 互換性優先」で撮り直してください";
+const DECODE_FAILED = "この画像は読み込めませんでした。JPEG に変換してから追加するか、iPhone の「設定 > カメラ > フォーマット > 互換性優先」で撮り直してください";
 
 export async function prepareLpAssetForUpload(file: File): Promise<PreparedLpAsset> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") {
     return { ok: false, message: "この端末では画像を処理できません" };
   }
-  if (!file.type.startsWith("image/")) return { ok: false, message: UNSUPPORTED };
+  if (!isPhotoCandidate(file)) return { ok: false, message: UNSUPPORTED };
   let bitmap: ImageBitmap;
+  // 型が空の HEIC(Windows でよくある)も画像として扱う。
+  let mime = file.type || "image/heic";
   try {
     // EXIF の向きを画素に反映させた bitmap を得る(明示しないと実装依存になる)。
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    return { ok: false, message: DECODE_FAILED };
+    // ブラウザが読めない HEIC/HEIF は heic-to で JPEG にしてから読む(向きは libheif が画素に反映する)。
+    const jpeg = (await isHeifPhoto(file)) ? await convertHeifToJpegFile(file) : null;
+    if (!jpeg) return { ok: false, message: DECODE_FAILED };
+    try {
+      bitmap = await createImageBitmap(jpeg, { imageOrientation: "from-image" });
+      mime = jpeg.type;
+    } catch {
+      return { ok: false, message: DECODE_FAILED };
+    }
   }
   try {
-    const action = classifyLpAsset({ mime: file.type, width: bitmap.width, height: bitmap.height, size: file.size });
+    const action = classifyLpAsset({ mime, width: bitmap.width, height: bitmap.height, size: file.size });
     if (action === "unsupported") return { ok: false, message: UNSUPPORTED };
     const { width, height } = fitWithinMaxEdge(bitmap.width, bitmap.height, LP_ASSET_MAX_EDGE);
     const canvas = document.createElement("canvas");

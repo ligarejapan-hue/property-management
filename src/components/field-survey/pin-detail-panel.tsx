@@ -43,6 +43,7 @@ import {
 } from "@/components/field-survey/use-field-survey-pin-photo-mutations";
 import ConvertPinToPropertyModal from "@/components/field-survey/convert-pin-to-property-modal";
 import { SequentialImage } from "@/components/ui/sequential-image";
+import { HEIF_ACCEPT_EXTENSIONS } from "@/lib/heic-photo";
 
 interface PinDetailPanelProps {
   pinId: string;
@@ -806,7 +807,7 @@ function PinPhotoSection({
           <input
             ref={galleryInputRef}
             type="file"
-            accept="image/*"
+            accept={`image/*,${HEIF_ACCEPT_EXTENSIONS}`}
             className="hidden"
             data-testid="pin-photo-file-input"
             onChange={(e) => {

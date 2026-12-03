@@ -137,9 +137,9 @@ describe("ブラウザで縮める(photo-thumbnail)", () => {
 
   it("写真を上げる4か所すべてで、サムネイルを作って一緒に送る", () => {
     const api = read("src/lib/api-client.ts");
-    expect(api).toContain('if (type === "photo") await appendPhotoThumbnail(formData, file);'); // 物件の写真タブ
-    expect(api).toMatch(/formData\.append\("file", file\);\n\s*\/\/[^\n]*\n\s*await appendPhotoThumbnail\(formData, file\);\n\s*if \(caption/); // 棟
-    expect(read("src/components/sales-sheet/editor/PhotoGalleryPanel.tsx")).toContain("await appendPhotoThumbnail(formData, file);");
+    expect(api).toContain('if (type === "photo") await appendPhotoThumbnail(formData, sendFile);'); // 物件の写真タブ(HEIC は JPEG にした後)
+    expect(api).toMatch(/formData\.append\("file", prepared\.file\);\n\s*\/\/[^\n]*\n\s*await appendPhotoThumbnail\(formData, prepared\.file\);\n\s*if \(caption/); // 棟(HEIC は JPEG にした後)
+    expect(read("src/components/sales-sheet/editor/PhotoGalleryPanel.tsx")).toContain("await appendPhotoThumbnail(formData, prepared.file);");
     expect(read("src/components/field-survey/use-field-survey-pin-photo-mutations.ts")).toContain("await appendPhotoThumbnail(formData, prepared.file);");
   });
 

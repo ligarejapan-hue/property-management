@@ -26,6 +26,7 @@ import { normalizeFileUrl } from "@/lib/url-normalize";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
 import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
+import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
 
 interface Photo {
   id: string;
@@ -80,7 +81,7 @@ function getPhotoUrl(photo: Photo): string {
 // PCブラウザがファイル選択ダイアログで対応MIMEを正しくフィルタするため、
 // 拡張子ではなくMIMEタイプで指定する（棟写真側と同じ書式に揃える）。
 const ACCEPTED_PHOTO_TYPES =
-  "image/jpeg,image/png,image/webp,image/heic,image/heif";
+  `image/jpeg,image/png,image/webp,image/heic,image/heif,${HEIF_ACCEPT_EXTENSIONS}`;
 const MAX_PHOTO_SIZE_MB = 8;
 
 export default function PhotoTab({
@@ -136,7 +137,7 @@ export default function PhotoTab({
 
   const uploadFiles = useCallback(
     async (files: File[]) => {
-      const imageFiles = files.filter((f) => f.type.startsWith("image/"));
+      const imageFiles = files.filter((f) => isPhotoCandidate(f));
       if (imageFiles.length === 0) return;
       setUploading(true);
       setError(null);
