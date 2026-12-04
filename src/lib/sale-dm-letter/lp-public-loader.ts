@@ -9,7 +9,7 @@
 import { loadSaleDmPublicPageConfig } from "./config-store";
 import { buildLpRenderInput, hasRenderableLpVariant, type LpSourceRows } from "./lp-render-input";
 import { renderLpPage } from "./lp-page";
-import { lpDesignForSlug, renderLpDesignPage } from "./lp-design-pages";
+import { lpCompareVariantForSlug, lpDesignForSlug, renderLpDesignPage } from "./lp-design-pages";
 import { DEFAULT_PRIVACY_TEXT } from "./privacy-text";
 import { deriveLpFormStampKey, issueLpFormStamp } from "./lp-form-stamp";
 import { normalizePublicSlug, readAdParams, buildPublicLpHeaders, publicLpPath, safeAdQuery } from "./lp-public";
@@ -96,6 +96,6 @@ export async function loadPublicLpPage(
     },
   );
   const design = lpDesignForSlug(slug);
-  const html = design ? renderLpDesignPage(design, input) : renderLpPage(input);
+  const html = design ? renderLpDesignPage(design, input, lpCompareVariantForSlug(slug)) : renderLpPage(input);
   return { kind: "page", html, headers: buildPublicLpHeaders(cfg.google), scenarioId: s.id, scenarioName: s.name };
 }
