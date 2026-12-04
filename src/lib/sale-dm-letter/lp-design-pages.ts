@@ -7,6 +7,8 @@
  *    2026-11-25 発注者の依頼で compare・question 案に足した文言(連絡方法・時間帯の欄・相談の分岐・電話の案内など)と、
  *    5案共通の下の固定バーの番号も例外。
  *  - どの公開名でどの見た目を出すかは LP_DESIGN_BY_SLUG(比較テストのための仮の形。続けるなら種類ごとの列にする=migration は相談)。
+ *  - 2026-12-04 発注者: 一棟アパート・一棟マンション用の compare(ittou-*-compare)。見た目・動き・フォームは compare のまま、
+ *    文言と線画だけ COMPARE_COPY などで差し替える(事例の節は出さない・日数とリースバックは書かない)。
  *  - 外部の読み込みなし(CSP は今の公開ページのまま)。書体は端末の明朝体・ゴシック体、ロゴは /lp-assets/brand/。
  *  - 申込フォームは今の受け口(POST /lp/<公開名>/inquiry)。欄の名前・同意・ボット除け・広告の印の隠し欄・
  *    送信中/完了/エラーの表示・Google のタグへの成果の送信は、今の LP と同じ部品(lp-page.ts)を使う。
@@ -32,11 +34,24 @@ export const LP_DESIGN_BY_SLUG: Readonly<Record<string, LpDesignKey>> = Object.f
   "baikyaku-question": "question",
   "baikyaku-compare": "compare",
   "baikyaku-editorial": "editorial",
+  // 2026-12-04 発注者: 一棟アパート・一棟マンション用の compare(見た目・動き・フォームは同じ・文言と線画だけ違う)
+  "ittou-apartment-compare": "compare",
+  "ittou-mansion-compare": "compare",
 });
 
 /** 正規化済みの公開名から見た目を引く(対応表に無ければ null・Object の既定の鍵は拾わない)。 */
 export function lpDesignForSlug(slug: string): LpDesignKey | null {
   return Object.prototype.hasOwnProperty.call(LP_DESIGN_BY_SLUG, slug) ? LP_DESIGN_BY_SLUG[slug] : null;
+}
+
+/** compare 案の文言の版(null=売却の代表LP のまま)。 */
+export type LpCompareVariant = "apartment" | "mansion";
+export const LP_COMPARE_VARIANT_BY_SLUG: Readonly<Record<string, LpCompareVariant>> = Object.freeze({
+  "ittou-apartment-compare": "apartment",
+  "ittou-mansion-compare": "mansion",
+});
+export function lpCompareVariantForSlug(slug: string): LpCompareVariant | null {
+  return Object.prototype.hasOwnProperty.call(LP_COMPARE_VARIANT_BY_SLUG, slug) ? LP_COMPARE_VARIANT_BY_SLUG[slug] : null;
 }
 
 /** 連絡方法・メール・時間帯の欄を出す案(2026-11-25 発注者: compare・question だけ)。 */
@@ -111,6 +126,39 @@ function lines(cls: string, parts: string[], label: string, style = ""): string 
 function h2(parts: string[]): string {
   return `<h2 class="h2">${parts.map((p) => `<span class="m"><span>${escapeHtml(p)}</span></span>`).join("")}</h2>`;
 }
+
+const skyOpen = `<div class="sky" id="sky" aria-hidden="true"><svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMax meet">`;
+const skyClose = `</svg></div><div class="veil"></div>`;
+const skyPath = (cls: string, d: string) => `<path class="${cls}" pathLength="1" d="${d}"/>`;
+
+/** 一棟アパート(2階建て・外廊下・外階段)。線の太さ・色・描く順の組(s1〜s6・thin)は今の線画と同じ。 */
+const SKY_APARTMENT = skyOpen +
+  `<circle class="thin s5" pathLength="1" cx="330" cy="62" r="26"/>` +
+  skyPath("s1", "M-10 262 H400") +
+  skyPath("s2", "M44 262 V160 H244 V262") +
+  skyPath("s3", "M34 160 H254 M44 160 V150 H244 V160 M44 212 H256") +
+  skyPath("s4 thin", "M44 194 H244 M84 194 V212 M124 194 V212 M164 194 V212 M204 194 V212") +
+  skyPath("s4 thin", "M60 262 V230 H78 V262 M108 262 V230 H126 V262 M156 262 V230 H174 V262 M204 262 V230 H222 V262") +
+  skyPath("s4 thin", "M60 194 V174 H78 V194 M108 194 V174 H126 V194 M156 194 V174 H174 V194 M204 194 V174 H222 V194") +
+  skyPath("s3", "M256 212 L306 262 M256 212 V194 M256 194 L306 244") +
+  skyPath("s5 thin", "M262 222 H270 M272 232 H280 M282 242 H290 M292 252 H300") +
+  skyPath("s5", "M350 262 V214 M335 200 a15 18 0 1 0 30 0 a15 18 0 1 0 -30 0") +
+  skyPath("s6 thin", "M14 262 V236 M6 226 a8 10 0 1 0 16 0 a8 10 0 1 0 -16 0") +
+  skyClose;
+
+/** 一棟マンション(中層・各階のバルコニー・塔屋・入口のひさし)。 */
+const SKY_MANSION = skyOpen +
+  `<circle class="thin s5" pathLength="1" cx="334" cy="58" r="24"/>` +
+  skyPath("s1", "M-10 262 H400") +
+  skyPath("s2", "M118 262 V54 H272 V262") +
+  skyPath("s3", "M110 54 H280 M158 54 V40 H232 V54") +
+  skyPath("s4 thin", "M118 88 H272 M118 122 H272 M118 156 H272 M118 190 H272 M118 224 H272") +
+  skyPath("s4 thin", "M156 54 V224 M195 54 V224 M234 54 V224") +
+  skyPath("s3", "M176 262 V236 H214 V262 M168 236 H222") +
+  skyPath("s5", "M70 262 V214 M55 200 a15 18 0 1 0 30 0 a15 18 0 1 0 -30 0") +
+  skyPath("s5", "M318 262 V232 M308 222 a10 12 0 1 0 20 0 a10 12 0 1 0 -20 0") +
+  skyPath("s6 thin", "M8 262 V236 M0 226 a8 10 0 1 0 16 0 a8 10 0 1 0 -16 0 M384 262 V240") +
+  skyClose;
 
 const SKY = `<div class="sky" id="sky" aria-hidden="true"><svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMax meet">` +
   `<circle class="thin s5" pathLength="1" cx="318" cy="62" r="26"/>` +
@@ -232,16 +280,26 @@ function heroQuestion(ctx: Ctx): string {
     open + body + (ctx.form ? `</form>` : `</div>`) + `</div></section>`;
 }
 
-function heroCompare(): string {
+function heroCompare(copy: CompareCopy | null): string {
+  const h1 = copy?.h1 ?? ["ご所有の不動産、", "いくらなら売れるか"];
   // 2026-11-29 発注者: 小さい画面で文が上の線画に重ならないよう、文の固まりは線画の下から始める(.skyclear)
-  return `<section class="hero dark skyclear" id="hero">${SKY}<div class="wrap" data-rv>${KICKER}` +
+  return `<section class="hero dark skyclear" id="hero">${copy?.sky ?? SKY}<div class="wrap" data-rv>` +
+    (copy ? `<p class="kicker f">${escapeHtml(copy.kicker)}</p>` : KICKER) +
     // 2026-11-27 発注者: 広告の見出しに合わせる。各行は途中で折り返さず、幅に合わせて文字を小さくする(.hc)
-    lines("h1 hc", ["ご所有の不動産、", "いくらなら売れるか"], "ご所有の不動産、いくらなら売れるか") +
+    // 一棟の版は1行目が長い(12字まで)=割る数を大きくして 320px でも収める(1字だけ次の行に残さない)
+    lines("h1 hc", h1, h1.join(""), copy ? hcStyle(copy.hcDiv) : "") +
     `<p class="lede f d3">仲介で売った場合と、当社が買い取る場合。両方の金額を、根拠と一緒にお伝えします。</p>` +
-    // 2026-11-25 発注者: 冒頭の直下に、答えが届くまでの日数
-    `<p class="cpq f d4">仲介と買取、両方の金額を2〜3営業日でお答えします。</p>` +
+    // 2026-11-25 発注者: 冒頭の直下に、答えが届くまでの日数(一棟の版は日数を書かない)
+    `<p class="cpq f d4">${escapeHtml(copy?.cpq ?? "仲介と買取、両方の金額を2〜3営業日でお答えします。")}</p>` +
     ctaLink(LP_CTA_LABEL, " f d4") +
     SCROLLCUE(" f d4") + `</div></section>`;
+}
+/**
+ * 長い1行目(句読点込み n 字・字間 .06em)を幅に収める大きさ。div は n×1.06 より少し大きく取る
+ * (11字=12.5・12字=13.5)。最小は 320px 幅(左右の余白 44px・中身 276px)でも収まる値。
+ */
+function hcStyle(div: number): string {
+  return `font-size:clamp(20px,calc((min(100vw,560px) - 44px) / ${div}),46px)`;
 }
 
 function heroEditorial(): string {
@@ -265,20 +323,49 @@ function say(): string {
     `<p class="say" id="say" aria-label="${SAY_WORDS.join("")}">${SAY_WORDS.map((w) => `<span aria-hidden="true">${w}</span>`).join("")}</p></div></section>`;
 }
 
-function ways(): string {
+/** 「売る、だけが答えではありません」の4枚(題・文・絵の線)。 */
+interface WaysCopy { lede: string; items: ReadonlyArray<readonly [string, string, string]> }
+const WAYS_DEFAULT: WaysCopy = {
+  lede: "売る・貸す・しばらく持つ・住み続けて売る。それぞれを選んだときの金額や手間の見通しを並べてお伝えします。横にめくってご覧ください。",
+  items: [
+    ["売る", "今の価格の目安と、手元に残る金額の見込みをお伝えします。", `<path d="M8 26 L27 10 L46 26 M13 23 V44 H41 V23 M23 44 V32 H31 V44"/>`],
+    ["貸す", "貸したときの家賃の目安や、かかる手間もご説明します。", `<circle cx="19" cy="27" r="9"/><path d="M28 27 H46 M40 27 V34 M46 27 V32"/>`],
+    ["しばらく持つ", "持ち続けるときの費用と、気をつけたい期限を整理します。", `<circle cx="27" cy="27" r="18"/><path d="M27 15 V27 L35 32"/>`],
+    ["住み続けて売る", "自宅を売った後も、そのまま住み続けられる方法（リースバック）もご案内します。", `<path d="M8 26 L27 10 L46 26 M13 23 V44 H41 V23"/><path d="M21 34 a6 6 0 0 1 12 0 M27 28 V25"/>`],
+  ],
+};
+/** 一棟の版(2026-12-04 発注者: 持ち続ける・修繕してから売る・そのまま売る・当社が買い取る。リースバックは載せない)。 */
+const WAYS_ITTOU: WaysCopy = {
+  lede: "持ち続ける・修繕してから売る・そのまま売る・当社が買い取る。それぞれを選んだときの金額や手間の見通しを並べてお伝えします。横にめくってご覧ください。",
+  items: [
+    ["持ち続ける", "持ち続けたときの家賃収入と、修繕などにかかる費用の見通しを整理します。", `<circle cx="27" cy="27" r="18"/><path d="M27 15 V27 L35 32"/>`],
+    ["修繕してから売る", "手を入れてから売る場合の費用と、売れる価格の見込みを比べてお伝えします。", `<path d="M10 44 V18 H32 V44 M6 44 H36 M16 26 H26 M16 34 H26"/><path d="M38 12 L46 20 M42 16 L36 40"/>`],
+    ["そのまま売る", "今の状態のまま、仲介で売る場合の価格の目安と、お手取りの見込みをお伝えします。", `<path d="M12 44 V14 H42 V44 M8 44 H46 M19 22 H23 M31 22 H35 M19 31 H23 M31 31 H35 M24 44 V37 H30 V44"/>`],
+    ["当社が買い取る", "当社が直接買い取る場合の価格と、お引き渡しまでの段取りをご説明します。", `<path d="M10 20 H42 L35 13 M44 34 H12 L19 41"/>`],
+  ],
+};
+
+function ways(copy: WaysCopy = WAYS_DEFAULT): string {
   const way = (no: string, title: string, text: string, svg: string) =>
-    `<article class="way"><div class="no">${no}</div><h3>${title}</h3><p>${text}</p><svg viewBox="0 0 54 54" aria-hidden="true">${svg}</svg></article>`;
+    `<article class="way"><div class="no">${no}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><svg viewBox="0 0 54 54" aria-hidden="true">${svg}</svg></article>`;
   return `<section class="sec dark" style="padding-bottom:70px"><div class="wrap" data-rv><div class="rule"></div>` + h2(["売る、だけが", "答えではありません"]) +
-    `<p class="lede f d2">売る・貸す・しばらく持つ・住み続けて売る。それぞれを選んだときの金額や手間の見通しを並べてお伝えします。横にめくってご覧ください。</p></div>` +
+    `<p class="lede f d2">${escapeHtml(copy.lede)}</p></div>` +
     `<div class="ways" id="ways">` +
-    way("01", "売る", "今の価格の目安と、手元に残る金額の見込みをお伝えします。", `<path d="M8 26 L27 10 L46 26 M13 23 V44 H41 V23 M23 44 V32 H31 V44"/>`) +
-    way("02", "貸す", "貸したときの家賃の目安や、かかる手間もご説明します。", `<circle cx="19" cy="27" r="9"/><path d="M28 27 H46 M40 27 V34 M46 27 V32"/>`) +
-    way("03", "しばらく持つ", "持ち続けるときの費用と、気をつけたい期限を整理します。", `<circle cx="27" cy="27" r="18"/><path d="M27 15 V27 L35 32"/>`) +
-    way("04", "住み続けて売る", "自宅を売った後も、そのまま住み続けられる方法（リースバック）もご案内します。", `<path d="M8 26 L27 10 L46 26 M13 23 V44 H41 V23"/><path d="M21 34 a6 6 0 0 1 12 0 M27 28 V25"/>`) +
-    `</div><div class="dots" id="dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div></section>`;
+    copy.items.map(([title, text, svg], i) => way(`0${i + 1}`, title, text, svg)).join("") +
+    `</div><div class="dots" id="dots" aria-hidden="true">${copy.items.map((_, i) => `<i${i === 0 ? ` class="on"` : ""}></i>`).join("")}</div></section>`;
 }
 
-const PANES = `<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
+/** 一棟の版だけの節(ways の後・2026-12-04 発注者の文)。 */
+function ittouNoContact(): string {
+  return `<section class="sec light"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["入居者や管理会社へ、", "当社から連絡する", "ことはありません"]) +
+    `<p class="lede f d2">査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。まだ売ると決めていない段階でも、安心してご相談ください。</p></div></div></section>`;
+}
+
+/** 一棟の版の仲介/買取の2枚(構成は同じ・買取に「入居者がいるままで買い取ります」)。 */
+const PANES_ITTOU = `<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
+  `<div class="pane b wipe r"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。入居者がいるままで買い取ります。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>`;
+
+const PANES =`<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
   `<div class="pane b wipe r"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。荷物が残ったままでも構いません。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>`;
 
 function duo(): string {
@@ -287,8 +374,8 @@ function duo(): string {
     `<div class="duo" data-rv>${PANES}</div></div></section>`;
 }
 
-function duoDark(): string {
-  return `<section class="sec dark" style="padding-top:26px"><div class="wrap"><div class="duo dk" data-rv style="margin-top:0">${PANES}</div></div></section>`;
+function duoDark(panes = PANES): string {
+  return `<section class="sec dark" style="padding-top:26px"><div class="wrap"><div class="duo dk" data-rv style="margin-top:0">${panes}</div></div></section>`;
 }
 
 /** compare 案の「両方の金額」の節。金額の表は置かない(2026-11-24 発注者: 査定書はこの表の形式では作らない・査定では仲介と買取の両方の金額を伝える)。 */
@@ -318,12 +405,15 @@ function chapters(): string {
     `</div></section>`;
 }
 
-function flow(): string {
+const FLOW_STEP1_DEFAULT = "机上の査定は2〜3営業日。現地の確認が必要な場合は1週間ほどで、査定書をお届けします。";
+/** 一棟の版は日数を約束しない(2026-12-04 発注者「2〜3営業日など日数は書かない」)。 */
+const FLOW_STEP1_ITTOU = "机上の査定、または現地を確認したうえで、査定書をお届けします。";
+function flow(step1 = FLOW_STEP1_DEFAULT): string {
   const step = (no: string, title: string, text: string) => `<div class="step"><em>${no}</em><h3>${title}</h3><p>${text}</p></div>`;
   return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["お引き渡しまで、", "五つの段階"]) +
     `<p class="lede f d2">ご相談からお引き渡しまで、3〜6か月ほどが目安です。途中でやめても構いません。</p></div>` +
     `<div class="flow" id="flow"><div class="rail"><i id="rail"></i></div>` +
-    step("01", "ご相談・無料査定", "机上の査定は2〜3営業日。現地の確認が必要な場合は1週間ほどで、査定書をお届けします。") +
+    step("01", "ご相談・無料査定", escapeHtml(step1)) +
     step("02", "ご家族での話し合い", "査定の結果を材料に、売るかどうかを決めていただきます。急かしません。") +
     step("03", "販売のご依頼", "売ると決めた場合に、販売をお任せいただく契約を結びます。") +
     step("04", "販売活動・ご契約", "買主を探し、条件がまとまれば売買契約を結びます。") +
@@ -352,11 +442,54 @@ const FAQ: Array<[string, string]> = [
   ["荷物が残ったままでも大丈夫ですか？", "大丈夫です。空き家の場合は、家具や荷物が残ったままの状態で査定できます。片付けの進め方もあわせてご案内します。"],
   ["どの地域の不動産を相談できますか？", "東京都・神奈川県・埼玉県・千葉県の一都三県の不動産を承っています。"],
 ];
-function faq(): string {
+/** 一棟の版の FAQ(2026-12-04 発注者: /lp/ittou-apartment・/lp/ittou-mansion に登録済みの6問と同じ文)。 */
+const FAQ_ITTOU_QUIET: [string, string] = ["入居者や管理会社に知られずに相談できますか？", "はい。査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。"];
+const FAQ_ITTOU_TENANT: [string, string] = ["入居者がいるままでも売れますか？", "はい、ご相談いただけます。入居中の方との賃貸借契約は、新しい持ち主に引き継がれます。"];
+const FAQ_ITTOU_LOAN: [string, string] = ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。残っている金額と価格の目安を比べて、ご説明します。"];
+const FAQ_ITTOU_NOT_SELL: [string, string] = ["相談したら、必ず売らないといけませんか？", "いいえ。持ち続けるという結論でも構いません。ご相談いただいたからといって、売却をしつこくお勧めすることはありません。"];
+const FAQ_ITTOU_FEE: [string, string] = ["査定に費用はかかりますか？", "かかりません。査定とご相談は無料です。"];
+const FAQ_APARTMENT: ReadonlyArray<[string, string]> = [
+  FAQ_ITTOU_QUIET, FAQ_ITTOU_TENANT,
+  ["空室が多くても売れますか？", "はい、ご相談いただけます。空室の状況を踏まえた価格の目安と、売り方の見通しをお伝えします。"],
+  FAQ_ITTOU_LOAN, FAQ_ITTOU_NOT_SELL, FAQ_ITTOU_FEE,
+];
+const FAQ_MANSION: ReadonlyArray<[string, string]> = [
+  FAQ_ITTOU_QUIET, FAQ_ITTOU_TENANT, FAQ_ITTOU_LOAN,
+  ["一括借り上げ(サブリース)の契約中でも相談できますか？", "はい。契約の内容によって売り方が変わるため、契約書を一緒に確かめるところから承ります。"],
+  FAQ_ITTOU_NOT_SELL, FAQ_ITTOU_FEE,
+];
+
+function faq(items: ReadonlyArray<[string, string]> = FAQ): string {
   return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["よくあるご質問"]) + `</div><div class="faq" id="faq">` +
-    FAQ.map(([q, a], i) =>
-      `<div class="q${i === 0 ? " open" : ""}"><button type="button" aria-expanded="${i === 0}">${q}<span class="x" aria-hidden="true"></span></button><div class="a"><div><p>${a}</p></div></div></div>`).join("") +
+    items.map(([q, a], i) =>
+      `<div class="q${i === 0 ? " open" : ""}"><button type="button" aria-expanded="${i === 0}">${escapeHtml(q)}<span class="x" aria-hidden="true"></span></button><div class="a"><div><p>${escapeHtml(a)}</p></div></div></div>`).join("") +
     `</div></div></section>`;
+}
+
+/** compare 案の一棟の版の差し替え(見た目・動き・フォームは同じ)。 */
+interface CompareCopy {
+  kicker: string;
+  h1: [string, string];
+  /** 見出しの大きさの割る数(hcStyle)。 */
+  hcDiv: number;
+  cpq: string;
+  sky: string;
+  faq: ReadonlyArray<[string, string]>;
+}
+const COMPARE_COPY: Readonly<Record<LpCompareVariant, CompareCopy>> = {
+  apartment: {
+    kicker: "一棟アパートの売却", h1: ["ご所有の一棟アパート、", "いくらなら売れるか"],
+    hcDiv: 12.5, cpq: "いまの家賃収入と、売った場合のお手取りを並べてご説明します。", sky: SKY_APARTMENT, faq: FAQ_APARTMENT,
+  },
+  mansion: {
+    kicker: "一棟マンションの売却", h1: ["ご所有の一棟マンション、", "いくらなら売れるか"],
+    hcDiv: 13.5, cpq: "いまの家賃収入と、売った場合のお手取りを並べてご説明します。", sky: SKY_MANSION, faq: FAQ_MANSION,
+  },
+};
+
+/** 一棟の版の並び: compare と同じ。cases(事例)は出さない・ways の後に「連絡しません」の節。 */
+function compareIttou(c: Ctx, copy: CompareCopy): string[] {
+  return [heroCompare(copy), duoDark(PANES_ITTOU), compareBoth(), ways(WAYS_ITTOU), ittouNoContact(), say(), flow(FLOW_STEP1_ITTOU), faq(copy.faq), apply(c, compareCallNote(c))];
 }
 
 function apply(ctx: Ctx, beforeForm = ""): string {
@@ -374,7 +507,7 @@ const ORDER: Record<LpDesignKey, (ctx: Ctx) => string[]> = {
   base: (c) => [heroBase(), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
   form: (c) => [heroForm(c), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
   question: (c) => [heroQuestion(c), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
-  compare: (c) => [heroCompare(), duoDark(), compareBoth(), ways(), say(), flow(), cases(), faq(), apply(c, compareCallNote(c))],
+  compare: (c) => [heroCompare(null), duoDark(),compareBoth(), ways(), say(), flow(), cases(), faq(), apply(c, compareCallNote(c))],
   editorial: (c) => [heroEditorial(), marquee(), chapters(), ways(), duo(), flow(), cases(), faq(), apply(c)],
 };
 
@@ -447,7 +580,8 @@ const QUESTION_SCRIPT = [
   '}catch(_){document.documentElement.classList.remove("rv")}})();',
 ].join("");
 
-export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput): string {
+/** variant: compare 案の一棟の版(lpCompareVariantForSlug)。compare 以外の見た目では使わない。 */
+export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, variant: LpCompareVariant | null = null): string {
   const phone = input.company.phone;
   const ctx: Ctx = {
     tel: phone ? { href: `tel:${escapeHtml(phone)}`, text: formatPhoneJp(phone).value } : null,
@@ -475,5 +609,5 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput): s
     `<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${ogMeta}` +
     `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>` +
     `<script>${RV_HEAD_SCRIPT}</script>${googleTag}</head><body data-lp-design="${design}">` +
-    header + ORDER[design](ctx).join("") + footer + bar + scripts + `</body></html>`;
+    header + (design === "compare" && variant ? compareIttou(ctx, COMPARE_COPY[variant]) : ORDER[design](ctx)).join("") + footer + bar + scripts + `</body></html>`;
 }
