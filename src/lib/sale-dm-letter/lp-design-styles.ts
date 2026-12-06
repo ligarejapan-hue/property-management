@@ -265,6 +265,7 @@ export const LP_COMPARE_KAITORI_CSS = `.cpnote{margin-top:12px}
 .fit li::before{content:"";position:absolute;left:2px;top:.95em;width:10px;height:1px;background:var(--brass)}
 .fitend{margin-top:30px}
 .fend{margin-top:40px}
+.bothx{margin-top:12px}
 @media (min-width:760px){.fits{grid-template-columns:1fr 1fr}}`;
 
 /** 案ごとに足す CSS(見本で base に足されている分)。 */

@@ -325,7 +325,7 @@ function heroKaitori(copy: CompareCopy): string {
     lines("h1 hc", h1, h1.join(""), hcStyle(copy.hcDiv)) +
     `<p class="lede f d3">当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。</p>` +
     // 文の終わりは折り返さない(390px などで「す。」だけ次の行に残さない)
-    `<p class="cpq f d4">${nbTail("入居者がいるままで、買取のご相談が|できます。")}</p>` +
+    `<p class="cpq f d4">${nbTail("入居者がいるまま、そのままの状態で|買い取ります。")}</p>` +
     ctaLink(LP_CTA_LABEL, " f d4") +
     `<p class="note cpnote f d4">${nbTail("お申し込み後のお電話は、担当者から1回です。|しつこい電話はしません。")}</p>` +
     SCROLLCUE(" f d4") + `</div></section>`;
@@ -382,7 +382,7 @@ function ways(copy: WaysCopy = WAYS_DEFAULT): string {
 
 /** 買取の版の「買取と仲介、どちらが合うか」(売り方の4枚の節の代わり・2026-12-06 発注者の文)。 */
 // 「|」の後ろは折り返さない(スマホ幅で1字だけ次の行に残さない)
-const FIT_KAITORI = ["早く現金に|したい", "買い手を探す手間や内見の対応を|減らしたい", "売り出していることを周りに|知られたくない"];
+const FIT_KAITORI = ["早く現金に|したい", "買い手を探す手間や内見の対応を|減らしたい", "売り出していることを周りに|知られたくない", "売るときの費用を|抑えたい"];
 const FIT_CHUKAI = ["時間がかかっても、価格を|優先したい", "広く買い手を|探したい"];
 /** 「前|後ろ」の後ろを折り返さない形にする(「|」が無ければそのまま)。 */
 function nbTail(t: string): string {
@@ -413,7 +413,8 @@ function kubunLoan(): string {
  * 買取の版の2枚: 買取 → 仲介の順(2026-12-06 発注者)。先に出す買取を目立つ地(a)に。文は 12-04 の一棟の版のまま
  * (「一棟」に当たる言葉は入っていない=区分も同じ文)。
  */
-const PANES_KAITORI = `<div class="pane a wipe"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。入居者がいるままで買い取ります。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>` +
+// 2026-12-06 発注者の確認済み: 仲介手数料・そのままの状態の2行を足す
+const PANES_KAITORI = `<div class="pane a wipe"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。入居者がいるままで買い取ります。</p><p>当社が直接買い取るため、仲介手数料はかかりません。</p><p>室内や建物を直さず、そのままの状態で買い取ります。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>` +
   `<div class="pane b wipe r"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>`;
 
 const PANES =`<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
@@ -430,9 +431,11 @@ function duoDark(panes = PANES): string {
 }
 
 /** compare 案の「両方の金額」の節。金額の表は置かない(2026-11-24 発注者: 査定書はこの表の形式では作らない・査定では仲介と買取の両方の金額を伝える)。 */
-function compareBoth(): string {
+function compareBoth(extra = ""): string {
   return `<section class="sec light"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["迷うときは、", "両方の金額を聞いてから"]) +
-    `<p class="lede f d2">査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。</p></div>` +
+    `<p class="lede f d2">査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。</p>` +
+    // 買取の版だけの一文(もとの compare には出さない)
+    (extra ? `<p class="lede f d2 bothx">${nbTail(extra)}</p>` : "") + `</div>` +
     ctaLink("両方の金額を無料で確かめる") +
     // 2026-11-25 発注者: ボタンの近くに、査定書の使い道
     `<p class="note" style="text-align:left">査定書は、ご家族の話し合いの材料としてお使いいただけます。</p></div></section>`;
@@ -521,6 +524,7 @@ const FAQ_KUBUN: ReadonlyArray<[string, string]> = [
 const FAQ_KAITORI_HEAD: ReadonlyArray<[string, string]> = [
   ["買取と仲介は、どう違いますか？", "買取は、当社が直接買い取る方法です。仲介は、当社が買い手を探して売る方法です。どちらが合うかは、価格を優先するか、早さや手間の少なさを優先するかで変わります。"],
   ["買取と仲介、両方の金額を聞くことはできますか？", "はい。両方の金額をお伝えしますので、比べてからお決めください。"],
+  ["買取の金額は、どのくらいで分かりますか？", "お申し込みから1週間ほどでお伝えします。物件の状況によって前後することがあります。"],
 ];
 
 function faq(items: ReadonlyArray<[string, string]> = FAQ): string {
@@ -548,6 +552,9 @@ const COMPARE_COPY: Readonly<Record<LpCompareVariant, CompareCopy>> = {
   kubun: { kind: "区分マンション", hcDiv: 13.5, sky: SKY_KUBUN, faq: FAQ_KUBUN, loan: true },
 };
 
+/** 「両方の金額」の節に足す一文(2026-12-06 発注者の確認済み・仲介の査定の日数は書かない)。 */
+const BOTH_KAITORI = "買取の金額は、お申し込みから1週間ほどで|お伝えします。";
+
 /**
  * 買取の版のフォームの直前の一文(必ず出す・2026-12-06 発注者)。番号と受付時間があるときは
  * compareCallNote と重ならないよう1文にまとめる(発注者が B を選択)。
@@ -566,7 +573,7 @@ function kaitoriCallNote(ctx: Ctx): string {
  */
 function compareKaitori(c: Ctx, copy: CompareCopy): string[] {
   return [
-    heroKaitori(copy), duoDark(PANES_KAITORI), compareBoth(), kaitoriFit(), ittouNoContact(),
+    heroKaitori(copy), duoDark(PANES_KAITORI), compareBoth(BOTH_KAITORI), kaitoriFit(), ittouNoContact(),
     ...(copy.loan ? [kubunLoan()] : []),
     say(), flow(FLOW_STEP1_ITTOU, FLOW_END_KAITORI), faq([...FAQ_KAITORI_HEAD, ...copy.faq]),
     apply(c, kaitoriCallNote(c)),

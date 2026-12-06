@@ -486,6 +486,8 @@ const Q_SUBLEASE = ["一括借り上げ(サブリース)の契約中でも相談
 const Q_HEAD = [
   ["買取と仲介は、どう違いますか？", "買取は、当社が直接買い取る方法です。仲介は、当社が買い手を探して売る方法です。どちらが合うかは、価格を優先するか、早さや手間の少なさを優先するかで変わります。"],
   ["買取と仲介、両方の金額を聞くことはできますか？", "はい。両方の金額をお伝えしますので、比べてからお決めください。"],
+  // 2026-12-06 発注者の確認済み(買取の2問の後)
+  ["買取の金額は、どのくらいで分かりますか？", "お申し込みから1週間ほどでお伝えします。物件の状況によって前後することがあります。"],
 ] as const;
 const KAITORI = {
   apartment: {
@@ -538,7 +540,7 @@ describe.each(["apartment", "mansion", "kubun"] as const)("買取の compare(%s)
     inOrder(hero, [
       `<p class="kicker f">${kicker}</p>`, `<span>${h1[0]}</span>`, `<span>${h1[1]}</span>`,
       "当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。",
-      `入居者がいるままで、買取のご相談が<span class="nb">できます。</span>`,
+      `<p class="cpq f d4">入居者がいるまま、そのままの状態で<span class="nb">買い取ります。</span></p>`,
       '<a class="cta f d4" href="#apply"><span>無料査定を申し込む</span>',
       `お申し込み後のお電話は、担当者から1回です。<span class="nb">しつこい電話はしません。</span>`,
     ]);
@@ -580,21 +582,33 @@ describe.each(["apartment", "mansion", "kubun"] as const)("買取の compare(%s)
     expect(html).toMatch(/<div class="pane a wipe"><small>早く確実に売りたい方<\/small><h3>買取で売る<\/h3>/);
     expect(html).toMatch(/<div class="pane b wipe r"><small>価格を重視したい方<\/small><h3>仲介で売る<\/h3>/);
     expect(got.some((t) => t.includes("入居者がいるままで買い取ります。"))).toBe(true);
+    // 2026-12-06 発注者の確認済み: 買取の札に2行(仲介の札には出さない)
+    const paneA = html.slice(html.indexOf('<div class="pane a wipe">'), html.indexOf('<div class="pane b wipe r">'));
+    expect(paneA).toContain("<p>当社が直接買い取るため、仲介手数料はかかりません。</p>");
+    expect(paneA).toContain("<p>室内や建物を直さず、そのままの状態で買い取ります。</p>");
+    const paneB = html.slice(html.indexOf('<div class="pane b wipe r">'));
+    expect(paneB.slice(0, paneB.indexOf("</div>"))).not.toContain("仲介手数料");
   });
 
-  it("両方の金額: 表は置かない・ボタンはある(今のまま)", () => {
+  it("両方の金額: 表は置かない・ボタンはある・買取の金額は1週間ほどの一文(仲介の日数は書かない)", () => {
     expect(html).not.toMatch(/<table\b/);
     expect(got).toContain("両方の金額を無料で確かめる");
     expect(got).toContain("査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。");
+    const both = html.slice(html.indexOf("両方の金額を聞いてから"), html.indexOf("両方の金額を無料で確かめる"));
+    expect(both).toContain(`買取の金額は、お申し込みから1週間ほどで<span class="nb">お伝えします。</span>`);
   });
 
-  it("どちらが合うか: 買取の3つ・仲介の2つ・結びの一文", () => {
+  it("書くこと: 仲介手数料はかかりません・そのままの状態で買い取ります・1週間ほど(2026-12-06 発注者の確認済み)", () => {
+    for (const w of ["仲介手数料はかかりません", "そのままの状態で", "1週間ほど"]) expect(texts(html).join("").includes(w), w).toBe(true);
+  });
+
+  it("どちらが合うか: 買取の4つ・仲介の2つ・結びの一文", () => {
     const fits = html.slice(html.indexOf('<div class="fits"'), html.indexOf("</section>", html.indexOf('<div class="fits"')));
     const plain = (s: string) => s.replace(/<[^>]+>/g, "");
     expect([...fits.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1])).toEqual(["買取が向いている方", "仲介が向いている方"]);
     const lists = [...fits.matchAll(/<ul>([\s\S]*?)<\/ul>/g)].map((m) => [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((l) => plain(l[1])));
     expect(lists).toEqual([
-      ["早く現金にしたい", "買い手を探す手間や内見の対応を減らしたい", "売り出していることを周りに知られたくない"],
+      ["早く現金にしたい", "買い手を探す手間や内見の対応を減らしたい", "売り出していることを周りに知られたくない", "売るときの費用を抑えたい"],
       ["時間がかかっても、価格を優先したい", "広く買い手を探したい"],
     ]);
     expect(got).toContain("迷うときは、両方の金額を聞いてからお決めください。");
@@ -615,12 +629,12 @@ describe.each(["apartment", "mansion", "kubun"] as const)("買取の compare(%s)
     expect(html.indexOf(end)).toBeLessThan(html.indexOf("よくあるご質問"));
   });
 
-  it("FAQ は新しい2問が先・残り6問は登録済みと同じ文・同じ並び(計8問)", () => {
+  it("FAQ は新しい3問が先・残り6問は登録済みと同じ文・同じ並び(計9問)", () => {
     const faq = html.slice(html.indexOf('id="faq"'));
     const qs = [...faq.matchAll(/<button type="button" aria-expanded="(?:true|false)">([^<]+)<span/g)].map((m) => m[1]);
     const as = [...faq.matchAll(/<div class="a"><div><p>([^<]+)<\/p>/g)].map((m) => m[1]);
     const want = [...Q_HEAD, ...spec.faq];
-    expect(qs).toHaveLength(8);
+    expect(qs).toHaveLength(9);
     expect(qs).toEqual(want.map(([q]) => q));
     expect(as).toEqual(want.map(([, a]) => a));
   });
@@ -638,9 +652,9 @@ describe.each(["apartment", "mansion", "kubun"] as const)("買取の compare(%s)
     expect(noTel).not.toContain("からおかけします");
   });
 
-  it("書かない言葉(日数・最短・買取の条件の言い切り・高価買取・実績・リースバック・古い家)を含まない", () => {
+  it("書かない言葉(仲介の査定の日数・最短・決済までの期間・A〜C 以外の条件の言い切り・高価買取・実績・リースバック・古い家)を含まない", () => {
     for (const w of [
-      "2〜3営業日", "営業日", "最短", "高価買取", "高く買い取ります", "仲介手数料がかかりません", "そのままの状態で買い取ります", "契約不適合責任",
+      "2〜3営業日", "営業日", "最短", "代金のお支払いまで", "高価買取", "高く買い取ります", "契約不適合責任",
       "実績", "リースバック", "古い家", "古くなった", "荷物が残ったまま", "住宅ローン", "お住まい",
     ]) {
       expect(html.includes(w), w).toBe(false);
@@ -664,7 +678,7 @@ it("買取の版の文言・CSS は、もとの compare とほかの案には出
   for (const d of LP_DESIGN_KEYS) {
     const h = renderLpDesignPage(d, input());
     // 「区分」は question 案の選択肢(1室・区分)にもともとあるので、版の言葉で見る
-    for (const w of ["一棟", "区分マンション", "入居者", "買取なら", "どちらが合うか", "買い手を探す期間", ".fits{"]) expect(h.includes(w), `${d}:${w}`).toBe(false);
+    for (const w of ["一棟", "区分マンション", "入居者", "買取なら", "どちらが合うか", "買い手を探す期間", "仲介手数料はかかりません", "そのままの状態で", "買取の金額は、", ".fits{", "bothx"]) expect(h.includes(w), `${d}:${w}`).toBe(false);
   }
   // compare 以外の見た目に版を渡しても変わらない
   expect(renderLpDesignPage("base", input(), "apartment")).toBe(renderLpDesignPage("base", input()));
