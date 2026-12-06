@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 vi.mock("@/lib/sale-dm-letter/config-store", () => ({
   loadSaleDmPublicPageConfig: vi.fn(),
@@ -9,7 +10,7 @@ import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
 import {
   LP_COMPARE_VARIANT_BY_SLUG, LP_DESIGN_BY_SLUG, LP_DESIGN_KEYS, LP_SATEI_SAMPLE, QUESTION_COMPOSE_SOURCE, lpCompareVariantForSlug, lpDesignAsksContactPref, lpDesignForSlug, renderLpDesignPage, type LpDesignKey,
 } from "@/lib/sale-dm-letter/lp-design-pages";
-import { LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "@/lib/sale-dm-letter/lp-design-styles";
+import { LP_COMPARE_KAITORI_CSS, LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "@/lib/sale-dm-letter/lp-design-styles";
 import { INQUIRY_CLIENT_CHECK_SOURCE, LP_PAGE_HEADERS } from "@/lib/sale-dm-letter/lp-page";
 import type { LpRenderInput } from "@/lib/sale-dm-letter/lp-render-input";
 import { parseInquiryForm } from "@/lib/sale-dm-letter/inquiry-input";
@@ -85,12 +86,14 @@ const ADDED_20261125: Record<LpDesignKey, Set<string>> = {
 };
 
 describe("公開名と見た目の対応表", () => {
-  it("5つの公開名が5つの見た目に対応する・一棟の2つは compare(2026-12-04)", () => {
+  it("5つの公開名が5つの見た目に対応する・一棟の2つと区分は compare(2026-12-04・12-06)", () => {
     expect(LP_DESIGN_BY_SLUG).toEqual({
       baikyaku: "base", "baikyaku-form": "form", "baikyaku-question": "question", "baikyaku-compare": "compare", "baikyaku-editorial": "editorial",
-      "ittou-apartment-compare": "compare", "ittou-mansion-compare": "compare",
+      "ittou-apartment-compare": "compare", "ittou-mansion-compare": "compare", "kubun-mansion-compare": "compare",
     });
-    expect(LP_COMPARE_VARIANT_BY_SLUG).toEqual({ "ittou-apartment-compare": "apartment", "ittou-mansion-compare": "mansion" });
+    expect(LP_COMPARE_VARIANT_BY_SLUG).toEqual({ "ittou-apartment-compare": "apartment", "ittou-mansion-compare": "mansion", "kubun-mansion-compare": "kubun" });
+    // 標準の見た目の区分LP(公開済み)も対応表に入れない
+    expect(lpDesignForSlug("kubun-mansion")).toBeNull();
     expect(lpCompareVariantForSlug("baikyaku-compare")).toBeNull();
     expect(lpCompareVariantForSlug("constructor")).toBeNull();
     // 標準の見た目の一棟LP(公開済み)はこの対応表に入れない=今までの見た目のまま
@@ -242,7 +245,9 @@ describe("連絡方法・時間帯の欄(compare・question)", () => {
     expect(lpDesignAsksContactPref("baikyaku-question")).toBe(true);
     expect(lpDesignAsksContactPref("ittou-apartment-compare")).toBe(true);
     expect(lpDesignAsksContactPref("ittou-mansion-compare")).toBe(true);
+    expect(lpDesignAsksContactPref("kubun-mansion-compare")).toBe(true);
     expect(lpDesignAsksContactPref("ittou-apartment")).toBe(false);
+    expect(lpDesignAsksContactPref("kubun-mansion")).toBe(false);
     for (const s of ["baikyaku", "baikyaku-form", "baikyaku-editorial", "souzoku", "constructor"]) expect(lpDesignAsksContactPref(s)).toBe(false);
   });
 });
@@ -470,125 +475,180 @@ const client = (row: unknown) => ({ dmScenario: { findFirst: vi.fn(async () => r
 const noQuery = () => null;
 
 // 2026-12-04 発注者: 一棟アパート・一棟マンション用に、compare と同じ見た目で文言と線画だけ違う LP を2つ
-const ITTOU = {
+// 2026-12-06 発注者: 3本(一棟2本+区分マンション)を「買取」で探している人向けの構成に組み直す
+const Q_QUIET = ["入居者や管理会社に知られずに相談できますか？", "はい。査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。"] as const;
+const Q_TENANT = ["入居者がいるままでも売れますか？", "はい、ご相談いただけます。入居中の方との賃貸借契約は、新しい持ち主に引き継がれます。"] as const;
+const Q_LOAN = ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。残っている金額と価格の目安を比べて、ご説明します。"] as const;
+const Q_NOT_SELL = ["相談したら、必ず売らないといけませんか？", "いいえ。持ち続けるという結論でも構いません。ご相談いただいたからといって、売却をしつこくお勧めすることはありません。"] as const;
+const Q_FEE = ["査定に費用はかかりますか？", "かかりません。査定とご相談は無料です。"] as const;
+const Q_SUBLEASE = ["一括借り上げ(サブリース)の契約中でも相談できますか？", "はい。契約の内容によって売り方が変わるため、契約書を一緒に確かめるところから承ります。"] as const;
+/** 登録済みの6問の前に足す2問(2026-12-06 発注者)。 */
+const Q_HEAD = [
+  ["買取と仲介は、どう違いますか？", "買取は、当社が直接買い取る方法です。仲介は、当社が買い手を探して売る方法です。どちらが合うかは、価格を優先するか、早さや手間の少なさを優先するかで変わります。"],
+  ["買取と仲介、両方の金額を聞くことはできますか？", "はい。両方の金額をお伝えしますので、比べてからお決めください。"],
+] as const;
+const KAITORI = {
   apartment: {
-    slug: "ittou-apartment-compare", kicker: "一棟アパートの売却", h1: ["ご所有の一棟アパート、", "いくらなら売れるか"],
-    faq: [
-      ["入居者や管理会社に知られずに相談できますか？", "はい。査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。"],
-      ["入居者がいるままでも売れますか？", "はい、ご相談いただけます。入居中の方との賃貸借契約は、新しい持ち主に引き継がれます。"],
-      ["空室が多くても売れますか？", "はい、ご相談いただけます。空室の状況を踏まえた価格の目安と、売り方の見通しをお伝えします。"],
-      ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。残っている金額と価格の目安を比べて、ご説明します。"],
-      ["相談したら、必ず売らないといけませんか？", "いいえ。持ち続けるという結論でも構いません。ご相談いただいたからといって、売却をしつこくお勧めすることはありません。"],
-      ["査定に費用はかかりますか？", "かかりません。査定とご相談は無料です。"],
-    ],
+    slug: "ittou-apartment-compare", kind: "一棟アパート", hcDiv: "12.5", loan: false,
+    // /lp/ittou-apartment に登録済みの6問
+    faq: [Q_QUIET, Q_TENANT, ["空室が多くても売れますか？", "はい、ご相談いただけます。空室の状況を踏まえた価格の目安と、売り方の見通しをお伝えします。"], Q_LOAN, Q_NOT_SELL, Q_FEE],
   },
   mansion: {
-    slug: "ittou-mansion-compare", kicker: "一棟マンションの売却", h1: ["ご所有の一棟マンション、", "いくらなら売れるか"],
-    faq: [
-      ["入居者や管理会社に知られずに相談できますか？", "はい。査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。"],
-      ["入居者がいるままでも売れますか？", "はい、ご相談いただけます。入居中の方との賃貸借契約は、新しい持ち主に引き継がれます。"],
-      ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。残っている金額と価格の目安を比べて、ご説明します。"],
-      ["一括借り上げ(サブリース)の契約中でも相談できますか？", "はい。契約の内容によって売り方が変わるため、契約書を一緒に確かめるところから承ります。"],
-      ["相談したら、必ず売らないといけませんか？", "いいえ。持ち続けるという結論でも構いません。ご相談いただいたからといって、売却をしつこくお勧めすることはありません。"],
-      ["査定に費用はかかりますか？", "かかりません。査定とご相談は無料です。"],
-    ],
+    slug: "ittou-mansion-compare", kind: "一棟マンション", hcDiv: "13.5", loan: false,
+    // /lp/ittou-mansion に登録済みの6問
+    faq: [Q_QUIET, Q_TENANT, Q_LOAN, Q_SUBLEASE, Q_NOT_SELL, Q_FEE],
+  },
+  kubun: {
+    slug: "kubun-mansion-compare", kind: "区分マンション", hcDiv: "13.5", loan: true,
+    // /lp/kubun-mansion に登録済みの6問(借入の答えだけ一棟と違う)
+    faq: [Q_QUIET, Q_TENANT,
+      ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。売却価格が借入の残りを下回る場合は、差額のご用意が必要です。"],
+      Q_SUBLEASE, Q_NOT_SELL, Q_FEE],
   },
 } as const;
+const CALL_WITH_TEL = "お申し込みのあと、平日 10:00〜19:00に担当者から1回お電話します。03-6823-2760からおかけします。メールをご希望の方には、メールでご連絡します。しつこい電話はしません。";
+const CALL_NO_TEL = "お申し込みのあと、担当者から1回お電話します。メールをご希望の方には、メールでご連絡します。しつこい電話はしません。";
 
-describe.each(["apartment", "mansion"] as const)("一棟の compare(%s)", (v) => {
-  const spec = ITTOU[v];
-  const ittouInput = (pubOver: Partial<NonNullable<LpRenderInput["public"]>> = {}) =>
-    input({ form: { action: `/lp/${spec.slug}/inquiry`, privacyText: PRIVACY, disabled: false } }, pubOver);
-  const html = renderLpDesignPage("compare", ittouInput(), v);
+describe.each(["apartment", "mansion", "kubun"] as const)("買取の compare(%s)", (v) => {
+  const spec = KAITORI[v];
+  const kInput = (pubOver: Partial<NonNullable<LpRenderInput["public"]>> = {}, over: Partial<LpRenderInput> = {}) =>
+    input({ form: { action: `/lp/${spec.slug}/inquiry`, privacyText: PRIVACY, disabled: false }, ...over }, pubOver);
+  const html = renderLpDesignPage("compare", kInput(), v);
   const got = texts(html);
   const base = renderLpDesignPage("compare", input());
-  const styleOf = (h: string) => h.slice(h.indexOf("<style>"), h.indexOf("</head>"));
+  const hero = html.slice(html.indexOf('id="hero"'), html.indexOf("</section>", html.indexOf('id="hero"')));
+  const inOrder = (h: string, parts: string[]) => {
+    const at = parts.map((s) => h.indexOf(s));
+    expect(at.every((i) => i >= 0), JSON.stringify(parts.filter((_, i) => at[i] < 0))).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  };
 
-  it("compare の見た目・動き(同じ CSS と動きのスクリプト・同じ印)", () => {
+  it("compare の見た目・動き(compare の CSS の後ろに買取の CSS を足すだけ・同じ動きのスクリプト・同じ印)", () => {
     expect(html).toContain('data-lp-design="compare"');
-    expect(styleOf(html)).toBe(styleOf(base));
+    expect(html).toContain(`<style>${LP_DESIGN_COMMON_CSS}\n${LP_DESIGN_EXTRA_CSS.compare}\n${LP_COMPARE_KAITORI_CSS}</style>`);
     const scripts = (h: string) => [...h.matchAll(/<script>[\s\S]*?<\/script>/g)].map((m) => m[0]);
     expect(scripts(html)).toEqual(scripts(base));
   });
 
-  it("冒頭: 小見出し・2行の見出し(読み上げは1文)・文・一言・申込欄へのボタン", () => {
-    expect(got).toContain(spec.kicker);
-    expect(html).toContain(`aria-label="${spec.h1.join("")}"`);
-    const hero = html.slice(html.indexOf('id="hero"'), html.indexOf("</section>", html.indexOf('id="hero"')));
-    const order = [
-      spec.kicker, `<span>${spec.h1[0]}</span>`, `<span>${spec.h1[1]}</span>`,
-      "仲介で売った場合と、当社が買い取る場合。両方の金額を、根拠と一緒にお伝えします。",
-      "いまの家賃収入と、売った場合のお手取りを並べてご説明します。",
+  it("冒頭: 小見出し・2行の見出し(読み上げは1文)・文・一言・ボタン・ボタンのすぐ下の電話の一言", () => {
+    const kicker = `${spec.kind}の買取・売却`;
+    const h1 = [`${spec.kind}、買取なら`, "いくらになるか"];
+    expect(got).toContain(kicker);
+    expect(html).toContain(`aria-label="${h1.join("")}"`);
+    inOrder(hero, [
+      `<p class="kicker f">${kicker}</p>`, `<span>${h1[0]}</span>`, `<span>${h1[1]}</span>`,
+      "当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。",
+      `入居者がいるままで、買取のご相談が<span class="nb">できます。</span>`,
       '<a class="cta f d4" href="#apply"><span>無料査定を申し込む</span>',
-    ].map((s) => hero.indexOf(s));
-    expect(order.every((i) => i >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
+      `お申し込み後のお電話は、担当者から1回です。<span class="nb">しつこい電話はしません。</span>`,
+    ]);
+    // ボタンと電話の一言のあいだに、ほかの文を挟まない
+    const cta = hero.indexOf('<a class="cta f d4"');
+    expect(hero.slice(hero.indexOf("</a>", cta) + 4).startsWith('<p class="note cpnote f d4">')).toBe(true);
     // 見出しは途中で折り返さず、長い1行目に合わせて文字を小さくする(320px で1字だけ次の行に残らない)
-    expect(hero).toMatch(/<h1 class="h1 hc" style="font-size:clamp\(20px,calc\(\(min\(100vw,560px\) - 44px\) \/ 1[23]\.5\),46px\)"/);
+    expect(hero).toContain(`<h1 class="h1 hc" style="font-size:clamp(20px,calc((min(100vw,560px) - 44px) / ${spec.hcDiv}),46px)"`);
   });
 
-  it("線画は一棟の建物(家の線画ではない)・線の組は同じ", () => {
-    const sky = html.slice(html.indexOf('<div class="sky"'), html.indexOf('<div class="veil">'));
-    const baseSky = base.slice(base.indexOf('<div class="sky"'), base.indexOf('<div class="veil">'));
-    expect(sky).not.toBe(baseSky);
+  it("線画は家の線画ではない・線の組は同じ・区分は一棟マンションと違う絵", () => {
+    const skyOf = (h: string) => h.slice(h.indexOf('<div class="sky"'), h.indexOf('<div class="veil">'));
+    const sky = skyOf(html);
+    expect(sky).not.toBe(skyOf(base));
     expect(sky).not.toContain("M34 262 V176 L92 128 L150 176 V262");
     for (const c of ["s1", "s2", "s3", "s4 thin", "s5", "s6 thin"]) expect(sky).toContain(`class="${c}"`);
     expect(sky).toContain('preserveAspectRatio="xMidYMax meet"');
+    if (v === "kubun") expect(sky).not.toBe(skyOf(renderLpDesignPage("compare", input(), "mansion")));
   });
 
-  it("節の並びは compare と同じ・事例は出さない・ways の後に「連絡しません」の節", () => {
-    const heads = [
-      'id="hero"', "<h3>仲介で売る</h3>", "迷うときは、", "売る、だけが", "入居者や管理会社へ、",
+  it("節の並び: 冒頭 → 2枚 → 両方の金額 → どちらが合うか → 連絡しません(→ 区分は借入)→ 約束 → 五つの段階 → FAQ → 申込・事例は出さない", () => {
+    inOrder(html, [
+      'id="hero"', "<h3>買取で売る</h3>", "迷うときは、", "買取と仲介、", "入居者や管理会社へ、",
+      ...(spec.loan ? ["借入が残っている"] : []),
       'id="say"', "お引き渡しまで、", "よくあるご質問", 'id="apply"',
-    ].map((s) => html.indexOf(s));
-    expect(heads.every((i) => i >= 0)).toBe(true);
-    expect([...heads].sort((a, b) => a - b)).toEqual(heads);
+    ]);
+    expect(html.includes("部屋もご相談ください")).toBe(spec.loan);
     expect(html).not.toContain('class="cases"');
     expect(html).not.toContain("これまでの");
+    // 売り方の4枚の節は「どちらが合うか」に置き換えた
+    expect(html).not.toContain('id="ways"');
+    expect(html).not.toContain("答えではありません");
     expect(got).toContain("査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。まだ売ると決めていない段階でも、安心してご相談ください。");
   });
 
-  it("仲介/買取の2枚: 構成は同じ・買取に「入居者がいるままで買い取ります」", () => {
+  it("2枚は買取 → 仲介の順・先の買取を目立つ地(a)に・文は 12-04 の版のまま", () => {
     expect(html.match(/<div class="pane [ab] wipe/g)).toHaveLength(2);
+    expect(html.indexOf("<h3>買取で売る</h3>")).toBeLessThan(html.indexOf("<h3>仲介で売る</h3>"));
+    expect(html).toMatch(/<div class="pane a wipe"><small>早く確実に売りたい方<\/small><h3>買取で売る<\/h3>/);
+    expect(html).toMatch(/<div class="pane b wipe r"><small>価格を重視したい方<\/small><h3>仲介で売る<\/h3>/);
     expect(got.some((t) => t.includes("入居者がいるままで買い取ります。"))).toBe(true);
-    expect(got).toContain("価格を重視したい方");
-    expect(got).toContain("早く確実に売りたい方");
   });
 
-  it("両方の金額: 表は置かない・ボタンはある", () => {
+  it("両方の金額: 表は置かない・ボタンはある(今のまま)", () => {
     expect(html).not.toMatch(/<table\b/);
     expect(got).toContain("両方の金額を無料で確かめる");
+    expect(got).toContain("査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。");
   });
 
-  it("売る、だけが答えではありません: 4つの選択肢(リースバックは載せない)", () => {
-    const ways = html.slice(html.indexOf('id="ways"'), html.indexOf('id="dots"'));
-    expect([...ways.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1])).toEqual(["持ち続ける", "修繕してから売る", "そのまま売る", "当社が買い取る"]);
-    expect(html.slice(html.indexOf('<div class="dots"')).match(/<div class="dots"[^>]*>((?:<i[^>]*><\/i>)+)<\/div>/)![1].match(/<i/g)).toHaveLength(4);
+  it("どちらが合うか: 買取の3つ・仲介の2つ・結びの一文", () => {
+    const fits = html.slice(html.indexOf('<div class="fits"'), html.indexOf("</section>", html.indexOf('<div class="fits"')));
+    const plain = (s: string) => s.replace(/<[^>]+>/g, "");
+    expect([...fits.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1])).toEqual(["買取が向いている方", "仲介が向いている方"]);
+    const lists = [...fits.matchAll(/<ul>([\s\S]*?)<\/ul>/g)].map((m) => [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((l) => plain(l[1])));
+    expect(lists).toEqual([
+      ["早く現金にしたい", "買い手を探す手間や内見の対応を減らしたい", "売り出していることを周りに知られたくない"],
+      ["時間がかかっても、価格を優先したい", "広く買い手を探したい"],
+    ]);
+    expect(got).toContain("迷うときは、両方の金額を聞いてからお決めください。");
   });
 
-  it("約束の一文・五つの段階の見出しはそのまま", () => {
-    const say = renderLpDesignPage("compare", input()).match(/<p class="say"[\s\S]*?<\/p>/)![0];
+  it.runIf(spec.loan)("区分だけ: 借入が残っている部屋の節", () => {
+    expect(got).toContain("売却価格が借入の残りを下回る場合は、差額をご用意いただく必要があります。残っている金額と価格の目安を比べて、売る時期も含めてご説明します。");
+  });
+
+  it("約束の一文はそのまま・五つの段階の最後に買取の一文・日数は書かない", () => {
+    const say = base.match(/<p class="say"[\s\S]*?<\/p>/)![0];
     expect(html).toContain(say);
     expect(got).toContain("ご相談からお引き渡しまで、3〜6か月ほどが目安です。途中でやめても構いません。");
     expect(html.match(/<div class="step">/g)).toHaveLength(5);
+    expect(got).toContain("机上の査定、または現地を確認したうえで、査定書をお届けします。");
+    const end = `当社が買い取る場合は、買い手を探す期間が<span class="nb">ありません。</span>`;
+    expect(html.indexOf(end)).toBeGreaterThan(html.lastIndexOf('<div class="step">'));
+    expect(html.indexOf(end)).toBeLessThan(html.indexOf("よくあるご質問"));
   });
 
-  it("FAQ は登録済みの6問と同じ文・同じ並び", () => {
+  it("FAQ は新しい2問が先・残り6問は登録済みと同じ文・同じ並び(計8問)", () => {
     const faq = html.slice(html.indexOf('id="faq"'));
     const qs = [...faq.matchAll(/<button type="button" aria-expanded="(?:true|false)">([^<]+)<span/g)].map((m) => m[1]);
     const as = [...faq.matchAll(/<div class="a"><div><p>([^<]+)<\/p>/g)].map((m) => m[1]);
-    expect(qs).toEqual(spec.faq.map(([q]) => q));
-    expect(as).toEqual(spec.faq.map(([, a]) => a));
+    const want = [...Q_HEAD, ...spec.faq];
+    expect(qs).toHaveLength(8);
+    expect(qs).toEqual(want.map(([q]) => q));
+    expect(as).toEqual(want.map(([, a]) => a));
   });
 
-  it("使わない言葉・約束できない日数を含まない", () => {
-    for (const w of ["2〜3営業日", "リースバック", "古い家", "古くなった", "荷物が残ったまま", "住宅ローン", "お住まい"]) {
+  it("フォームの直前: 番号と受付時間があれば1文にまとめる・無ければ指定の一文(どちらも1回だけ)", () => {
+    const beforeForm = (h: string) => `<body>${h.slice(h.indexOf('id="apply"'), h.indexOf('id="form"'))}`;
+    const withTel = beforeForm(html);
+    expect(texts(withTel)).toContain(CALL_WITH_TEL);
+    expect(withTel.match(/担当者から1回お電話します/g)).toHaveLength(1);
+    // もとの compare の一文(お申込み・お送りします)は出さない
+    expect(html).not.toContain("メールでお送りします");
+    const noTel = renderLpDesignPage("compare", kInput({}, { company: { name: "株式会社リガーレジャパン", contact: "", phone: null } }), v);
+    expect(texts(beforeForm(noTel))).toContain(CALL_NO_TEL);
+    expect(beforeForm(noTel).match(/担当者から1回お電話します/g)).toHaveLength(1);
+    expect(noTel).not.toContain("からおかけします");
+  });
+
+  it("書かない言葉(日数・最短・買取の条件の言い切り・高価買取・実績・リースバック・古い家)を含まない", () => {
+    for (const w of [
+      "2〜3営業日", "営業日", "最短", "高価買取", "高く買い取ります", "仲介手数料がかかりません", "そのままの状態で買い取ります", "契約不適合責任",
+      "実績", "リースバック", "古い家", "古くなった", "荷物が残ったまま", "住宅ローン", "お住まい",
+    ]) {
       expect(html.includes(w), w).toBe(false);
     }
   });
 
   it("フォーム: 今の受け口・欄・連絡方法と時間帯・同意(必須)・ボット除け・広告の印の隠し欄", () => {
-    const h = renderLpDesignPage("compare", ittouInput({ adParams: { ...NO_AD, utmSource: "google", gclid: "G1" } }), v);
+    const h = renderLpDesignPage("compare", kInput({ adParams: { ...NO_AD, utmSource: "google", gclid: "G1" } }), v);
     expect(h).toContain(`action="/lp/${spec.slug}/inquiry"`);
     expect(h).toContain('data-either-email="1"');
     for (const s of ['name="name"', 'name="phone"', 'name="contactPref"', 'name="email"', 'name="contactTime"', 'name="hp_extra_note"']) expect(h).toContain(s);
@@ -600,13 +660,20 @@ describe.each(["apartment", "mansion"] as const)("一棟の compare(%s)", (v) =>
   });
 });
 
-it("一棟の版の文言は、もとの compare とほかの案には出さない", () => {
+it("買取の版の文言・CSS は、もとの compare とほかの案には出さない", () => {
   for (const d of LP_DESIGN_KEYS) {
     const h = renderLpDesignPage(d, input());
-    for (const w of ["一棟", "入居者", "修繕してから売る"]) expect(h.includes(w), `${d}:${w}`).toBe(false);
+    // 「区分」は question 案の選択肢(1室・区分)にもともとあるので、版の言葉で見る
+    for (const w of ["一棟", "区分マンション", "入居者", "買取なら", "どちらが合うか", "買い手を探す期間", ".fits{"]) expect(h.includes(w), `${d}:${w}`).toBe(false);
   }
   // compare 以外の見た目に版を渡しても変わらない
   expect(renderLpDesignPage("base", input(), "apartment")).toBe(renderLpDesignPage("base", input()));
+  expect(renderLpDesignPage("question", input(), "kubun")).toBe(renderLpDesignPage("question", input()));
+});
+
+it("もとの compare(/lp/baikyaku-compare)の出力は変えない(main の出力のハッシュ)", () => {
+  const sha = (h: string) => createHash("sha256").update(h).digest("hex");
+  expect(sha(renderLpDesignPage("compare", input()))).toBe("74b52da1c36759c18682c9d4794d59a537afdfd4a0464de974343916df7d8baa");
 });
 
 describe("loadPublicLpPage と見た目の対応表", () => {
@@ -622,9 +689,10 @@ describe("loadPublicLpPage と見た目の対応表", () => {
     expect(r.html).toContain(`action="/lp/${slug}/inquiry"`);
     expect(r.headers["Content-Security-Policy"]).toBe(LP_PAGE_HEADERS["Content-Security-Policy"]);
   });
-  it.each(Object.entries(LP_COMPARE_VARIANT_BY_SLUG))("一棟の公開名 %s は文言の版(%s)を渡す", async (slug, v) => {
+  it.each(Object.entries(LP_COMPARE_VARIANT_BY_SLUG))("買取の版の公開名 %s は文言の版(%s)を渡す", async (slug, v) => {
     const r = await loadPublicLpPage(client(scenario()) as never, slug, noQuery);
-    expect(r.kind === "page" && r.html.includes(v === "apartment" ? "一棟アパートの売却" : "一棟マンションの売却")).toBe(true);
+    const kicker = { apartment: "一棟アパートの買取・売却", mansion: "一棟マンションの買取・売却", kubun: "区分マンションの買取・売却" }[v];
+    expect(r.kind === "page" && r.html.includes(kicker)).toBe(true);
   });
   it("大文字の公開名も正規化してから引く", async () => {
     const r = await loadPublicLpPage(client(scenario()) as never, "BAIKYAKU-Compare", noQuery);
