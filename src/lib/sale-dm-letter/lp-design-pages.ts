@@ -9,6 +9,8 @@
  *  - どの公開名でどの見た目を出すかは LP_DESIGN_BY_SLUG(比較テストのための仮の形。続けるなら種類ごとの列にする=migration は相談)。
  *  - 2026-12-04 発注者: 一棟アパート・一棟マンション用の compare(ittou-*-compare)。見た目・動き・フォームは compare のまま、
  *    文言と線画だけ COMPARE_COPY などで差し替える(事例の節は出さない・日数とリースバックは書かない)。
+ *  - 2026-12-06 発注者: その2つと区分マンション(kubun-mansion-compare)を「買取」で探している人向けの構成に組み直した
+ *    (compareKaitori)。日数・買取の条件の言い切り・価格の約束・実績の数字は書かない。
  *  - 外部の読み込みなし(CSP は今の公開ページのまま)。書体は端末の明朝体・ゴシック体、ロゴは /lp-assets/brand/。
  *  - 申込フォームは今の受け口(POST /lp/<公開名>/inquiry)。欄の名前・同意・ボット除け・広告の印の隠し欄・
  *    送信中/完了/エラーの表示・Google のタグへの成果の送信は、今の LP と同じ部品(lp-page.ts)を使う。
@@ -22,7 +24,7 @@ import { LP_BRAND } from "./lp-brand";
 import { HONEYPOT_FIELD, INQUIRY_LIMITS } from "./inquiry-input";
 import { AD_HIDDEN_FIELDS, INQUIRY_SUBMIT_ALL_FORMS_SCRIPT, LP_CTA_LABEL, fieldError, googleTagScripts, ogMetaTags } from "./lp-page";
 import type { LpFormInput, LpPublicInput, LpRenderInput } from "./lp-render-input";
-import { LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "./lp-design-styles";
+import { LP_COMPARE_KAITORI_CSS, LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "./lp-design-styles";
 
 export type LpDesignKey = "base" | "form" | "question" | "compare" | "editorial";
 export const LP_DESIGN_KEYS = ["base", "form", "question", "compare", "editorial"] as const satisfies readonly LpDesignKey[];
@@ -37,6 +39,8 @@ export const LP_DESIGN_BY_SLUG: Readonly<Record<string, LpDesignKey>> = Object.f
   // 2026-12-04 発注者: 一棟アパート・一棟マンション用の compare(見た目・動き・フォームは同じ・文言と線画だけ違う)
   "ittou-apartment-compare": "compare",
   "ittou-mansion-compare": "compare",
+  // 2026-12-06 発注者: 区分マンション用の compare(買取で探している人向けの構成・一棟の2つと同じ形)
+  "kubun-mansion-compare": "compare",
 });
 
 /** 正規化済みの公開名から見た目を引く(対応表に無ければ null・Object の既定の鍵は拾わない)。 */
@@ -44,11 +48,12 @@ export function lpDesignForSlug(slug: string): LpDesignKey | null {
   return Object.prototype.hasOwnProperty.call(LP_DESIGN_BY_SLUG, slug) ? LP_DESIGN_BY_SLUG[slug] : null;
 }
 
-/** compare 案の文言の版(null=売却の代表LP のまま)。 */
-export type LpCompareVariant = "apartment" | "mansion";
+/** compare 案の文言の版(null=売却の代表LP のまま)。版はどれも「買取」で探している人向けの構成(2026-12-06)。 */
+export type LpCompareVariant = "apartment" | "mansion" | "kubun";
 export const LP_COMPARE_VARIANT_BY_SLUG: Readonly<Record<string, LpCompareVariant>> = Object.freeze({
   "ittou-apartment-compare": "apartment",
   "ittou-mansion-compare": "mansion",
+  "kubun-mansion-compare": "kubun",
 });
 export function lpCompareVariantForSlug(slug: string): LpCompareVariant | null {
   return Object.prototype.hasOwnProperty.call(LP_COMPARE_VARIANT_BY_SLUG, slug) ? LP_COMPARE_VARIANT_BY_SLUG[slug] : null;
@@ -160,7 +165,25 @@ const SKY_MANSION = skyOpen +
   skyPath("s6 thin", "M8 262 V236 M0 226 a8 10 0 1 0 16 0 a8 10 0 1 0 -16 0 M384 262 V240") +
   skyClose;
 
-const SKY = `<div class="sky" id="sky" aria-hidden="true"><svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMax meet">` +
+/**
+ * 区分マンション(中層の建物の一室)。建物はマンションの線画と同じ形で、一つの部屋だけを太い線の窓と手すりで示す
+ * (2026-12-06 発注者「中層の建物の一室が分かるもの」)。
+ */
+const SKY_KUBUN = skyOpen +
+  `<circle class="thin s5" pathLength="1" cx="334" cy="58" r="24"/>` +
+  skyPath("s1", "M-10 262 H400") +
+  skyPath("s2", "M118 262 V54 H272 V262") +
+  skyPath("s3", "M110 54 H280 M158 54 V40 H232 V54") +
+  skyPath("s4 thin", "M118 88 H272 M118 122 H272 M118 156 H272 M118 190 H272 M118 224 H272") +
+  skyPath("s4 thin", "M156 54 V224 M195 54 V224 M234 54 V224") +
+  skyPath("s3", "M176 262 V236 H214 V262 M168 236 H222") +
+  skyPath("s5", "M200 127 H229 V147 H200 Z M214.5 127 V147 M197 151 H232 M203 147 V151 M226 147 V151") +
+  skyPath("s5", "M70 262 V214 M55 200 a15 18 0 1 0 30 0 a15 18 0 1 0 -30 0") +
+  skyPath("s5", "M318 262 V232 M308 222 a10 12 0 1 0 20 0 a10 12 0 1 0 -20 0") +
+  skyPath("s6 thin", "M8 262 V236 M0 226 a8 10 0 1 0 16 0 a8 10 0 1 0 -16 0 M384 262 V240") +
+  skyClose;
+
+const SKY =`<div class="sky" id="sky" aria-hidden="true"><svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMax meet">` +
   `<circle class="thin s5" pathLength="1" cx="318" cy="62" r="26"/>` +
   `<path class="s1" pathLength="1" d="M-10 262 H400"/>` +
   `<path class="s2" pathLength="1" d="M34 262 V176 L92 128 L150 176 V262"/>` +
@@ -280,18 +303,31 @@ function heroQuestion(ctx: Ctx): string {
     open + body + (ctx.form ? `</form>` : `</div>`) + `</div></section>`;
 }
 
-function heroCompare(copy: CompareCopy | null): string {
-  const h1 = copy?.h1 ?? ["ご所有の不動産、", "いくらなら売れるか"];
+function heroCompare(): string {
+  const h1 = ["ご所有の不動産、", "いくらなら売れるか"];
   // 2026-11-29 発注者: 小さい画面で文が上の線画に重ならないよう、文の固まりは線画の下から始める(.skyclear)
-  return `<section class="hero dark skyclear" id="hero">${copy?.sky ?? SKY}<div class="wrap" data-rv>` +
-    (copy ? `<p class="kicker f">${escapeHtml(copy.kicker)}</p>` : KICKER) +
+  return `<section class="hero dark skyclear" id="hero">${SKY}<div class="wrap" data-rv>${KICKER}` +
     // 2026-11-27 発注者: 広告の見出しに合わせる。各行は途中で折り返さず、幅に合わせて文字を小さくする(.hc)
-    // 一棟の版は1行目が長い(12字まで)=割る数を大きくして 320px でも収める(1字だけ次の行に残さない)
-    lines("h1 hc", h1, h1.join(""), copy ? hcStyle(copy.hcDiv) : "") +
+    lines("h1 hc", h1, h1.join("")) +
     `<p class="lede f d3">仲介で売った場合と、当社が買い取る場合。両方の金額を、根拠と一緒にお伝えします。</p>` +
-    // 2026-11-25 発注者: 冒頭の直下に、答えが届くまでの日数(一棟の版は日数を書かない)
-    `<p class="cpq f d4">${escapeHtml(copy?.cpq ?? "仲介と買取、両方の金額を2〜3営業日でお答えします。")}</p>` +
+    // 2026-11-25 発注者: 冒頭の直下に、答えが届くまでの日数
+    `<p class="cpq f d4">仲介と買取、両方の金額を2〜3営業日でお答えします。</p>` +
     ctaLink(LP_CTA_LABEL, " f d4") +
+    SCROLLCUE(" f d4") + `</div></section>`;
+}
+
+/** 買取の版の冒頭(2026-12-06 発注者の文・日数は書かない)。ボタンのすぐ下に電話の回数の一言。 */
+function heroKaitori(copy: CompareCopy): string {
+  const h1 = [`${copy.kind}、買取なら`, "いくらになるか"];
+  return `<section class="hero dark skyclear" id="hero">${copy.sky}<div class="wrap" data-rv>` +
+    `<p class="kicker f">${escapeHtml(copy.kind)}の買取・売却</p>` +
+    // 1行目が長い(11〜12字)=割る数を大きくして 320px でも収める(1字だけ次の行に残さない)
+    lines("h1 hc", h1, h1.join(""), hcStyle(copy.hcDiv)) +
+    `<p class="lede f d3">当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。</p>` +
+    // 文の終わりは折り返さない(390px などで「す。」だけ次の行に残さない)
+    `<p class="cpq f d4">${nbTail("入居者がいるまま、そのままの状態で|買い取ります。")}</p>` +
+    ctaLink(LP_CTA_LABEL, " f d4") +
+    `<p class="note cpnote f d4">${nbTail("お申し込み後のお電話は、担当者から1回です。|しつこい電話はしません。")}</p>` +
     SCROLLCUE(" f d4") + `</div></section>`;
 }
 /**
@@ -334,17 +370,6 @@ const WAYS_DEFAULT: WaysCopy = {
     ["住み続けて売る", "自宅を売った後も、そのまま住み続けられる方法（リースバック）もご案内します。", `<path d="M8 26 L27 10 L46 26 M13 23 V44 H41 V23"/><path d="M21 34 a6 6 0 0 1 12 0 M27 28 V25"/>`],
   ],
 };
-/** 一棟の版(2026-12-04 発注者: 持ち続ける・修繕してから売る・そのまま売る・当社が買い取る。リースバックは載せない)。 */
-const WAYS_ITTOU: WaysCopy = {
-  lede: "持ち続ける・修繕してから売る・そのまま売る・当社が買い取る。それぞれを選んだときの金額や手間の見通しを並べてお伝えします。横にめくってご覧ください。",
-  items: [
-    ["持ち続ける", "持ち続けたときの家賃収入と、修繕などにかかる費用の見通しを整理します。", `<circle cx="27" cy="27" r="18"/><path d="M27 15 V27 L35 32"/>`],
-    ["修繕してから売る", "手を入れてから売る場合の費用と、売れる価格の見込みを比べてお伝えします。", `<path d="M10 44 V18 H32 V44 M6 44 H36 M16 26 H26 M16 34 H26"/><path d="M38 12 L46 20 M42 16 L36 40"/>`],
-    ["そのまま売る", "今の状態のまま、仲介で売る場合の価格の目安と、お手取りの見込みをお伝えします。", `<path d="M12 44 V14 H42 V44 M8 44 H46 M19 22 H23 M31 22 H35 M19 31 H23 M31 31 H35 M24 44 V37 H30 V44"/>`],
-    ["当社が買い取る", "当社が直接買い取る場合の価格と、お引き渡しまでの段取りをご説明します。", `<path d="M10 20 H42 L35 13 M44 34 H12 L19 41"/>`],
-  ],
-};
-
 function ways(copy: WaysCopy = WAYS_DEFAULT): string {
   const way = (no: string, title: string, text: string, svg: string) =>
     `<article class="way"><div class="no">${no}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><svg viewBox="0 0 54 54" aria-hidden="true">${svg}</svg></article>`;
@@ -355,15 +380,42 @@ function ways(copy: WaysCopy = WAYS_DEFAULT): string {
     `</div><div class="dots" id="dots" aria-hidden="true">${copy.items.map((_, i) => `<i${i === 0 ? ` class="on"` : ""}></i>`).join("")}</div></section>`;
 }
 
-/** 一棟の版だけの節(ways の後・2026-12-04 発注者の文)。 */
+/** 買取の版の「買取と仲介、どちらが合うか」(売り方の4枚の節の代わり・2026-12-06 発注者の文)。 */
+// 「|」の後ろは折り返さない(スマホ幅で1字だけ次の行に残さない)
+const FIT_KAITORI = ["早く現金に|したい", "買い手を探す手間や内見の対応を|減らしたい", "売り出していることを周りに|知られたくない", "売るときの費用を|抑えたい"];
+const FIT_CHUKAI = ["時間がかかっても、価格を|優先したい", "広く買い手を|探したい"];
+/** 「前|後ろ」の後ろを折り返さない形にする(「|」が無ければそのまま)。 */
+function nbTail(t: string): string {
+  const i = t.indexOf("|");
+  return i < 0 ? escapeHtml(t) : `${escapeHtml(t.slice(0, i))}<span class="nb">${escapeHtml(t.slice(i + 1))}</span>`;
+}
+function kaitoriFit(): string {
+  const col = (cls: string, title: string, items: string[]) =>
+    `<div class="fit${cls}"><h3>${escapeHtml(title)}</h3><ul>${items.map((t) => `<li>${nbTail(t)}</li>`).join("")}</ul></div>`;
+  return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["買取と仲介、", "どちらが合うか"]) + `</div>` +
+    `<div class="fits" data-rv>${col(" k f", "買取が向いている方", FIT_KAITORI)}${col(" f d2", "仲介が向いている方", FIT_CHUKAI)}</div>` +
+    `<p class="cpq fitend">迷うときは、両方の金額を聞いてからお決めください。</p></div></section>`;
+}
+
+/** 買取の版の節(2026-12-04 発注者の文)。 */
 function ittouNoContact(): string {
   return `<section class="sec light"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["入居者や管理会社へ、", "当社から連絡する", "ことはありません"]) +
     `<p class="lede f d2">査定の段階で、入居者の方や管理会社へ当社から連絡することはありません。まだ売ると決めていない段階でも、安心してご相談ください。</p></div></div></section>`;
 }
 
-/** 一棟の版の仲介/買取の2枚(構成は同じ・買取に「入居者がいるままで買い取ります」)。 */
-const PANES_ITTOU = `<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
-  `<div class="pane b wipe r"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。入居者がいるままで買い取ります。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>`;
+/** 区分の版だけの節(「連絡しません」の節の後・2026-12-06 発注者の文)。 */
+function kubunLoan(): string {
+  return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["借入が残っている", "部屋もご相談ください"]) +
+    `<p class="lede f d2">売却価格が借入の残りを下回る場合は、差額をご用意いただく必要があります。残っている金額と価格の目安を比べて、売る時期も含めてご説明します。</p></div></div></section>`;
+}
+
+/**
+ * 買取の版の2枚: 買取 → 仲介の順(2026-12-06 発注者)。先に出す買取を目立つ地(a)に。文は 12-04 の一棟の版のまま
+ * (「一棟」に当たる言葉は入っていない=区分も同じ文)。
+ */
+// 2026-12-06 発注者の確認済み: 仲介手数料・そのままの状態の2行を足す
+const PANES_KAITORI = `<div class="pane a wipe"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。入居者がいるままで買い取ります。</p><p>当社が直接買い取るため、仲介手数料はかかりません。</p><p>室内や建物を直さず、そのままの状態で買い取ります。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>` +
+  `<div class="pane b wipe r"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>`;
 
 const PANES =`<div class="pane a wipe"><small>価格を重視したい方</small><h3>仲介で売る</h3><p>広く買主を探します。他社からの購入希望もすべてお伝えし、情報を抱え込むことはしません。</p><p class="c">買主が決まるまで、時間がかかることがあります。</p></div>` +
   `<div class="pane b wipe r"><small>早く確実に売りたい方</small><h3>買取で売る</h3><p>当社が直接買い取るほか、ご希望に応じて複数の買取会社もご紹介し、価格を並べてお見せします。荷物が残ったままでも構いません。</p><p class="c">一般に、仲介より価格は低くなります。</p></div>`;
@@ -379,9 +431,11 @@ function duoDark(panes = PANES): string {
 }
 
 /** compare 案の「両方の金額」の節。金額の表は置かない(2026-11-24 発注者: 査定書はこの表の形式では作らない・査定では仲介と買取の両方の金額を伝える)。 */
-function compareBoth(): string {
+function compareBoth(extra = ""): string {
   return `<section class="sec light"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["迷うときは、", "両方の金額を聞いてから"]) +
-    `<p class="lede f d2">査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。</p></div>` +
+    `<p class="lede f d2">査定では、仲介で売る場合の金額と、買取の場合の金額の両方をお伝えします。比べてから、お決めください。</p>` +
+    // 買取の版だけの一文(もとの compare には出さない)
+    (extra ? `<p class="lede f d2 bothx">${nbTail(extra)}</p>` : "") + `</div>` +
     ctaLink("両方の金額を無料で確かめる") +
     // 2026-11-25 発注者: ボタンの近くに、査定書の使い道
     `<p class="note" style="text-align:left">査定書は、ご家族の話し合いの材料としてお使いいただけます。</p></div></section>`;
@@ -406,9 +460,11 @@ function chapters(): string {
 }
 
 const FLOW_STEP1_DEFAULT = "机上の査定は2〜3営業日。現地の確認が必要な場合は1週間ほどで、査定書をお届けします。";
-/** 一棟の版は日数を約束しない(2026-12-04 発注者「2〜3営業日など日数は書かない」)。 */
+/** 買取の版は日数を約束しない(2026-12-04 発注者「2〜3営業日など日数は書かない」)。 */
 const FLOW_STEP1_ITTOU = "机上の査定、または現地を確認したうえで、査定書をお届けします。";
-function flow(step1 = FLOW_STEP1_DEFAULT): string {
+/** 買取の版の節の最後の一文(2026-12-06 発注者)。 */
+const FLOW_END_KAITORI = "当社が買い取る場合は、買い手を探す期間が|ありません。";
+function flow(step1 = FLOW_STEP1_DEFAULT, end = ""): string {
   const step = (no: string, title: string, text: string) => `<div class="step"><em>${no}</em><h3>${title}</h3><p>${text}</p></div>`;
   return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["お引き渡しまで、", "五つの段階"]) +
     `<p class="lede f d2">ご相談からお引き渡しまで、3〜6か月ほどが目安です。途中でやめても構いません。</p></div>` +
@@ -418,7 +474,7 @@ function flow(step1 = FLOW_STEP1_DEFAULT): string {
     step("03", "販売のご依頼", "売ると決めた場合に、販売をお任せいただく契約を結びます。") +
     step("04", "販売活動・ご契約", "買主を探し、条件がまとまれば売買契約を結びます。") +
     step("05", "お引き渡し", "代金を受け取り、鍵をお渡しして完了です。") +
-    `</div></div></section>`;
+    `</div>` + (end ? `<p class="lede fend">${nbTail(end)}</p>` : "") + `</div></section>`;
 }
 
 const CASES: Array<[string, string, string]> = [
@@ -458,6 +514,18 @@ const FAQ_MANSION: ReadonlyArray<[string, string]> = [
   ["一括借り上げ(サブリース)の契約中でも相談できますか？", "はい。契約の内容によって売り方が変わるため、契約書を一緒に確かめるところから承ります。"],
   FAQ_ITTOU_NOT_SELL, FAQ_ITTOU_FEE,
 ];
+/** 区分の版(2026-12-06 発注者: /lp/kubun-mansion に登録済みの6問と同じ文・借入の答えだけ一棟と違う)。 */
+const FAQ_KUBUN: ReadonlyArray<[string, string]> = [
+  FAQ_ITTOU_QUIET, FAQ_ITTOU_TENANT,
+  ["借入が残っていても売れますか？", "売却代金などで借入を返済し、担保を外せる見込みがあれば売却できます。売却価格が借入の残りを下回る場合は、差額のご用意が必要です。"],
+  FAQ_MANSION[3], FAQ_ITTOU_NOT_SELL, FAQ_ITTOU_FEE,
+];
+/** 買取の版で、登録済みの6問の前に足す2問(2026-12-06 発注者)。 */
+const FAQ_KAITORI_HEAD: ReadonlyArray<[string, string]> = [
+  ["買取と仲介は、どう違いますか？", "買取は、当社が直接買い取る方法です。仲介は、当社が買い手を探して売る方法です。どちらが合うかは、価格を優先するか、早さや手間の少なさを優先するかで変わります。"],
+  ["買取と仲介、両方の金額を聞くことはできますか？", "はい。両方の金額をお伝えしますので、比べてからお決めください。"],
+  ["買取の金額は、どのくらいで分かりますか？", "お申し込みから1週間ほどでお伝えします。物件の状況によって前後することがあります。"],
+];
 
 function faq(items: ReadonlyArray<[string, string]> = FAQ): string {
   return `<section class="sec dark"><div class="wrap"><div data-rv><div class="rule"></div>` + h2(["よくあるご質問"]) + `</div><div class="faq" id="faq">` +
@@ -466,30 +534,50 @@ function faq(items: ReadonlyArray<[string, string]> = FAQ): string {
     `</div></div></section>`;
 }
 
-/** compare 案の一棟の版の差し替え(見た目・動き・フォームは同じ)。 */
+/** compare 案の買取の版の差し替え(見た目・動き・フォームは同じ)。 */
 interface CompareCopy {
-  kicker: string;
-  h1: [string, string];
+  /** 物件の呼び名(小見出し・見出しに入る)。 */
+  kind: string;
   /** 見出しの大きさの割る数(hcStyle)。 */
   hcDiv: number;
-  cpq: string;
   sky: string;
+  /** 登録済みの6問(この前に FAQ_KAITORI_HEAD を足す)。 */
   faq: ReadonlyArray<[string, string]>;
+  /** 「借入が残っている部屋も」の節を出すか(区分だけ)。 */
+  loan: boolean;
 }
 const COMPARE_COPY: Readonly<Record<LpCompareVariant, CompareCopy>> = {
-  apartment: {
-    kicker: "一棟アパートの売却", h1: ["ご所有の一棟アパート、", "いくらなら売れるか"],
-    hcDiv: 12.5, cpq: "いまの家賃収入と、売った場合のお手取りを並べてご説明します。", sky: SKY_APARTMENT, faq: FAQ_APARTMENT,
-  },
-  mansion: {
-    kicker: "一棟マンションの売却", h1: ["ご所有の一棟マンション、", "いくらなら売れるか"],
-    hcDiv: 13.5, cpq: "いまの家賃収入と、売った場合のお手取りを並べてご説明します。", sky: SKY_MANSION, faq: FAQ_MANSION,
-  },
+  apartment: { kind: "一棟アパート", hcDiv: 12.5, sky: SKY_APARTMENT, faq: FAQ_APARTMENT, loan: false },
+  mansion: { kind: "一棟マンション", hcDiv: 13.5, sky: SKY_MANSION, faq: FAQ_MANSION, loan: false },
+  kubun: { kind: "区分マンション", hcDiv: 13.5, sky: SKY_KUBUN, faq: FAQ_KUBUN, loan: true },
 };
 
-/** 一棟の版の並び: compare と同じ。cases(事例)は出さない・ways の後に「連絡しません」の節。 */
-function compareIttou(c: Ctx, copy: CompareCopy): string[] {
-  return [heroCompare(copy), duoDark(PANES_ITTOU), compareBoth(), ways(WAYS_ITTOU), ittouNoContact(), say(), flow(FLOW_STEP1_ITTOU), faq(copy.faq), apply(c, compareCallNote(c))];
+/** 「両方の金額」の節に足す一文(2026-12-06 発注者の確認済み・仲介の査定の日数は書かない)。 */
+const BOTH_KAITORI = "買取の金額は、お申し込みから1週間ほどで|お伝えします。";
+
+/**
+ * 買取の版のフォームの直前の一文(必ず出す・2026-12-06 発注者)。番号と受付時間があるときは
+ * compareCallNote と重ならないよう1文にまとめる(発注者が B を選択)。
+ */
+function kaitoriCallNote(ctx: Ctx): string {
+  const t = telWithHours(ctx);
+  const head = t
+    ? `お申し込みのあと、${escapeHtml(t.hours)}に担当者から1回お電話します。${escapeHtml(t.text)}からおかけします。`
+    : "お申し込みのあと、担当者から1回お電話します。";
+  return `<p class="lede cpcall">${head}メールをご希望の方には、メールでご連絡します。しつこい電話はしません。</p>`;
+}
+
+/**
+ * 買取の版の並び(2026-12-06 発注者): 冒頭 → 買取/仲介の2枚 → 両方の金額 → どちらが合うか → 連絡しません
+ * (→ 区分は借入の節)→ 約束の一文 → 五つの段階 → FAQ 8問 → 申込。cases(事例)は出さない。
+ */
+function compareKaitori(c: Ctx, copy: CompareCopy): string[] {
+  return [
+    heroKaitori(copy), duoDark(PANES_KAITORI), compareBoth(BOTH_KAITORI), kaitoriFit(), ittouNoContact(),
+    ...(copy.loan ? [kubunLoan()] : []),
+    say(), flow(FLOW_STEP1_ITTOU, FLOW_END_KAITORI), faq([...FAQ_KAITORI_HEAD, ...copy.faq]),
+    apply(c, kaitoriCallNote(c)),
+  ];
 }
 
 function apply(ctx: Ctx, beforeForm = ""): string {
@@ -507,7 +595,7 @@ const ORDER: Record<LpDesignKey, (ctx: Ctx) => string[]> = {
   base: (c) => [heroBase(), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
   form: (c) => [heroForm(c), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
   question: (c) => [heroQuestion(c), marquee(), say(), ways(), duo(), flow(), cases(), faq(), apply(c)],
-  compare: (c) => [heroCompare(null), duoDark(),compareBoth(), ways(), say(), flow(), cases(), faq(), apply(c, compareCallNote(c))],
+  compare: (c) => [heroCompare(), duoDark(),compareBoth(), ways(), say(), flow(), cases(), faq(), apply(c, compareCallNote(c))],
   editorial: (c) => [heroEditorial(), marquee(), chapters(), ways(), duo(), flow(), cases(), faq(), apply(c)],
 };
 
@@ -580,7 +668,7 @@ const QUESTION_SCRIPT = [
   '}catch(_){document.documentElement.classList.remove("rv")}})();',
 ].join("");
 
-/** variant: compare 案の一棟の版(lpCompareVariantForSlug)。compare 以外の見た目では使わない。 */
+/** variant: compare 案の買取の版(lpCompareVariantForSlug)。compare 以外の見た目では使わない。 */
 export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, variant: LpCompareVariant | null = null): string {
   const phone = input.company.phone;
   const ctx: Ctx = {
@@ -601,7 +689,9 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
     (ctx.tel ? `<a class="s" href="${ctx.tel.href}"><small>電話</small>${escapeHtml(ctx.tel.text)}</a>` : "") + `</div></div>`;
   const ogMeta = ctx.pub ? ogMetaTags(input, ctx.pub) : "";
   const googleTag = ctx.pub?.google ? googleTagScripts(ctx.pub.google, ctx.pub.safeQuery) : "";
-  const css = LP_DESIGN_COMMON_CSS + "\n" + LP_DESIGN_EXTRA_CSS[design];
+  const kaitori = design === "compare" && variant ? COMPARE_COPY[variant] : null;
+  // 買取の版だけの CSS は後ろに足す(4区の案5の出力は変えない)
+  const css = LP_DESIGN_COMMON_CSS + "\n" + LP_DESIGN_EXTRA_CSS[design] + (kaitori ? "\n" + LP_COMPARE_KAITORI_CSS : "");
   const scripts = `<script>${MOTION_SCRIPT}</script>` +
     (design === "question" ? `<script>${QUESTION_SCRIPT}</script>` : "") +
     (ctx.form ? `<script>${INQUIRY_SUBMIT_ALL_FORMS_SCRIPT}</script>` : "");
@@ -609,5 +699,5 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
     `<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${ogMeta}` +
     `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>` +
     `<script>${RV_HEAD_SCRIPT}</script>${googleTag}</head><body data-lp-design="${design}">` +
-    header + (design === "compare" && variant ? compareIttou(ctx, COMPARE_COPY[variant]) : ORDER[design](ctx)).join("") + footer + bar + scripts + `</body></html>`;
+    header + (kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx)).join("") + footer + bar + scripts + `</body></html>`;
 }

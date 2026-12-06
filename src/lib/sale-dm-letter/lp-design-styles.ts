@@ -251,6 +251,23 @@ html:not(.rv) .case .more,html:not(.rv) .mqbtn{display:none}
 .dark .fld::after{background:var(--brass-l)}
 .dark .done{color:var(--on-ink);border-color:var(--brass)}`;
 
+/**
+ * compare 案の買取の版(一棟アパート・一棟マンション・区分マンション・2026-12-06)だけに足す CSS。
+ * 4区の案5(baikyaku-compare)の出力を変えないよう、LP_DESIGN_EXTRA_CSS.compare とは分けて後ろに足す。
+ */
+export const LP_COMPARE_KAITORI_CSS = `.cpnote{margin-top:12px}
+.fits{display:grid;gap:14px;margin-top:36px}
+.fit{border:1px solid var(--line-ink);background:var(--ink2);padding:24px 22px 22px}
+.fit.k{border-color:var(--brass)}
+.fit h3{font-family:var(--mincho);font-size:20px;font-weight:700;letter-spacing:.08em;color:var(--brass-l)}
+.fit ul{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.fit li{position:relative;padding-left:22px;font-size:15px;line-height:1.85;color:var(--on-ink)}
+.fit li::before{content:"";position:absolute;left:2px;top:.95em;width:10px;height:1px;background:var(--brass)}
+.fitend{margin-top:30px}
+.fend{margin-top:40px}
+.bothx{margin-top:12px}
+@media (min-width:760px){.fits{grid-template-columns:1fr 1fr}}`;
+
 /** 案ごとに足す CSS(見本で base に足されている分)。 */
 export const LP_DESIGN_EXTRA_CSS = {
   base: "",
