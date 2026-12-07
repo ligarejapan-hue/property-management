@@ -16,6 +16,7 @@ import { dealDocumentDraftKey, parseDealDocumentDraft, sameAsInitial, type DealD
 import { CHECKLIST_TEXT_MAX } from "@/lib/deals/checklist";
 import { dealsApi, dealDocumentFileUrl, DealApiError, errorText, type AvailableDocument } from "@/lib/deals/client";
 import { useIssueCrosscheck } from "./use-issue-crosscheck";
+import { MEDIATION_GUIDE_KEYS, defaultMediationGuides } from "@/lib/deals/documents/mediation-guides";
 import { PayMethodsField, payEntriesOf, payEntriesToSend } from "./checklist-pay-field";
 
 const RECEIPTS = new Set(["deposit_receipt", "balance_receipt", "settlement_receipt"]);
@@ -30,6 +31,9 @@ const GROUPS = [
   { key: "oc", label: "OC の書類" },
   { key: "checklist", label: "書類確認書" },
 ] as const;
+type Issued = { id: string; title: string; version: number };
+/** 発行の結果。also = 一緒に出した書類(媒介契約書と説明書)・alsoFailed = 一緒に出せなかったときの知らせ。 */
+type IssueDone = Issued & { also?: Issued[]; alsoFailed?: string };
 type KeyRow = { label: string; count: string };
 const keyRowsOf = (v: unknown): KeyRow[] => (Array.isArray(v) ? (v as KeyRow[]) : []);
 /** 番号も本数も空の行(送らない=全部空なら手書きの欄5行で出る・2026-11-14 発注者)。 */
@@ -126,7 +130,7 @@ export default function BusinessDocsSection({ dealId, active, refresh, onIssued 
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<AvailableDocument | null>(null);
-  const [done, setDone] = useState<{ id: string; title: string; version: number } | null>(null);
+  const [done, setDone] = useState<IssueDone | null>(null);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -149,7 +153,19 @@ export default function BusinessDocsSection({ dealId, active, refresh, onIssued 
             <FileText className="h-4 w-4" />
             PDF を開く
           </a>
+          {(done.also ?? []).map((a) => (
+            <span key={a.id} className="inline-flex flex-wrap items-center gap-2">
+              あわせて {a.title} 第{a.version}版も発行しました。
+              <a href={dealDocumentFileUrl(dealId, a.id, "pdf")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">
+                <FileText className="h-4 w-4" />
+                PDF を開く
+              </a>
+            </span>
+          ))}
         </p>
+      )}
+      {done?.alsoFailed && (
+        <p className="text-sm text-red-600 dark:text-red-400" role="alert">{done.alsoFailed}</p>
       )}
       {docs && GROUPS.map((g) => {
         const list = docs.filter((d) => d.group === g.key);
@@ -173,6 +189,7 @@ export default function BusinessDocsSection({ dealId, active, refresh, onIssued 
           dealId={dealId}
           doc={open}
           version={version}
+          guides={open.docType === "mediation" ? (docs ?? []).filter((d) => (MEDIATION_GUIDE_KEYS as readonly string[]).includes(d.docType)) : []}
           onCancel={() => setOpen(null)}
           onDone={(r) => { setOpen(null); setDone(r); setTick((t) => t + 1); onIssued(); }}
         />
@@ -217,9 +234,11 @@ function DocButton({ dealId, doc: d, onOpen }: { dealId: string; doc: AvailableD
   );
 }
 
-function IssueDialog({ dealId, doc, version, onCancel, onDone }: {
+function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
   dealId: string; doc: AvailableDocument; version: number;
-  onCancel: () => void; onDone: (r: { id: string; title: string; version: number }) => void;
+  /** 媒介契約書と一緒に出せる「媒介契約の前の説明書」(この取引で出せるものだけ・媒介契約書のときだけ渡す)。 */
+  guides: AvailableDocument[];
+  onCancel: () => void; onDone: (r: IssueDone) => void;
 }) {
   // 入力の控え(別の画面へ移って戻っても続きから・設計 第2段階 §3.2)。× と「入力に戻る」は残し、発行の成功と「最初からやり直す」で消す。
   const draftKeyValue = dealDocumentDraftKey(dealId, doc.docType);
@@ -250,6 +269,13 @@ function IssueDialog({ dealId, doc, version, onCancel, onDone }: {
     const switched = doc.rememberBy === k && typeof v === "string" ? doc.starts?.[v] : undefined;
     setValues((x) => (switched && x[k] !== v ? { ...switched } : { ...x, [k]: v }));
   };
+  // 媒介契約書: 一緒に出す説明書。依頼の内容を切り替えたら、その内容の初めの選び方に戻す(売却=売却用・購入=購入用・交換=両方)。
+  const guideKeys = guides.map((g) => g.docType);
+  const [guidePick, setGuidePick] = useState<{ kind: unknown; keys: string[] } | null>(null);
+  const pickedGuides: string[] = guidePick && guidePick.kind === values.requestKind ? guidePick.keys : defaultMediationGuides(values.requestKind, guideKeys);
+  const toggleGuide = (key: string, on: boolean) => setGuidePick({
+    kind: values.requestKind, keys: guideKeys.filter((k) => (k === key ? on : pickedGuides.includes(k))),
+  });
   const receipt = RECEIPTS.has(doc.docType);
   const issuer = doc.issuers?.find((i) => i.value === values.issuer) ?? null;
   // 個人の発行者は、非課税か課税かを決めるまで発行できない(設計 §4.3)。
@@ -311,8 +337,24 @@ function IssueDialog({ dealId, doc, version, onCancel, onDone }: {
                   ? { ...values, pay: Object.fromEntries(Object.entries(pay).map(([k, v]) => [k, payEntriesToSend(payEntriesOf(v))])) }
                   : values;
       const r = await dealsApi.issueDocument(dealId, doc.docType, version, options);
+      // 媒介契約書を出せたら、選んだ説明書を続けて出す。説明書だけ失敗しても媒介契約書は出ている=そのことを知らせる。
+      const also: Issued[] = [];
+      const failed: string[] = [];
+      if (doc.docType === "mediation") {
+        for (const g of guides.filter((x) => pickedGuides.includes(x.docType))) {
+          try {
+            const a = await dealsApi.issueDocument(dealId, g.docType, version);
+            also.push({ id: a.id, title: a.title, version: a.version });
+          } catch (e) {
+            failed.push(`${g.label}(${errorText(e)})`);
+          }
+        }
+      }
       draft.close();
-      onDone({ id: r.id, title: r.title, version: r.version });
+      onDone({
+        id: r.id, title: r.title, version: r.version, also,
+        ...(failed.length ? { alsoFailed: `媒介契約書は発行しましたが、${failed.join("・")}は発行できませんでした。書類の一覧から発行し直してください。` } : {}),
+      });
     } catch (e) {
       setError(e instanceof DealApiError && e.code === "VERSION_CONFLICT"
         ? "取引がほかの人に更新されました。書類タブを開き直してから、もう一度発行してください。"
@@ -387,6 +429,18 @@ function IssueDialog({ dealId, doc, version, onCancel, onDone }: {
             </div>
             <DocFormFields form={doc.form} values={values} onChange={set} />
           </>
+        )}
+        {doc.docType === "mediation" && guides.length > 0 && (
+          <fieldset className="space-y-1 rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-800">
+            <legend className="px-1 text-xs font-medium text-gray-600 dark:text-gray-400">媒介契約の前の説明書も一緒に発行しますか？</legend>
+            {guides.map((g) => (
+              <label key={g.docType} className="flex items-center gap-2">
+                <input type="checkbox" checked={pickedGuides.includes(g.docType)} onChange={(e) => toggleGuide(g.docType, e.target.checked)} />
+                {g.label}
+              </label>
+            ))}
+            <p className="text-xs text-gray-500">依頼の内容が売却なら売却用、購入なら購入用、交換なら両方に初めからチェックが入ります。外すと媒介契約書だけを出します。</p>
+          </fieldset>
         )}
         {doc.docType === "prep_checklist" && (
           <>
@@ -476,6 +530,30 @@ function IssueDialog({ dealId, doc, version, onCancel, onDone }: {
               <textarea value={str(values.belongings)} onChange={(e) => set("belongings", e.target.value || null)} maxLength={500} rows={4} aria-label="お持ちいただくもの" className={inputCls} />
             </Field>
             <p className="text-xs text-gray-500">残代金+精算金−諸費用=当日のお受取額を出します。</p>
+          </>
+        )}
+        {doc.docType === "settlement_guide_parties" && (
+          <>
+            <Field label="宛名(空なら「関係者各位」)">
+              <input value={str(values.addressee)} onChange={(e) => set("addressee", e.target.value || null)} maxLength={200} placeholder="例: ○○司法書士事務所 御中" aria-label="宛名" className={inputCls} />
+            </Field>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={values.showPrice === true} onChange={(e) => set("showPrice", e.target.checked)} className="mt-1" />
+              <span>
+                売買価格を載せる
+                <span className="block text-xs text-gray-500">初めは載せません。手付金・残代金・精算の内訳・振込先の口座は、チェックにかかわらず載せません。</span>
+              </span>
+            </label>
+            <Field label="一覧に足す関係者(金融機関など・1行に1つ)">
+              <textarea value={str(values.others)} onChange={(e) => set("others", e.target.value || null)} maxLength={500} rows={2} placeholder="例: ○○銀行 ○○支店 ご担当 ○○様" aria-label="一覧に足す関係者" className={inputCls} />
+            </Field>
+            <Field label="当日の流れ(1行に1つ)">
+              <textarea value={str(values.flow)} onChange={(e) => set("flow", e.target.value || null)} maxLength={1000} rows={6} aria-label="当日の流れ" className={inputCls} />
+            </Field>
+            <Field label="備考(空なら載せない)">
+              <textarea value={str(values.notes)} onChange={(e) => set("notes", e.target.value || null)} maxLength={500} rows={2} aria-label="備考" className={inputCls} />
+            </Field>
+            <p className="text-xs text-gray-500">司法書士・金融機関・相手方の仲介会社など、当事者以外の方へ渡す版です。売主様・買主様は名前だけを載せ、住所・連絡先は載せません。司法書士・相手方の仲介会社は、取引に入っている会社名・担当・電話を載せます。</p>
           </>
         )}
         {doc.docType === "power_of_attorney" && (

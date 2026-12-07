@@ -50,9 +50,9 @@ const blank = (kind: string) => ({ ...emptyFormValues(MEDIATION_FORM), kind });
 const text = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&#39;/g, "'");
 
 describe("媒介契約書(第2段階 §4.5・型はタブで選ぶ)", () => {
-  it("「契約・媒介の書類」の売主属性調査書の次に1つ・仲介の取引だけ・前回の入力を引き継ぐ・型はタブ", () => {
+  it("「契約・媒介の書類」の属性調査書(売主・買主)の次に1つ・仲介の取引だけ・前回の入力を引き継ぐ・型はタブ", () => {
     const keys = BUSINESS_DOCS.map((d) => d.key);
-    expect(keys.indexOf(K)).toBe(keys.indexOf("seller_survey") + 1);
+    expect(keys.indexOf(K)).toBe(keys.indexOf("buyer_survey") + 1);
     expect(doc().label).toBe("媒介契約書");
     expect(doc().group).toBe("contract");
     expect(doc().remember).toBe(true);

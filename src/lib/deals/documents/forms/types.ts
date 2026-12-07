@@ -21,6 +21,13 @@ export interface FormItem {
   note?: { when: string; text: string };
   /** タブ(FormDef.tabs)の値がこの中のときだけ出す。無ければいつも出す。 */
   only?: string[];
+  /**
+   * ほかの項目でこの値を選んでいるときだけ出す(全部そろったとき・2026-12-07 属性調査書の法人の欄)。
+   * 隠れている項目の値は、発行のときにサーバーで空にしてから組み立て・保存する(dropHiddenValues)。
+   */
+  showIf?: ShowIf[];
+  /** いつも項目の下に小さく出す説明(1行ずつ・入力欄と PDF の両方)。 */
+  hint?: string[];
   /** 番号の行の下の行(PDF では項目の欄を空け、状況の欄の頭に見出しを出す・告知書)。 */
   sub?: boolean;
   /** 入力欄だけに出し、PDF・Excel には出さない(説明のページを付けるかなどの設定)。 */
@@ -34,7 +41,9 @@ export interface FormItem {
   /** 入力欄と Excel での名前(書式の字が同じ見出しが2つあるとき・PDF は label のまま・2026-10-30)。 */
   name?: string;
 }
-export type FormEntry = { kind: "section"; title: string; only?: string[] } | FormItem;
+/** 出し分けの条件: 項目 key で value を選んでいる(いくつでも選べる項目なら、その中に value がある)。 */
+export interface ShowIf { key: string; value: string }
+export type FormEntry = { kind: "section"; title: string; only?: string[]; showIf?: ShowIf[] } | FormItem;
 export interface FormDef {
   key: string;
   /**

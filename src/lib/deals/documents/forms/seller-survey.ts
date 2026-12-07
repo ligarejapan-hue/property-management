@@ -1,4 +1,5 @@
 import type { FormChoice, FormDef } from "./types";
+import { corporateEntries } from "./corporate";
 
 /**
  * 売主属性調査書(社内用)の項目の表(設計 第2段階 §4.2)。
@@ -45,7 +46,8 @@ export const SELLER_SURVEY_FORM: FormDef = {
     },
     {
       kind: "item", key: "saleReason", label: "売却の理由",
-      choices: [{ value: "replace", label: "買い替え" }, { value: "relocate", label: "住み替え" }, { value: "inheritanceCash", label: "相続による換金" }, { value: "assetCleanup", label: "資産整理" }, { value: "other", label: "その他" }],
+      // 資金調達=連絡協議会の確認記録(法人の売主)の取引目的(2026-12-07)。
+      choices: [{ value: "replace", label: "買い替え" }, { value: "relocate", label: "住み替え" }, { value: "inheritanceCash", label: "相続による換金" }, { value: "assetCleanup", label: "資産整理" }, { value: "fundRaising", label: "資金調達" }, { value: "other", label: "その他" }],
       fields: [{ key: "saleReasonOther", label: "その他の内容", max: 200 }],
     },
     { kind: "item", key: "objection", label: "第三者からの異議", choices: YN, fields: [{ key: "objectionDetail", label: "内容", max: 200 }] },
@@ -76,5 +78,7 @@ export const SELLER_SURVEY_FORM: FormDef = {
     { kind: "item", key: "neighborAgreement", label: "近隣との取り決め", choices: YN, fields: [{ key: "neighborAgreementDetail", label: "内容", max: 200 }] },
     { kind: "section", title: "5. 注意事項" },
     { kind: "item", key: "remarks", label: "注意事項", fields: [{ key: "remarksText", label: "内容", max: 1000, lines: 4 }] },
+    // 法人のときだけ(2026-12-07)。
+    ...corporateEntries("sellerType", 6),
   ],
 };

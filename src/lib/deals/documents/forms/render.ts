@@ -77,6 +77,7 @@ ${it.choices?.length
     : inline.length ? html`<div>${subLabel}${inline.map((fl) => field(fl, v))}</div>` : subLabel && !block.length ? html`<div>${subLabel}</div>` : null}
 ${block.map((fl) => field(fl, v))}
 ${it.note && on.includes(it.note.when) ? html`<div class="form-note">※ ${it.note.text}</div>` : null}
+${(it.hint ?? []).map((h) => html`<div class="form-note">${h}</div>`)}
 </td></tr>`;
   })}</table>`)}`;
 }

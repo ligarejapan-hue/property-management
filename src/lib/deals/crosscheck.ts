@@ -184,7 +184,7 @@ export const CROSSCHECK_DOC_FIELDS: Record<"price" | "settlementDate" | "activeR
     "balance_receipt", "oc_purchase_consult",
   ],
   settlementDate: [
-    "settlement_statement", "settlement_guide", "settlement_guide_seller", "completion_confirmation", "contract_guide",
+    "settlement_statement", "settlement_guide", "settlement_guide_seller", "settlement_guide_parties", "completion_confirmation", "contract_guide",
     "power_of_attorney", "prep_checklist", "checklist_settlement", "landlord_change_notice",
   ],
   activeRights: ["checklist_settlement"],

@@ -114,6 +114,7 @@ function ItemFields({ item, head, values, onChange, blank }: {
           onChange={(ev) => onChange(f.key, ev.target.value || null)} maxLength={f.max} className={inputCls}
         />
       )))}
+      {(item.hint ?? []).map((h, i) => <p key={i} className="text-xs text-gray-500">{h}</p>)}
     </div>
   );
 }

@@ -3,10 +3,34 @@ import type { FormDef, FormEntry, FormItem, FormValues } from "./types";
 /** 項目だけを並び順に(タブで隠れる項目も含む)。 */
 export const formItems = (f: FormDef): FormItem[] => f.entries.filter((e): e is FormItem => e.kind === "item");
 
-/** 選んでいるタブで出す区切りと項目(タブが無ければ全部)。 */
+/** 出し分けの条件がそろっているか(条件の項目で値を選んでいる・いくつでも選べる項目はその中にある)。 */
+function shown(e: FormEntry, v: Record<string, unknown>): boolean {
+  return (e.showIf ?? []).every((c) => {
+    const x = v[c.key];
+    return Array.isArray(x) ? x.includes(c.value) : x === c.value;
+  });
+}
+
+/** 選んでいるタブ・出し分けの条件で出す区切りと項目(タブも条件も無ければ全部)。 */
 export function visibleEntries(f: FormDef, v: Record<string, unknown>): FormEntry[] {
   const tab = f.tabs ? v[f.tabs.key] : undefined;
-  return f.entries.filter((e) => !e.only || (typeof tab === "string" && e.only.includes(tab)));
+  return f.entries.filter((e) => (!e.only || (typeof tab === "string" && e.only.includes(tab))) && shown(e, v));
+}
+
+/**
+ * 出し分けの条件(showIf)で隠れている項目の値を空にする(2026-12-07)。
+ * 個人を選んでいるのに法人の欄(実質的支配者の氏名・住所など)が控えに残らないよう、発行のときに組み立て・保存の前に通す。
+ * タブで隠れている項目はそのまま(タブを戻したら前の入力を使う今の動きを変えない)。
+ */
+export function dropHiddenValues(f: FormDef, v: FormValues): FormValues {
+  const visible = new Set(visibleEntries(f, v));
+  const out: FormValues = { ...v };
+  for (const it of formItems(f)) {
+    if (!it.showIf?.length || visible.has(it)) continue;
+    if (it.choices?.length) out[it.key] = it.multiple ? [] : null;
+    for (const fl of it.fields ?? []) out[fl.key] = null;
+  }
+  return out;
 }
 
 /** すべて空欄(手書き用)の値。タブは最初の選択肢。 */

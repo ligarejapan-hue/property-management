@@ -17,7 +17,8 @@ export const DEAL_DOC_TYPES = {
   disclosure: { label: "物件状況確認書(告知書)", variants: { default: "" } },
   equipment: { label: "付帯設備表", variants: { default: "" } },
   settlement_statement: { label: "精算書", variants: { default: "" } },
-  settlement_guide: { label: "残金決済のご案内", variants: { default: "" } },
+  // key は前のまま・名前だけ「(買主様)」に(発行済みの版の題名もこの名前で出る・2026-12-07 発注者)。
+  settlement_guide: { label: "残金決済のご案内(買主様)", variants: { default: "" } },
   deposit_receipt: { label: "手付金領収書", variants: { default: "" } },
   balance_receipt: { label: "残金領収書", variants: { default: "" } },
   settlement_receipt: { label: "精算金領収書", variants: { default: "" } },
@@ -32,6 +33,10 @@ export const DEAL_DOC_TYPES = {
   settlement_guide_seller: { label: "残金決済のご案内(売主様)", variants: { default: "" } },
   checklist_settlement: { label: "書類確認書(決済時)", variants: { default: "" } },
   prep_checklist: { label: "準備チェックリスト", variants: { default: "" } },
+  // 2026-12-07 発注者: 残金決済のご案内の他関係者用・買主属性調査書・媒介契約の前の説明書(購入用)。
+  settlement_guide_parties: { label: "残金決済のご案内(他関係者用)", variants: { default: "" } },
+  buyer_survey: { label: "買主属性調査書(社内用)", variants: { default: "" } },
+  purchase_guide: { label: "媒介契約の前の説明書(購入用)", variants: { default: "" } },
 } as const;
 
 export type DealDocType = keyof typeof DEAL_DOC_TYPES;

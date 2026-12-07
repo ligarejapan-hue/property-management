@@ -367,7 +367,7 @@ describe("業務書類の発行(段5a)", () => {
     expect(body.version).toBe(3);
     const keys = body.documents.map((d: { docType: string }) => d.docType);
     // OC なしの取引には OC の4種を出さない(段5b)
-    expect(keys).toEqual(["contract_guide", "seller_survey", "mediation", "sale_guide", "settlement_statement", "settlement_guide", "settlement_guide_seller", "deposit_receipt", "balance_receipt", "settlement_receipt", "completion_confirmation", "power_of_attorney", "key_receipt", "checklist_contract", "checklist_settlement", "prep_checklist"]);
+    expect(keys).toEqual(["contract_guide", "seller_survey", "buyer_survey", "mediation", "sale_guide", "purchase_guide", "deposit_receipt", "settlement_statement", "settlement_guide", "settlement_guide_seller", "settlement_guide_parties", "balance_receipt", "settlement_receipt", "completion_confirmation", "power_of_attorney", "key_receipt", "checklist_contract", "checklist_settlement", "prep_checklist"]);
     const guide = body.documents.find((d: { docType: string }) => d.docType === "settlement_guide");
     expect(guide.missing).toEqual(["決済場所"]);
     const receipt = body.documents.find((d: { docType: string }) => d.docType === "deposit_receipt");
@@ -377,6 +377,30 @@ describe("業務書類の発行(段5a)", () => {
     expect(receipt.blocking).toEqual([]);
     (getUserPermissions as Fn).mockResolvedValue([]);
     expect((await AVAILABLE(new Request("http://x"), ctx)).status).toBe(403);
+  });
+});
+
+describe("買主属性調査書の発行(2026-12-07)", () => {
+  const BUYER = { id: "33333333-3333-4333-8333-000000000002", role: "buyer", partyType: "individual", name: "架空 花子", representative: null, address: "架空市1", phone: null, shareNum: null, shareDen: null, isSelf: false, sortOrder: 0, version: 1 };
+  it("個人のときは実質的支配者の欄を空にして控えに残す・監査には書類の種類と版だけ・古い版は消さない", async () => {
+    pm.deal.findUnique.mockResolvedValue({ ...row, parties: [BUYER] });
+    const options = { buyerType: "individual", bo1Name: "架空 支配者", bo1Address: "架空市支配者", bo1Birth: "1970年1月1日", highRisk: "yes" };
+    const res = await POST(json("POST", { docType: "buyer_survey", version: 3, options }), ctx);
+    expect(res.status).toBe(201);
+    expect((await res.json()).title).toBe("買主属性調査書(社内用)");
+    const saved = pm.dealDocument.create.mock.calls[0][0].data.inputSnapshot as { options: Record<string, unknown> };
+    expect(saved.options.buyerType).toBe("individual");
+    expect(saved.options.bo1Name).toBeNull();
+    expect(saved.options.bo1Address).toBeNull();
+    expect(saved.options.bo1Birth).toBeNull();
+    expect(saved.options.highRisk).toBeNull();
+    expect(JSON.stringify(pm.dealDocument.create.mock.calls[0][0].data)).not.toContain("支配者");
+    expect((renderHtmlToPdfDocument as Fn).mock.calls[0][0]).not.toContain("架空 支配者");
+    const audits = (writeAuditLog as Fn).mock.calls.map((c) => c[0]);
+    expect(JSON.stringify(audits)).not.toContain("架空");
+    expect(audits.find((a) => a.action === "deal_document_issue")?.detail).toEqual({ docType: "buyer_survey", variant: "default", version: 1, formats: ["pdf", "xlsx"] });
+    // 全部の版を残す(確認記録の7年保存)=古い版を探して消すことをしない
+    expect(audits.some((a) => a.action === "deal_document_prune")).toBe(false);
   });
 });
 
@@ -706,7 +730,7 @@ describe("前回の入力を初めの値にする(第2段階 §3.2)", () => {
     expect((docOf(body, "contract_guide") as unknown as { missing: string[] }).missing).not.toContain("買主");
     expect(docOf(body, "completion_confirmation").defaults).toEqual({ handover: "前回の鍵" });
     const q = pm.dealDocument.findMany.mock.calls[0][0];
-    expect(q.where).toEqual({ dealId: DEAL_ID, docType: { in: ["contract_guide", "seller_survey", "mediation", "completion_confirmation"] } });
+    expect(q.where).toEqual({ dealId: DEAL_ID, docType: { in: ["contract_guide", "seller_survey", "buyer_survey", "mediation", "settlement_guide_parties", "completion_confirmation"] } });
     // 版の番号は書き分け(売却・購入など)ごとに数え直すので、発行した日時の新しい順で探す(提出前レビュー)
     expect(q.orderBy).toEqual([{ issuedAt: "desc" }, { version: "desc" }]);
     expect(q.select).toEqual({ docType: true, inputSnapshot: true });
