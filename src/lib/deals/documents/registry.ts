@@ -24,15 +24,18 @@ import type { FormDef } from "./forms/types";
 import { SELLER_SURVEY_FORM } from "./forms/seller-survey";
 import { MEDIATION_FORM } from "./forms/mediation";
 import { buildMediation, mediationClientMissing, mediationDefaults, mediationMissing } from "./business/mediation";
-import { buildSaleGuide } from "./business/sale-guide";
+import { buildPurchaseGuide, buildSaleGuide } from "./business/sale-guide";
 import { DISCLOSURE_FORM } from "./forms/disclosure";
 import { buildDisclosure, disclosureDefaults, disclosureMissing } from "./business/disclosure";
 import { EQUIPMENT_FORM } from "./forms/equipment";
 import { buildEquipment, equipmentApplies, equipmentDefaults, equipmentMissing } from "./business/equipment";
 import { formValuesSchema } from "./forms/schema";
 import {
-  SELLER_SURVEY_TITLE, buildSellerSurvey, sellerSurveyDefaults, sellerSurveyMissing, sellerSurveyOptionsSchema,
+  BUYER_SURVEY_TITLE, SELLER_SURVEY_TITLE, buildBuyerSurvey, buildSellerSurvey, buyerSurveyDefaults, buyerSurveyMissing, buyerSurveyOptionsSchema,
+  sellerSurveyDefaults, sellerSurveyMissing, sellerSurveyOptionsSchema,
 } from "./business/seller-survey";
+import { BUYER_SURVEY_FORM } from "./forms/buyer-survey";
+import { buildPartiesSettlementGuide, partiesGuideDefaults, partiesGuideOptionsSchema } from "./business/settlement-guide-parties";
 import {
   buildPrepChecklist, defaultPrepKind, prepChecklistMissing, prepChecklistOptionsSchema, prepKindChoices,
 } from "./business/prep-checklist";
@@ -105,11 +108,14 @@ function checklistDef(phase: ChecklistPhase, key: string, label: string): Busine
   };
 }
 
+/** 手付金の領収書は契約のときに渡すので「契約・媒介の書類」に置く(残金・精算金は決済の書類・2026-12-07 発注者)。 */
+export const receiptGroupOf = (kind: ReceiptKind): BusinessDocDef["group"] => (kind === "deposit_receipt" ? "contract" : "settlement");
+
 function receiptDef(kind: ReceiptKind): BusinessDocDef {
   return {
     key: kind,
     label: RECEIPT_KINDS[kind].label,
-    group: "settlement",
+    group: receiptGroupOf(kind),
     // 精算金は差引が 0 のときは出さない(計画の読み替え 8)。手付金・残金はいつも出す(金額が無ければ確認に出す)。
     applies: (c) => kind !== "settlement_receipt" || receiptSides(kind, c) !== null,
     missing: (c) => need([
@@ -166,6 +172,19 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     build: (c, o) => buildSellerSurvey(c, sellerSurveyOptionsSchema.parse(o)),
   },
   {
+    key: "buyer_survey",
+    label: BUYER_SURVEY_TITLE,
+    group: "contract",
+    remember: true,
+    form: BUYER_SURVEY_FORM,
+    applies: (c) => partiesOf(c.deal, "buyer").length > 0,
+    missing: (c) => buyerSurveyMissing(c),
+    blocking: () => [],
+    options: buyerSurveyOptionsSchema as z.ZodType<Record<string, unknown>>,
+    defaults: (c) => ({ values: buyerSurveyDefaults(c) }),
+    build: (c, o) => buildBuyerSurvey(c, buyerSurveyOptionsSchema.parse(o)),
+  },
+  {
     key: "mediation",
     label: "媒介契約書",
     group: "contract",
@@ -196,6 +215,18 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     build: (c) => buildSaleGuide(c),
   },
   {
+    key: "purchase_guide",
+    label: "媒介契約の前の説明書(購入用)",
+    group: "contract",
+    applies: (c) => c.deal.businessType === "brokerage" && (c.deal.tradeSide === "buyer" || c.deal.tradeSide === "both"),
+    missing: () => [],
+    blocking: () => [],
+    options: emptyOptions,
+    defaults: () => ({ values: {} }),
+    build: (c) => buildPurchaseGuide(c),
+  },
+  receiptDef("deposit_receipt"),
+  {
     key: "settlement_statement",
     label: "精算書",
     group: "settlement",
@@ -209,8 +240,9 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     build: (c) => buildSettlementStatement(c),
   },
   {
+    // key は前のまま(発行済みの版・控えとの結び付きを変えない)。名前だけ「(買主様)」に(2026-12-07 発注者)。
     key: "settlement_guide",
-    label: "残金決済のご案内",
+    label: "残金決済のご案内(買主様)",
     group: "settlement",
     applies: () => true,
     missing: (c) => need([
@@ -236,7 +268,18 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     }),
     build: (c, o) => buildSellerSettlementGuide(c, sellerGuideOptionsSchema.parse(o)),
   },
-  receiptDef("deposit_receipt"),
+  {
+    key: "settlement_guide_parties",
+    label: "残金決済のご案内(他関係者用)",
+    group: "settlement",
+    remember: true,
+    applies: () => true,
+    missing: (c) => need([["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace]]),
+    blocking: () => [],
+    options: partiesGuideOptionsSchema as z.ZodType<Record<string, unknown>>,
+    defaults: (c) => ({ values: partiesGuideDefaults(c) }),
+    build: (c, o) => buildPartiesSettlementGuide(c, partiesGuideOptionsSchema.parse(o)),
+  },
   receiptDef("balance_receipt"),
   receiptDef("settlement_receipt"),
   {

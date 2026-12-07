@@ -58,9 +58,9 @@ describe("売主属性調査書(社内用)", () => {
     expect(dealDocumentTitle(K, "default")).toBe("売主属性調査書(社内用)");
   });
 
-  it("項目の表: 設計 §4.2 の5つの区切り・鍵が重ならない・前の会社の項目が無い", () => {
+  it("項目の表: 設計 §4.2 の5つの区切り+法人の欄2つ・鍵が重ならない・前の会社の項目が無い", () => {
     const titles = SELLER_SURVEY_FORM.entries.filter((e) => e.kind === "section").map((e) => (e as { title: string }).title);
-    expect(titles).toEqual(["1. 売主のこと", "2. 確認したこと", "3. 売却の経緯", "4. 物件のこと", "5. 注意事項"]);
+    expect(titles).toEqual(["1. 売主のこと", "2. 確認したこと", "3. 売却の経緯", "4. 物件のこと", "5. 注意事項", "6. 法人の確認(犯罪収益移転防止法の取引時確認)", "7. 実質的支配者の確認(法人のとき)"]);
     const keys = formItems(SELLER_SURVEY_FORM).flatMap((i) => [i.key, ...(i.fields ?? []).map((f) => f.key)]);
     expect(new Set(keys).size).toBe(keys.length);
     const labels = JSON.stringify(SELLER_SURVEY_FORM);

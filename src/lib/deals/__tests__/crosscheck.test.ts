@@ -89,6 +89,14 @@ describe("売買価格", () => {
     expect(i.status).toBe("missing");
     expect(i.legacyDocuments).toBe(0);
   });
+  it("残金決済のご案内(他関係者用): 価格を載せて出した版は比べる・載せずに出した版は出どころにも古い書類にも数えない(@codex #820 P2)", () => {
+    const parties = (over: Partial<IssuedDocFacts>) => doc({ docType: "settlement_guide_parties", title: "残金決済のご案内(他関係者用)", ...over });
+    const withPrice = item(base({ documents: [parties({ price: 29_000_000 })] }), "price");
+    expect(withPrice.status).toBe("mismatch");
+    const without = item(base({ documents: [parties({})] }), "price");
+    expect(without.status).toBe("missing");
+    expect(without.legacyDocuments).toBe(0);
+  });
   it("取引の価格が空で書類に値がある=片方が未入力", () => {
     expect(item(base({ price: null, documents: [doc({ price: 1 })] }), "price").status).toBe("missing");
   });

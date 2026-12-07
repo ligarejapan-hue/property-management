@@ -1,4 +1,4 @@
-import { CROSSCHECK_DOC_FIELDS, normalizeDate, type CrosscheckDocument, type IssuedDocFacts } from "./crosscheck";
+import { CROSSCHECK_DOC_FIELDS, docUsesField, normalizeDate, type CrosscheckDocument, type IssuedDocFacts } from "./crosscheck";
 import { dealDocumentTitle } from "./documents/issue";
 import { jstDateString } from "./datetime";
 import type { DealView } from "./view";
@@ -16,11 +16,13 @@ const numOrNull = (v: unknown): number | null | undefined => (typeof v === "numb
  */
 export function buildCrosscheckFacts(
   docType: string, deal: Pick<DealView, "price" | "settlementAt">, registry?: { activeRights: number },
+  /** 発行のときの入力(選んだときだけ値を載せる書類の判定に使う・残金決済のご案内(他関係者用)の「売買価格を載せる」)。 */
+  options: Record<string, unknown> = {},
 ): CrosscheckDocument {
   const out: CrosscheckDocument = {};
-  if (CROSSCHECK_DOC_FIELDS.price.includes(docType)) out.price = deal.price;
+  if (docUsesField("price", docType, options)) out.price = deal.price;
   // 賃貸人変更のお知らせの日付は発行のときに選ぶ変更日(inputSnapshot に残る)。
-  if (CROSSCHECK_DOC_FIELDS.settlementDate.includes(docType) && docType !== "landlord_change_notice") {
+  if (docUsesField("settlementDate", docType, options) && docType !== "landlord_change_notice") {
     out.settlementDate = deal.settlementAt ? jstDateString(new Date(deal.settlementAt)) : null;
   }
   if (CROSSCHECK_DOC_FIELDS.activeRights.includes(docType) && registry) out.activeRights = registry.activeRights;

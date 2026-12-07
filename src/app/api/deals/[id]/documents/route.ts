@@ -187,7 +187,8 @@ export async function POST(request: Request, ctx: Ctx) {
                 dealId: id, docType, variant, version: (latest?.version ?? 0) + 1, issuedById: session.id,
                 inputSnapshot: inputs as object,
                 // 照合に使う値(価格・決済日・面積・担保の件数)を発行時のまま残す。名前・住所は入れない。
-                calcSnapshot: { ...calc, [CROSSCHECK_FACTS_KEY]: buildCrosscheckFacts(docType, deal, docRegistry) } as object, pdfKey, xlsxKey, fileBaseName,
+                // 選んだときだけ値を載せる書類(他関係者用の売買価格)は、発行のときの入力で決める(@codex #820 P2)。
+                calcSnapshot: { ...calc, [CROSSCHECK_FACTS_KEY]: buildCrosscheckFacts(docType, deal, docRegistry, businessDoc ? (inputs as { options: Record<string, unknown> }).options : undefined) } as object, pdfKey, xlsxKey, fileBaseName,
               },
               select: { id: true, version: true },
             });

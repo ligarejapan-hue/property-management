@@ -2,6 +2,8 @@
  * 発行の履歴は書類ごとに最新版だけ残す(2026-11-20 発注者「古いやつはいらない。最新版だけ残してあとは削除」)。
  * - 書類=書類の種類+書き分け(売主様用/買主様用・売却/購入など)。書き分けごとに最新版を1つ残す。
  * - 領収書(手付金・残金・精算金)は全部の版を残す(控えの保存が要る・発注者決定「領収書は除く」)。
+ * - 売主・買主の属性調査書も全部の版を残す(犯罪収益移転防止法の確認記録は契約の日から7年保存・2026-12-07 発注者。
+ *   それより前に消えた版は戻さない)。
  * - 記録は、版の番号を決めて新しい版を書くのと同じトランザクション(取引の行を押さえた中)で消す。
  *   順番に処理しないと、消して空いた番号に、同時に発行していた別の版が入り込む(@codex #765 P2)。
  * - ファイル(PDF・Excel)は記録の確定のあとに消す。消せなくても記録は戻さない(開く道は記録から引くので誰も開けない)。
@@ -9,8 +11,8 @@
  */
 import { RECEIPT_KINDS } from "./business/receipts";
 
-/** 全部の版を残す書類(領収書)。 */
-export const KEEP_ALL_VERSIONS_DOC_TYPES: ReadonlySet<string> = new Set(Object.keys(RECEIPT_KINDS));
+/** 全部の版を残す書類(領収書・売主/買主の属性調査書)。 */
+export const KEEP_ALL_VERSIONS_DOC_TYPES: ReadonlySet<string> = new Set([...Object.keys(RECEIPT_KINDS), "seller_survey", "buyer_survey"]);
 
 export const keepsAllVersions = (docType: string): boolean => KEEP_ALL_VERSIONS_DOC_TYPES.has(docType);
 
