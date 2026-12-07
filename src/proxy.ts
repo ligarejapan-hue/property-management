@@ -43,6 +43,9 @@ const PUBLIC_EXACT_PATHS = [
   // 読む必要がある(共用 PC の通知の後片付け・iPhone のホーム画面追加)。中身は静的・PII なし。
   "/sw.js",
   "/manifest.webmanifest",
+  // 検索に載せる公開LP(2026-12-07): 一覧と巡回の案内。中身は公開してよい LP の URL だけ・PII なし。
+  "/sitemap.xml",
+  "/robots.txt",
 ];
 
 export function isPublicPath(pathname: string): boolean {

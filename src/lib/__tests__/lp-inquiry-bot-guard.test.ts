@@ -3,7 +3,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 vi.mock("next/server", () => ({ NextResponse: Response }));
 vi.mock("@/lib/audit", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
-  default: { dmScenario: { findFirst: vi.fn() } },
+  // findMany = 検索に載せる公開LPの「ほかの物件のご相談」(2026-12-07)。ここでは公開中のほかの LP なし。
+  default: { dmScenario: { findFirst: vi.fn(), findMany: vi.fn(async () => []) } },
 }));
 vi.mock("@/lib/sale-dm-letter/lp-public-record", () => ({ recordPublicInquiry: vi.fn() }));
 vi.mock("@/lib/sale-dm-letter/inquiry-notify", () => ({ startInquiryNotify: vi.fn() }));

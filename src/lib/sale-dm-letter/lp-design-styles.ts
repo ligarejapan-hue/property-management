@@ -268,6 +268,17 @@ export const LP_COMPARE_KAITORI_CSS = `.cpnote{margin-top:12px}
 .bothx{margin-top:12px}
 @media (min-width:760px){.fits{grid-template-columns:1fr 1fr}}`;
 
+/**
+ * 「ほかの物件のご相談」(検索に載せる公開LPだけ・2026-12-07 発注者承認の見本=紺に金)。
+ * リンクを出すときだけ後ろに足す(ほかのページの出力は変えない)。
+ */
+export const LP_DESIGN_RELATED_CSS = `.more{padding-block:64px}
+.morel{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--line-ink)}
+.morel a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px;padding:12px 2px;border-bottom:1px solid var(--line-ink);color:var(--on-ink);text-decoration:none;font-family:var(--mincho);font-size:16px;letter-spacing:.08em}
+.morel a::after{content:"";flex:none;width:9px;height:9px;border-right:1.5px solid var(--brass-l);border-top:1.5px solid var(--brass-l);transform:rotate(45deg)}
+.morel a:hover{color:var(--brass-l)}
+.morel a:focus-visible{outline:2px solid var(--brass-l);outline-offset:2px}`;
+
 /** 案ごとに足す CSS(見本で base に足されている分)。 */
 export const LP_DESIGN_EXTRA_CSS = {
   base: "",

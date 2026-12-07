@@ -904,23 +904,44 @@ export function renderLpPage(input: LpRenderInput): string {
   // チェック札の数の表示・申込欄への写し(live と public。preview は script を出さない=見た目だけ CSS で切り替わる)。
   const checklistScript = input.mode !== "preview" && hasChecks ? `<script>${CHECKLIST_SCRIPT}</script>` : "";
   // 広告用の公開ページ: 見出し情報(OGP)・Google のタグ(設定があるときだけ)。検索結果には載せない(自社HPの売却ページと検索順位を食い合わないため。広告からの流入は noindex でも影響なし)。
+  // 例外=検索に載せる公開LP(lp-search-index.ts の対応表・2026-12-07 発注者)だけ index,follow+canonical+「ほかの物件のご相談」。
   // DM 用は今までどおり noindex・外部読み込みなし。
-  const robots = "noindex,nofollow";
+  const search = pub?.search ?? null;
+  const robots = search ? "index,follow" : "noindex,nofollow";
   const ogMeta = pub ? ogMetaTags(input, pub) : "";
   const googleTag = pub?.google ? googleTagScripts(pub.google, pub.safeQuery) : "";
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${ogMeta}<style>${CSS}</style>${googleTag}</head><body>${band}${header}<main>` +
+  const canonical = search?.canonicalUrl ? `<link rel="canonical" href="${escapeHtml(search.canonicalUrl)}" />` : "";
+  const related = search && search.related.length > 0
+    ? `<section class="lp-more" aria-label="ほかの物件のご相談"><h2>ほかの物件のご相談</h2><ul>` +
+      search.related.map((l) => `<li><a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a></li>`).join("") + `</ul></section>`
+    : "";
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}<style>${CSS}</style>${related ? `<style>${LP_RELATED_CSS}</style>` : ""}${googleTag}</head><body>${band}${header}<main>` +
     // 写真は枠(.hero-zoom)の中でゆっくり寄る(発注者承認 2026-10-29)。枠の外にははみ出さない。
     (input.hero ? `<div class="hero-zoom">${img(input.hero, "hero", "", true)}</div>` : "") +
     `<div class="wrap">${heroCopy}` +
-    introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + company + unsub +
+    introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + unsub +
     `</div></main>${bar}<script data-lp-bar="1">${BAR_SCRIPT}</script>${script}${submitGuard}${checklistScript}<script>${MOTION_SCRIPT}${sections.includes('<div class="cases">') ? CASES_SCRIPT : ""}</script></body></html>`;
 }
 
+/** 「ほかの物件のご相談」(検索に載せる公開LPだけ・2026-12-07 発注者承認の見本)。出すときだけ head に足す=ほかのページの出力は変えない。 */
+const LP_RELATED_CSS = [
+  ".lp-more{margin:30px 0}",
+  ".lp-more ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}",
+  ".lp-more a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:10px 16px;background:#fffdf8;border:1px solid #ddd3bf;border-radius:12px;color:#0a5246;font-weight:700;text-decoration:none}",
+  ".lp-more a::after{content:\"\";flex:none;width:8px;height:8px;border-right:2.5px solid #0e6b5c;border-top:2.5px solid #0e6b5c;transform:rotate(45deg)}",
+  ".lp-more a:hover{border-color:#0e6b5c;background:#e3efe9}",
+  ".lp-more a:focus-visible{outline:3px solid #f6d96b;outline-offset:2px}",
+  "@media (min-width: 600px){.lp-more ul{grid-template-columns:1fr 1fr}}",
+].join("\n");
+
 const OG_DESCRIPTION_MAX = 120;
 
-/** 見出し情報(OGP・設計 2026-10-20 §1)。説明はリード文、無ければ本文の最初の段落(120字まで)。写真が無ければ og:image と twitter:card は出さない。 */
-export function ogMetaTags(input: LpRenderInput, pub: LpPublicInput): string {
-  const descSource = input.lead ?? input.intro.find((p) => p.trim() !== "") ?? input.sections[0]?.paragraphs[0] ?? "";
+/**
+ * 見出し情報(OGP・設計 2026-10-20 §1)。説明はリード文、無ければ本文の最初の段落(120字まで)。写真が無ければ og:image と twitter:card は出さない。
+ * descriptionSource: 見た目ごとの説明の元(compare の買取の版=最初の画面の2文・2026-12-07)。無ければ上のとおり。
+ */
+export function ogMetaTags(input: LpRenderInput, pub: LpPublicInput, descriptionSource?: string): string {
+  const descSource = descriptionSource ?? input.lead ?? input.intro.find((p) => p.trim() !== "") ?? input.sections[0]?.paragraphs[0] ?? "";
   const description = [...descSource.replace(/\s+/g, " ").trim()].slice(0, OG_DESCRIPTION_MAX).join("");
   const tags = [
     `<meta property="og:type" content="website" />`,
