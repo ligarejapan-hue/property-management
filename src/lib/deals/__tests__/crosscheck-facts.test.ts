@@ -25,6 +25,11 @@ describe("発行の写しに残す値", () => {
   it("決済日は日本時間の日付で残す", () => {
     expect(buildCrosscheckFacts("contract_guide", deal)).toEqual({ settlementDate: "2026-12-01" });
   });
+  it("残金決済のご案内(他関係者用)は「売買価格を載せる」のときだけ価格を残す・決済日はいつも残す(@codex #820 P2)", () => {
+    expect(buildCrosscheckFacts("settlement_guide_parties", deal, undefined, { showPrice: false })).toEqual({ settlementDate: "2026-12-01" });
+    expect(buildCrosscheckFacts("settlement_guide_parties", deal)).toEqual({ settlementDate: "2026-12-01" });
+    expect(buildCrosscheckFacts("settlement_guide_parties", deal, undefined, { showPrice: true })).toEqual({ price: 30_000_000, settlementDate: "2026-12-01" });
+  });
   it("書類確認書(決済時)は発行に使った担保の件数も残す", () => {
     expect(buildCrosscheckFacts("checklist_settlement", deal, { activeRights: 2 })).toEqual({ settlementDate: "2026-12-01", activeRights: 2 });
     expect(buildCrosscheckFacts("checklist_contract", deal, { activeRights: 2 })).toEqual({});

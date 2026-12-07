@@ -181,7 +181,7 @@ export interface CrosscheckInput {
 export const CROSSCHECK_DOC_FIELDS: Record<"price" | "settlementDate" | "activeRights", readonly string[]> = {
   price: [
     "funding_plan", "business_plan", "mediation", "settlement_statement", "settlement_guide", "settlement_guide_seller",
-    "balance_receipt", "oc_purchase_consult",
+    "balance_receipt", "oc_purchase_consult", "settlement_guide_parties",
   ],
   settlementDate: [
     "settlement_statement", "settlement_guide", "settlement_guide_seller", "settlement_guide_parties", "completion_confirmation", "contract_guide",
@@ -189,6 +189,22 @@ export const CROSSCHECK_DOC_FIELDS: Record<"price" | "settlementDate" | "activeR
   ],
   activeRights: ["checklist_settlement"],
 };
+
+/**
+ * 発行のときの選び方で、その値を載せたり載せなかったりする書類(2026-12-07・@codex #820 P2)。
+ * 残金決済のご案内(他関係者用)は「売買価格を載せる」のときだけ価格を載せる=そのときだけ発行の写しに価格を残し、
+ * 載せずに出した版(写しに価格が無い)は「値が残っていない古い書類」に数えず、比べる相手から外す。
+ */
+export const CROSSCHECK_OPT_IN: Partial<Record<"price" | "settlementDate", Record<string, (options: Record<string, unknown>) => boolean>>> = {
+  price: { settlement_guide_parties: (o) => o.showPrice === true },
+};
+
+/** 発行のときの入力(options)で、その書類がその値を載せたか。選び方で変わらない書類は CROSSCHECK_DOC_FIELDS のとおり。 */
+export function docUsesField(field: "price" | "settlementDate" | "activeRights", docType: string, options: Record<string, unknown> = {}): boolean {
+  if (!CROSSCHECK_DOC_FIELDS[field].includes(docType)) return false;
+  const optIn = field === "activeRights" ? undefined : CROSSCHECK_OPT_IN[field]?.[docType];
+  return optIn ? optIn(options) : true;
+}
 
 // ---------- 表記をそろえる ----------
 
@@ -280,6 +296,8 @@ function documentSources(
     if (!usedBy.includes(d.docType)) continue;
     const raw = d[field];
     if (raw === undefined) {
+      // 選んだときだけ載せる書類で、載せずに出した版=比べる相手でない(古い書類にも数えない)。
+      if (CROSSCHECK_OPT_IN[field]?.[d.docType]) continue;
       legacy++;
       continue;
     }
