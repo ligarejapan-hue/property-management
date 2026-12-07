@@ -471,7 +471,8 @@ const scenario = (over: Record<string, unknown> = {}) => ({
   lpHeadline: "売却の見出し", lpLead: null, lpBodyText: "■A\n本文", lpFaqJson: null, media: [],
   ...over,
 });
-const client = (row: unknown) => ({ dmScenario: { findFirst: vi.fn(async () => row) } });
+// findMany = 検索に載せる公開LPのリンク用(2026-12-07)。ここでは公開中のほかの LP なし。
+const client = (row: unknown) => ({ dmScenario: { findFirst: vi.fn(async () => row), findMany: vi.fn(async () => []) } });
 const noQuery = () => null;
 
 // 2026-12-04 発注者: 一棟アパート・一棟マンション用に、compare と同じ見た目で文言と線画だけ違う LP を2つ

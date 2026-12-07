@@ -5,6 +5,7 @@
  *  - 設定は loadSaleDmPublicPageConfig(描画に要る列だけ・課金APIキーは読まない)。
  *  - 申込フォームにボット対策の印(lp_t・lp_ts・lp_js・lp-form-stamp.ts・2026-11-24)。
  *  - 売却の代表LP の比較テスト(2026-11-24): 公開名が LP_DESIGN_BY_SLUG にあれば、上の条件をすべて満たしたうえで新しい見た目で描く。
+ *  - 検索に載せる公開LP(2026-12-07・lp-search-index.ts の対応表): index,follow・canonical(印なし)・公開中のほかの5つへのリンク。
  */
 import { loadSaleDmPublicPageConfig } from "./config-store";
 import { buildLpRenderInput, hasRenderableLpVariant, type LpSourceRows } from "./lp-render-input";
@@ -12,7 +13,8 @@ import { renderLpPage } from "./lp-page";
 import { lpCompareVariantForSlug, lpDesignForSlug, renderLpDesignPage } from "./lp-design-pages";
 import { DEFAULT_PRIVACY_TEXT } from "./privacy-text";
 import { deriveLpFormStampKey, issueLpFormStamp } from "./lp-form-stamp";
-import { normalizePublicSlug, readAdParams, buildPublicLpHeaders, publicLpPath, safeAdQuery } from "./lp-public";
+import { normalizePublicSlug, readAdParams, buildPublicLpHeaders, publicLpPath, publicLpUrl, safeAdQuery } from "./lp-public";
+import { isSearchIndexSlug, listPublishedSearchIndexSlugs, relatedLpLinks, type SearchIndexClientLike } from "./lp-search-index";
 
 export interface PublicLpScenarioRow {
   id: string;
@@ -35,6 +37,7 @@ export interface PublicLpClientLike {
         media: { select: { slot: true; heading: true; figureKind: true; asset: { select: { publicId: true; width: true; height: true; deletedAt: true } } }; orderBy: { sortOrder: "asc" } };
       };
     }) => Promise<PublicLpScenarioRow | null>;
+    findMany: SearchIndexClientLike["dmScenario"]["findMany"];
   };
 }
 
@@ -92,6 +95,10 @@ export async function loadPublicLpPage(
         og: { url: `${base}${path}`, imageUrl: heroImage ? `${base}/lp-assets/${heroImage.publicId}` : null },
         // ボット対策の印(表示の時刻と署名)。鍵(NEXTAUTH_SECRET)が無ければ null=隠し欄を出さず、受け口は「署名なし」で受け付ける。
         formStamp: issueLpFormStamp(slug, Date.now(), deriveLpFormStampKey()),
+        // 検索に載せる公開名だけ。リンクは公開の条件を満たすものだけ(自分は上で確かめ済み)。
+        search: isSearchIndexSlug(slug)
+          ? { canonicalUrl: publicLpUrl(slug, cfg.trackingBaseUrl), related: relatedLpLinks(slug, await listPublishedSearchIndexSlugs(client)) }
+          : null,
       },
     },
   );

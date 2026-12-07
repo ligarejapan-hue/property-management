@@ -189,6 +189,39 @@ server {
         proxy_send_timeout  60s;
     }
 
+    # 検索に載せる公開LPの一覧と巡回の案内(2026-12-07・src/lib/sale-dm-letter/lp-search-index.ts)。
+    # 中身は公開してよい LP の URL だけ(資格情報・個人情報なし)=アクセスログは残してよい。
+    # ⚠公開ホスト(app.ligarejapan.com)の vhost にも足す(無いと「それ以外は 404」に当たって外から読めない)。
+    # 完全一致(=)なので、ほかの道の扱いは変わらない。
+    location = /robots.txt {
+        add_header X-Frame-Options        "SAMEORIGIN"  always;
+        add_header X-Content-Type-Options "nosniff"     always;
+        add_header Referrer-Policy        "strict-origin" always;
+
+        proxy_pass         http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout  60s;
+        proxy_send_timeout  60s;
+    }
+    location = /sitemap.xml {
+        add_header X-Frame-Options        "SAMEORIGIN"  always;
+        add_header X-Content-Type-Options "nosniff"     always;
+        add_header Referrer-Policy        "strict-origin" always;
+
+        proxy_pass         http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout  60s;
+        proxy_send_timeout  60s;
+    }
+
     # お客様の書類提出(/submit/<トークン> と /submit/<トークン>/upload だけ)。URL のトークンが提出の権限そのものなのでログに残さない。
     # ⚠トークンの形は src/lib/deals/doc-links/token.ts と同じ。公開ホスト(app.ligarejapan.com)の vhost にも足す。
     # ⚠次の3つで、別の道へ抜けられないようにしている:

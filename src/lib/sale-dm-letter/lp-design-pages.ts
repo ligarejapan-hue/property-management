@@ -24,7 +24,7 @@ import { LP_BRAND } from "./lp-brand";
 import { HONEYPOT_FIELD, INQUIRY_LIMITS } from "./inquiry-input";
 import { AD_HIDDEN_FIELDS, INQUIRY_SUBMIT_ALL_FORMS_SCRIPT, LP_CTA_LABEL, fieldError, googleTagScripts, ogMetaTags } from "./lp-page";
 import type { LpFormInput, LpPublicInput, LpRenderInput } from "./lp-render-input";
-import { LP_COMPARE_KAITORI_CSS, LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "./lp-design-styles";
+import { LP_COMPARE_KAITORI_CSS, LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS, LP_DESIGN_RELATED_CSS } from "./lp-design-styles";
 
 export type LpDesignKey = "base" | "form" | "question" | "compare" | "editorial";
 export const LP_DESIGN_KEYS = ["base", "form", "question", "compare", "editorial"] as const satisfies readonly LpDesignKey[];
@@ -317,15 +317,20 @@ function heroCompare(): string {
 }
 
 /** 買取の版の冒頭(2026-12-06 発注者の文・日数は書かない)。ボタンのすぐ下に電話の回数の一言。 */
+/** 買取の版の最初の画面の2文(「|」の後ろは折り返さない印)。検索結果の説明文はこの2文をつないだもの(2026-12-07 発注者)。 */
+const KAITORI_LEDE = "当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。";
+const KAITORI_CPQ = "入居者がいるまま、そのままの状態で|買い取ります。";
+export const KAITORI_DESCRIPTION = KAITORI_LEDE + KAITORI_CPQ.replace("|", "");
+
 function heroKaitori(copy: CompareCopy): string {
   const h1 = [`${copy.kind}、買取なら`, "いくらになるか"];
   return `<section class="hero dark skyclear" id="hero">${copy.sky}<div class="wrap" data-rv>` +
     `<p class="kicker f">${escapeHtml(copy.kind)}の買取・売却</p>` +
     // 1行目が長い(11〜12字)=割る数を大きくして 320px でも収める(1字だけ次の行に残さない)
     lines("h1 hc", h1, h1.join(""), hcStyle(copy.hcDiv)) +
-    `<p class="lede f d3">当社が直接買い取る場合の金額と、仲介で売った場合の金額。両方を、根拠と一緒にお伝えします。</p>` +
+    `<p class="lede f d3">${escapeHtml(KAITORI_LEDE)}</p>` +
     // 文の終わりは折り返さない(390px などで「す。」だけ次の行に残さない)
-    `<p class="cpq f d4">${nbTail("入居者がいるまま、そのままの状態で|買い取ります。")}</p>` +
+    `<p class="cpq f d4">${nbTail(KAITORI_CPQ)}</p>` +
     ctaLink(LP_CTA_LABEL, " f d4") +
     `<p class="note cpnote f d4">${nbTail("お申し込み後のお電話は、担当者から1回です。|しつこい電話はしません。")}</p>` +
     SCROLLCUE(" f d4") + `</div></section>`;
@@ -687,17 +692,27 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
   const bar = `<div class="bar" id="bar"><div${ctx.tel ? "" : ` class="one"`}><a class="p" href="#apply">${escapeHtml(LP_CTA_LABEL)}</a>` +
     // 「電話」ボタンに番号も出す(5案共通・2026-11-25 発注者)。
     (ctx.tel ? `<a class="s" href="${ctx.tel.href}"><small>電話</small>${escapeHtml(ctx.tel.text)}</a>` : "") + `</div></div>`;
-  const ogMeta = ctx.pub ? ogMetaTags(input, ctx.pub) : "";
   const googleTag = ctx.pub?.google ? googleTagScripts(ctx.pub.google, ctx.pub.safeQuery) : "";
   const kaitori = design === "compare" && variant ? COMPARE_COPY[variant] : null;
-  // 買取の版だけの CSS は後ろに足す(4区の案5の出力は変えない)
-  const css = LP_DESIGN_COMMON_CSS + "\n" + LP_DESIGN_EXTRA_CSS[design] + (kaitori ? "\n" + LP_COMPARE_KAITORI_CSS : "");
+  // 説明文: 買取の版=最初の画面の2文(2026-12-07 発注者)。ほかは今までどおりリード文。
+  const ogMeta = ctx.pub ? ogMetaTags(input, ctx.pub, kaitori ? KAITORI_DESCRIPTION : undefined) : "";
+  // 検索に載せる公開LP(lp-search-index.ts の対応表)だけ index,follow・canonical・「ほかの物件のご相談」。ほかは今までどおり。
+  const search = ctx.pub?.search ?? null;
+  const robots = search ? "index,follow" : "noindex,nofollow";
+  const canonical = search?.canonicalUrl ? `<link rel="canonical" href="${escapeHtml(search.canonicalUrl)}">` : "";
+  const related = search && search.related.length > 0
+    ? `<section class="sec dark more" aria-label="ほかの物件のご相談"><div class="wrap"><div class="rule"></div><h2 class="h2">ほかの物件のご相談</h2><ul class="morel">` +
+      search.related.map((l) => `<li><a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a></li>`).join("") + `</ul></div></section>`
+    : "";
+  // 買取の版だけの CSS は後ろに足す(4区の案5の出力は変えない)。リンクの節の CSS も出すときだけ。
+  const css = LP_DESIGN_COMMON_CSS + "\n" + LP_DESIGN_EXTRA_CSS[design] + (kaitori ? "\n" + LP_COMPARE_KAITORI_CSS : "") +
+    (related ? "\n" + LP_DESIGN_RELATED_CSS : "");
   const scripts = `<script>${MOTION_SCRIPT}</script>` +
     (design === "question" ? `<script>${QUESTION_SCRIPT}</script>` : "") +
     (ctx.form ? `<script>${INQUIRY_SUBMIT_ALL_FORMS_SCRIPT}</script>` : "");
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
-    `<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${ogMeta}` +
+    `<meta name="robots" content="${robots}"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}` +
     `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>` +
     `<script>${RV_HEAD_SCRIPT}</script>${googleTag}</head><body data-lp-design="${design}">` +
-    header + (kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx)).join("") + footer + bar + scripts + `</body></html>`;
+    header + (kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx)).join("") + related + footer + bar + scripts + `</body></html>`;
 }
