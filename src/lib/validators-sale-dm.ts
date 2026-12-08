@@ -8,6 +8,9 @@ import {
   STRENGTH_OPTIONS,
 } from "@/lib/sale-dm-letter/adjust-model";
 
+/** 検索に載せるときのリンクの名前の上限(DMの種類の画面の入力欄と同じ値)。 */
+export const SEARCH_LINK_LABEL_MAX = 30;
+
 export const saleDmOptionsSchema = z.object({
   designTemplate: z.enum(["formal", "soft", "impact"]),
   tone: z.enum(["formal", "standard", "soft"]),
@@ -208,6 +211,15 @@ export const saleDmScenarioPatchSchema = z
       .refine((v) => v === undefined || v === null || /^[a-z0-9-]{2,40}$/.test(v), {
         message: "公開名は半角の小文字英数字とハイフンで 2〜40 文字にしてください",
       }),
+    // 検索に載せるときのリンクの名前(2026-12-09)。空=検索に載せない(null)。お客さまに見えるリンクの文なので1行だけ。
+    searchLinkLabel: z
+      .string()
+      .trim()
+      .max(SEARCH_LINK_LABEL_MAX, { message: `リンクの名前は ${SEARCH_LINK_LABEL_MAX} 文字までにしてください` })
+      .refine((v) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v), { message: "リンクの名前に改行などは入れられません" })
+      .nullable()
+      .optional()
+      .transform((v) => (v === "" ? null : v)),
   })
   .refine((v) => Object.keys(v).length > 0, { message: "更新する項目がありません" });
 export type SaleDmScenarioPatch = z.infer<typeof saleDmScenarioPatchSchema>;

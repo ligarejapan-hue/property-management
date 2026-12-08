@@ -1713,6 +1713,9 @@ model DmScenario {
   autoKey            String?   @unique @map("auto_key")
   /// 広告用の公開ページの公開名(/lp/<public_slug>・設計 2026-10-20)。半角小文字英数字とハイフン 2〜40字。空=公開しない。
   publicSlug         String?   @unique @map("public_slug")
+  /// 検索に載せるときのリンクの名前(2026-12-09 発注者)。空=検索に載せない(noindex)。入っていて公開の条件を満たせば
+  /// index,follow・canonical・サイトマップに載り、ほかの載せる LP の「ほかの物件のご相談」にこの名前で出る。
+  searchLinkLabel    String?   @map("search_link_label")
   sortOrder          Int       @default(0) @map("sort_order")
   active             Boolean   @default(true)
   designTemplate     String?   @map("design_template")

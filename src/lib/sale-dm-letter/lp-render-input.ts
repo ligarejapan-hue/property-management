@@ -30,7 +30,7 @@ export interface LpPublicInput {
   /** フォームのボット対策の印(表示の時刻と署名・lp-form-stamp.ts)。鍵が無いときは null=隠し欄 lp_t・lp_ts を出さない。 */
   formStamp?: LpFormStamp | null;
   /**
-   * 検索に載せる公開LP(lp-search-index.ts の対応表にある公開名)だけ。無い・null=今までどおり noindex・リンクの節なし。
+   * 検索に載せる公開LP(DMの種類でリンクの名前が入っているもの・lp-search-index.ts)だけ。無い・null=今までどおり noindex・リンクの節なし。
    * canonicalUrl=印なしの絶対URL(追跡用URL未設定なら null=出さない)・related=「ほかの物件のご相談」のリンク(公開中のものだけ)。
    */
   search?: { canonicalUrl: string | null; related: ReadonlyArray<{ href: string; label: string }> } | null;

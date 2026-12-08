@@ -6,7 +6,7 @@ import { loadLpSitemap } from "@/lib/sale-dm-letter/lp-search-routes";
 
 /**
  * 検索に載せる公開LPのサイトマップ(2026-12-07 発注者・lp-search-index.ts)。認証不要(proxy.ts の PUBLIC_EXACT_PATHS)。
- *  - 対応表の公開名のうち、公開の条件(公開ゲート・「使う」・文章あり)を満たすものだけ。満たさないものは載せない。
+ *  - DMの種類で「検索に載せるときのリンクの名前」が入っているもののうち、公開の条件(公開ゲート・「使う」・文章あり)を満たすものだけ。
  *  - 社内用のホスト(tailnet)でも同じ中身(公開してよい URL だけ・検索の巡回は tailnet に届かない)。
  *  - ⚠公開側のホストの nginx に `location = /sitemap.xml` が要る(docs/deploy.md)。
  */
