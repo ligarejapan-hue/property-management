@@ -82,25 +82,26 @@ function jpDate(expiresAt: Date): string {
 
 export function renderPhotoSharePage(input: {
   companyName: string; companyTel: string | null; logo: string | null;
-  title: string | null; count: number; expiresAt: Date; nonce: string;
+  /** 写真の番号(URL の /t/<番号>)。作ったときの並びで、消えた写真の番号は飛ぶ。 */
+  title: string | null; numbers: number[]; expiresAt: Date; nonce: string;
 }): string {
+  const count = input.numbers.length;
   const logo = input.logo && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(input.logo)
     ? `<img src="${esc(input.logo)}" alt="">` : "";
   const tel = input.companyTel?.trim() ? `<a href="${esc(telHref(input.companyTel))}">${esc(input.companyTel.trim())}</a>` : "";
   const heading = input.title?.trim() ? esc(input.title.trim()) : "写真";
-  const figures = Array.from({ length: input.count }, (_, i) => {
-    const n = i + 1;
-    return `<figure><a class="v" data-v="${n}" target="_blank" rel="noopener noreferrer"><img data-t="${n}" alt="写真 ${n}" loading="lazy"></a><figcaption><span>写真 ${n}</span><a data-d="${n}" download>保存</a></figcaption></figure>`;
+  const figures = input.numbers.map((n, i) => {
+    return `<figure><a class="v" data-v="${n}" target="_blank" rel="noopener noreferrer"><img data-t="${n}" alt="写真 ${i + 1}" loading="lazy"></a><figcaption><span>写真 ${i + 1}</span><a data-d="${n}" download>保存</a></figcaption></figure>`;
   }).join("");
-  const body = input.count > 0
-    ? `<a class="all" data-zip download>まとめて保存(ZIP・${input.count}枚)</a>
+  const body = count > 0
+    ? `<a class="all" data-zip download>まとめて保存(ZIP・${count}枚)</a>
 <p class="hint">1枚ずつ保存するときは、写真の下の「保存」を押してください。写真を押すと大きく表示します。</p>
 <div class="grid">${figures}</div>`
     : `<p class="empty">お見せできる写真がありません。担当者へご連絡ください。</p>`;
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>${heading}</title><style nonce="${input.nonce}">${STYLE}</style></head><body>
 <header>${logo}<span class="co">${esc(input.companyName)}</span></header>
 <main>
-<div><h1>${heading}</h1><div class="meta">${input.count}枚 ・ <b>${jpDate(input.expiresAt)}まで</b> ご覧いただけます</div></div>
+<div><h1>${heading}</h1><div class="meta">${count}枚 ・ <b>${jpDate(input.expiresAt)}まで</b> ご覧いただけます</div></div>
 ${body}
 <noscript><p>写真を表示するには JavaScript を有効にしてください。</p></noscript>
 </main>

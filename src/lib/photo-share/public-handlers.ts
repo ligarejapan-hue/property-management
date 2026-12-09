@@ -9,7 +9,7 @@ import { zipStream } from "./zip";
 import { newPhotoPageNonce, photoFileHeaders, photoPageHeaders, renderPhotoSharePage } from "./public-page";
 import { publicZipSlots, withRelease } from "./slots";
 import {
-  photoIndexOf, resolveShare, sharePageLimiter, sharePhotoLimiter, shareZipIpLimiter, shareZipLinkLimiter,
+  photoPositionOf, resolveShare, sharePageLimiter, sharePhotoLimiter, shareZipIpLimiter, shareZipLinkLimiter,
   shareMessage, throttled, unavailable,
 } from "./public-route";
 
@@ -24,7 +24,7 @@ export async function handleSharePage(req: Request, token: string): Promise<Resp
     await countShareUse(r.share.id, "view");
     const nonce = newPhotoPageNonce();
     const html = renderPhotoSharePage({
-      ...company, title: r.share.title, count: r.share.photos.length, expiresAt: r.share.expiresAt, nonce,
+      ...company, title: r.share.title, numbers: r.share.photos.map((p) => p.position + 1), expiresAt: r.share.expiresAt, nonce,
     });
     return new Response(html, { status: 200, headers: photoPageHeaders("text/html; charset=utf-8", nonce) });
   } catch (err) {
@@ -40,9 +40,9 @@ export async function handleSharePage(req: Request, token: string): Promise<Resp
 export async function handleSharePhoto(req: Request, token: string, rawIndex: string, mode: "t" | "v" | "d"): Promise<Response> {
   const r = await resolveShare(req, token, sharePhotoLimiter, "photo");
   if (r.kind === "response") return r.response;
-  const index = photoIndexOf(rawIndex, r.share.photos.length);
-  if (index === null) return unavailable();
-  const photo = r.share.photos[index];
+  const position = photoPositionOf(rawIndex);
+  const photo = position === null ? undefined : r.share.photos.find((p) => p.position === position);
+  if (!photo) return unavailable();
   const keys = photoKeysOf(r.share.propertyId, photo);
   if (!keys) return unavailable();
   try {
@@ -51,8 +51,9 @@ export async function handleSharePhoto(req: Request, token: string, rawIndex: st
     const clean = raw ? cleanPhotoForShare(raw, useThumb ? "image/jpeg" : photo.mimeType) : null;
     if (!clean) return unavailable();
     const ext = useThumb ? "jpg" : keys.ext;
-    const name = `${PUBLIC_PHOTO_BASE_NAME}_${photoSerial(index, r.share.photos.length)}.${ext}`;
-    const disposition = mode === "d" ? attachmentDisposition(name, `photo_${photoSerial(index, r.share.photos.length)}.${ext}`) : "inline";
+    const serial = photoSerial(photo.position, r.share.slots);
+    const name = `${PUBLIC_PHOTO_BASE_NAME}_${serial}.${ext}`;
+    const disposition = mode === "d" ? attachmentDisposition(name, `photo_${serial}.${ext}`) : "inline";
     if (mode === "d") await countShareUse(r.share.id, "download");
     return new Response(new Uint8Array(clean), { status: 200, headers: { ...photoFileHeaders(MIME_OF[ext], disposition), "Content-Length": String(clean.length) } });
   } catch (err) {
@@ -74,7 +75,7 @@ export async function handleShareZip(req: Request, token: string): Promise<Respo
   shareZipIpLimiter.hit(ipKey);
   shareZipLinkLimiter.hit(linkKey);
   await countShareUse(r.share.id, "download");
-  const total = r.share.photos.length;
+  const total = r.share.slots;
   const entries = photoZipEntries(
     r.share.propertyId, r.share.photos,
     (i, ext) => `${PUBLIC_PHOTO_BASE_NAME}_${photoSerial(i, total)}.${ext}`,

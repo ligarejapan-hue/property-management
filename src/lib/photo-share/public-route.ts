@@ -50,9 +50,8 @@ export async function resolveShare(req: Request, rawToken: string, limiter: { hi
   }
 }
 
-/** 「/t/3」の 3 → 0 始まりの番号。範囲外・形が違えば null。 */
-export function photoIndexOf(raw: string, count: number): number | null {
+/** 「/t/3」の 3 → 作ったときの並び(0 始まり)。形が違えば null(あるかどうかは呼び出し側が position で探す)。 */
+export function photoPositionOf(raw: string): number | null {
   if (!/^[1-9][0-9]{0,2}$/.test(raw)) return null;
-  const n = Number(raw);
-  return n >= 1 && n <= count ? n - 1 : null;
+  return Number(raw) - 1;
 }

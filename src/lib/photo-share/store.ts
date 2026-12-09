@@ -49,7 +49,7 @@ export async function readStoredBytes(key: string): Promise<Buffer | null> {
  */
 export async function* photoZipEntries(
   propertyId: string,
-  photos: StoredPhoto[],
+  photos: (StoredPhoto & { position?: number })[],
   nameOf: (index: number, ext: string) => string,
   transform: (bytes: Buffer, mimeType: string) => Buffer | null,
 ): AsyncGenerator<ZipEntry> {
@@ -64,7 +64,7 @@ export async function* photoZipEntries(
     }
     const out = bytes ? transform(bytes, photos[i].mimeType) : null;
     if (!out) continue;
-    yield { name: nameOf(i, keys.ext), data: out, modifiedAt: photos[i].createdAt };
+    yield { name: nameOf(photos[i].position ?? i, keys.ext), data: out, modifiedAt: photos[i].createdAt };
   }
 }
 
@@ -74,7 +74,13 @@ export interface OpenShare {
   propertyId: string;
   title: string | null;
   expiresAt: Date;
-  photos: StoredPhoto[];
+  /**
+   * 配れる写真。position = 作ったときの並び(0 始まり・リンクの中で変わらない)。公開の URL の番号は position+1。
+   * ⚠消えた写真の分を詰めない(詰めると、相手が開いているページの番号が別の写真を指してしまう・@codex #823 P2)。
+   */
+  photos: (StoredPhoto & { position: number })[];
+  /** 作ったときの枚数(連番の桁を決める)。 */
+  slots: number;
 }
 
 /** 使えるリンクだけ返す。期限切れ・無効・アーカイブした物件は null(見分けさせない)。写真は並び順のまま・配れない写真は除く。 */
@@ -84,12 +90,15 @@ export async function loadOpenShare(publicId: string, now: Date): Promise<OpenSh
     select: {
       id: true, propertyId: true, title: true, expiresAt: true, revokedAt: true,
       property: { select: { isArchived: true } },
-      items: { orderBy: [{ sortOrder: "asc" }, { photoId: "asc" }], select: { photo: { select: STORED_PHOTO_SELECT } } },
+      items: { orderBy: [{ sortOrder: "asc" }, { photoId: "asc" }], select: { sortOrder: true, photo: { select: STORED_PHOTO_SELECT } } },
     },
   });
   if (!share || share.property.isArchived || photoShareStateOf(share, now) !== "active") return null;
-  const photos = share.items.map((i) => i.photo).filter((p) => photoKeysOf(share.propertyId, p) !== null);
-  return { id: share.id, propertyId: share.propertyId, title: share.title, expiresAt: share.expiresAt, photos };
+  const photos = share.items
+    .map((i) => ({ ...i.photo, position: i.sortOrder }))
+    .filter((p) => p.position >= 0 && photoKeysOf(share.propertyId, p) !== null);
+  const slots = share.items.reduce((m, i) => Math.max(m, i.sortOrder + 1), 0);
+  return { id: share.id, propertyId: share.propertyId, title: share.title, expiresAt: share.expiresAt, photos, slots };
 }
 
 /** 会社の名前・電話・ロゴ(相手のページの上と下)。ロゴが読めなくてもページは出す。 */

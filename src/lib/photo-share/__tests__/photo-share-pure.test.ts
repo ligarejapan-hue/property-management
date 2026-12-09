@@ -13,7 +13,7 @@ import { crc32, dosDateTime, zipStream, type ZipEntry } from "../zip";
 import { attachmentDisposition, internalPhotoBaseName, jstDateStamp, photoEntryName } from "../names";
 import { cleanPhotoForShare, jpegOrientationOf } from "../clean-image";
 import { photoFileHeaders, photoPageHeaders, renderPhotoShareMessage, renderPhotoSharePage } from "../public-page";
-import { photoIndexOf } from "../public-route";
+import { photoPositionOf } from "../public-route";
 import { createSlotPool, withRelease } from "../slots";
 import { DIRTY_PNG, GPS_MARK, jpegWithGps, PERSON_MARK } from "./fixtures";
 
@@ -248,7 +248,7 @@ describe("社外へ渡す写真から位置情報などを外す", () => {
 
 describe("相手のページ(住所・名前・トークンを出さない)", () => {
   const html = renderPhotoSharePage({
-    companyName: "テスト不動産<株>", companyTel: "03-0000-0000", logo: null, title: "物件の写真<b>", count: 3,
+    companyName: "テスト不動産<株>", companyTel: "03-0000-0000", logo: null, title: "物件の写真<b>", numbers: [1, 2, 3],
     expiresAt: new Date("2026-12-16T15:00:00Z"), nonce: "NONCE",
   });
   it("会社名・題名・枚数・期限を出し、文字は逃がす", () => {
@@ -267,15 +267,15 @@ describe("相手のページ(住所・名前・トークンを出さない)", ()
     expect(html).toContain('<script nonce="NONCE">');
   });
   it("題名が空なら「写真」・写真が0枚なら案内", () => {
-    const h = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: null, title: null, count: 0, expiresAt: new Date(), nonce: "N" });
+    const h = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: null, title: null, numbers: [], expiresAt: new Date(), nonce: "N" });
     expect(h).toContain("<h1>写真</h1>");
     expect(h).toContain("お見せできる写真がありません");
     expect(h).not.toContain("tel:");
   });
   it("ロゴは data: の PNG/JPEG だけ", () => {
-    const ok = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: "data:image/png;base64,AAAA", title: null, count: 1, expiresAt: new Date(), nonce: "N" });
+    const ok = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: "data:image/png;base64,AAAA", title: null, numbers: [1], expiresAt: new Date(), nonce: "N" });
     expect(ok).toContain('<img src="data:image/png;base64,AAAA"');
-    const ng = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: "https://evil.example/x.png", title: null, count: 1, expiresAt: new Date(), nonce: "N" });
+    const ng = renderPhotoSharePage({ companyName: "A", companyTel: null, logo: "https://evil.example/x.png", title: null, numbers: [1], expiresAt: new Date(), nonce: "N" });
     expect(ng).not.toContain("evil.example");
   });
   it("ヘッダ: 外の部品を読まない・no-referrer・検索に載せない・残さない", () => {
@@ -340,13 +340,13 @@ describe("nginx の見本(/photos/ の決まった形だけを通す)", () => {
 });
 
 describe("写真の番号・同時に作る数", () => {
-  it("番号は 1〜枚数 だけ", () => {
-    expect(photoIndexOf("1", 3)).toBe(0);
-    expect(photoIndexOf("3", 3)).toBe(2);
-    expect(photoIndexOf("4", 3)).toBeNull();
-    expect(photoIndexOf("0", 3)).toBeNull();
-    expect(photoIndexOf("01", 3)).toBeNull();
-    expect(photoIndexOf("1a", 3)).toBeNull();
+  it("番号は 1〜999 の形だけ(あるかどうかは作ったときの並びで探す)", () => {
+    expect(photoPositionOf("1")).toBe(0);
+    expect(photoPositionOf("999")).toBe(998);
+    expect(photoPositionOf("1000")).toBeNull();
+    expect(photoPositionOf("0")).toBeNull();
+    expect(photoPositionOf("01")).toBeNull();
+    expect(photoPositionOf("1a")).toBeNull();
   });
   it("枠がいっぱいなら null・戻すと使える・2回戻しても1つだけ", () => {
     const pool = createSlotPool(2);

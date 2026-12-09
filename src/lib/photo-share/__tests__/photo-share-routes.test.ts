@@ -92,7 +92,7 @@ const photo = (id: string, key: string, extra: Record<string, unknown> = {}) => 
 });
 const openShare = (extra: Record<string, unknown> = {}) => ({
   id: SHARE_ID, propertyId: PROPERTY_ID, title: "物件の写真", expiresAt: FUTURE, revokedAt: null, property: { isArchived: false },
-  items: [{ photo: photo(PHOTO_1, KEY_1) }, { photo: photo(PHOTO_2, KEY_2) }], ...extra,
+  items: [{ sortOrder: 0, photo: photo(PHOTO_1, KEY_1) }, { sortOrder: 1, photo: photo(PHOTO_2, KEY_2) }], ...extra,
 });
 const propertyRow = { id: PROPERTY_ID, createdBy: "x", assignedTo: null, isArchived: false, buildingName: "テストマンション", roomNo: "101", address: "東京都テスト区1-1" };
 const shareRow = (extra: Record<string, unknown> = {}) => ({
@@ -193,7 +193,7 @@ describe("公開ページ /photos/<トークン>", () => {
 
   it("削除した写真(行が無い)・置き場の外を指す写真は数えず出さない", async () => {
     pm.propertyPhotoShare.findUnique.mockResolvedValue(openShare({
-      items: [{ photo: photo(PHOTO_1, KEY_1) }, { photo: photo(PHOTO_2, "identity/99/secret.jpg") }],
+      items: [{ sortOrder: 0, photo: photo(PHOTO_1, KEY_1) }, { sortOrder: 1, photo: photo(PHOTO_2, "identity/99/secret.jpg") }],
     }));
     const html = await (await pageGET(req(`/photos/${TOKEN}`), tctx())).text();
     expect(html).toContain("1枚");
@@ -203,6 +203,19 @@ describe("公開ページ /photos/<トークン>", () => {
 });
 
 describe("公開の写真 /t /d と ZIP(位置情報を外す)", () => {
+  it("1枚目を削除しても、2枚目の番号は変わらない(開いているページの番号が別の写真を指さない・@codex #823 P2)", async () => {
+    pm.propertyPhotoShare.findUnique.mockResolvedValue(openShare({ items: [{ sortOrder: 1, photo: photo(PHOTO_2, KEY_2) }] }));
+    const html = await (await pageGET(req(`/photos/${TOKEN}`), tctx())).text();
+    expect(html).toContain('data-t="2"');
+    expect(html).not.toContain('data-t="1"');
+    expect(html).toContain("1枚");
+    expect((await dlGET(req(`/photos/${TOKEN}/d/1`), nctx("1"))).status).toBe(404);
+    const res = await dlGET(req(`/photos/${TOKEN}/d/2`), nctx("2"));
+    expect(res.status).toBe(200);
+    expect(storage.read).toHaveBeenCalledWith(KEY_2);
+    expect(res.headers.get("content-disposition")).toContain("photo_02.jpg");
+  });
+
   it("1枚を保存: 位置情報が無い・名前に住所が無い・保存した回数を数える", async () => {
     const res = await dlGET(req(`/photos/${TOKEN}/d/1`), nctx("1"));
     expect(res.status).toBe(200);
@@ -215,7 +228,7 @@ describe("公開の写真 /t /d と ZIP(位置情報を外す)", () => {
 
   it("一覧の写真はサムネイルがあればそれを使う(これも外して出す)・番号が範囲外なら 404", async () => {
     pm.propertyPhotoShare.findUnique.mockResolvedValue(openShare({
-      items: [{ photo: photo(PHOTO_1, KEY_1, { thumbnailUrl: `/uploads/properties/${PROPERTY_ID}/photos/1-a-thumb.jpg` }) }],
+      items: [{ sortOrder: 0, photo: photo(PHOTO_1, KEY_1, { thumbnailUrl: `/uploads/properties/${PROPERTY_ID}/photos/1-a-thumb.jpg` }) }],
     }));
     const res = await thumbGET(req(`/photos/${TOKEN}/t/1`), nctx("1"));
     expect(res.status).toBe(200);
