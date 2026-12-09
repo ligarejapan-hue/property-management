@@ -1270,6 +1270,15 @@ describe("伏せた「住所」を物件の住所にするボタン(2026-12-09 �
     expect(li).toContain("住所");
     expect(out).toContain("物件の住所にする");
   });
+  it("登録の処理中はボタンを押せない(登録は押す前の住所で進むため・@codex #827 P2)", () => {
+    const out = render({ onUseWithheldAsAddress: () => {}, registering: true });
+    const at = out.indexOf('data-action="use-as-property-address"');
+    const tag = out.slice(out.lastIndexOf("<button", at), out.indexOf(">", at));
+    expect(tag).toMatch(/\sdisabled=""/);
+    const idle = render({ onUseWithheldAsAddress: () => {} });
+    const at2 = idle.indexOf('data-action="use-as-property-address"');
+    expect(idle.slice(idle.lastIndexOf("<button", at2), idle.indexOf(">", at2))).not.toMatch(/\sdisabled=""/);
+  });
   it("受け手が無い・触れない画面(readOnly)ではボタンを出さない", () => {
     expect(render({})).not.toContain("物件の住所にする");
     expect(render({ onUseWithheldAsAddress: () => {}, readOnly: true })).not.toContain("物件の住所にする");

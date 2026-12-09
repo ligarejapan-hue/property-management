@@ -839,7 +839,9 @@ export function PasteImportReview({
                       variant="secondary"
                       size="sm"
                       data-action="use-as-property-address"
-                      onClick={() => onUseWithheldAsAddress(w.value.trim())}
+                      // 登録の処理中は押させない(登録は押す前の住所で進むため・@codex #827 P2)。
+                      disabled={busy}
+                      onClick={() => { if (!busy) onUseWithheldAsAddress(w.value.trim()); }}
                       className="ml-2"
                     >
                       物件の住所にする
