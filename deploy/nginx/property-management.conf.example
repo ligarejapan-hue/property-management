@@ -49,6 +49,13 @@ server {
         return 301 https://$host$request_uri;
     }
 
+    # 物件の写真の共有リンクのトークンも http に残さない(2026-12-09)。
+    location ^~ /photos/ {
+        access_log off;
+        error_log /dev/null crit;
+        return 301 https://$host$request_uri;
+    }
+
     # LP掲載写真(/lp-assets/<publicId>)自体はPIIではないが、公開ページの
     # Referrer-Policy: same-origin により Referer ヘッダに参照元ページのURL
     # (=/t/<token>)がそのまま載るため、/t/ と同様にログへ残さない。
@@ -256,6 +263,42 @@ server {
         proxy_send_timeout  300s;
     }
     location /submit/ {
+        access_log off;
+        error_log /dev/null crit;
+        return 404;
+    }
+
+    # 物件の写真の共有リンク(2026-12-09)。/photos/<トークン> のページと、その下の写真だけ:
+    #   /zip(まとめて保存)・/t/<番号>(一覧の小さな写真)・/v/<番号>(大きく表示)・/d/<番号>(1枚を保存)。番号は 1〜999。
+    # ⚠トークンの形は src/lib/photo-share/token.ts と同じ。公開ホスト(app.ligarejapan.com)の vhost にも足す。
+    # ⚠お客様の書類提出と同じ3つの守り($request_uri も確かめる・$uri だけ渡す・形に合わない道は下で 404)。
+    # ZIP は流しながら送るので、nginx でためない(proxy_buffering off)・待ち時間は 300 秒。受け取る本文は無い(GET だけ)。
+    location ~ "^/photos/[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(/zip|/[tvd]/[1-9][0-9]{0,2})?$" {
+        access_log off;
+        error_log /dev/null crit;
+
+        if ($request_uri !~ "^/photos/[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(/zip|/[tvd]/[1-9][0-9]{0,2})?(\?.*)?$") {
+            return 404;
+        }
+
+        client_max_body_size 1k;
+
+        # server の add_header を引き継がない(お客様の書類提出と同じ理由)。防御ヘッダも並べる。
+        add_header X-Frame-Options        "SAMEORIGIN"  always;
+        add_header X-Content-Type-Options "nosniff"     always;
+        add_header Referrer-Policy        "no-referrer" always;
+
+        proxy_pass         http://127.0.0.1:3000$uri;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_buffering    off;
+        proxy_read_timeout  300s;
+        proxy_send_timeout  300s;
+    }
+    location /photos/ {
         access_log off;
         error_log /dev/null crit;
         return 404;

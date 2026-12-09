@@ -244,6 +244,7 @@ model User {
   dealScheduleItems       DealScheduleItem[]      @relation("DealScheduleItemAssignee")
   dealDocumentsIssued     DealDocument[]          @relation("DealDocumentIssuedBy")
   dealDocLinksCreated     DealDocLink[]           @relation("DealDocLinkCreatedBy")
+  photoSharesCreated      PropertyPhotoShare[]    @relation("PropertyPhotoShareCreatedBy")
   dealDocRequestsReviewed DealDocRequest[]        @relation("DealDocRequestReviewedBy")
   dealDocReviewEvents     DealDocReviewEvent[]    @relation("DealDocReviewEventReviewedBy")
 
@@ -510,6 +511,7 @@ model Property {
   dmScenario         DmScenario?                @relation(fields: [dmScenarioId], references: [id], onDelete: Restrict)
   propertyOwners     PropertyOwner[]
   photos             PropertyPhoto[]
+  photoShares        PropertyPhotoShare[]
   matchCandidatesA   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyA")
   matchCandidatesB   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyB")
   investigationLogs  PropertyInvestigationLog[]
@@ -724,8 +726,48 @@ model PropertyPhoto {
 
   property     Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   photographer User     @relation(fields: [takenBy], references: [id])
+  shareItems   PropertyPhotoShareItem[]
 
   @@map("property_photos")
+}
+
+/// 物件の写真の共有リンク(社外の相手に期限付きで渡す・2026-12-09 発注者)。src/lib/photo-share/。
+/// トークンは保存しない(publicId と専用の署名鍵 PROPERTY_PHOTO_SHARE_SECRET から作る)。作り直すと publicId が変わり、古い URL は使えなくなる。
+/// title は相手のページの見出し(空でよい)。memo は社内用で相手には出さない。
+model PropertyPhotoShare {
+  id            String    @id @default(uuid()) @db.Uuid
+  propertyId    String    @map("property_id") @db.Uuid
+  publicId      String    @unique @map("public_id")
+  title         String?
+  memo          String?
+  expiresAt     DateTime  @map("expires_at")
+  revokedAt     DateTime? @map("revoked_at")
+  viewCount     Int       @default(0) @map("view_count")
+  downloadCount Int       @default(0) @map("download_count")
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  property  Property                 @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdBy User                     @relation("PropertyPhotoShareCreatedBy", fields: [createdById], references: [id])
+  items     PropertyPhotoShareItem[]
+
+  @@index([propertyId, createdAt])
+  @@map("property_photo_shares")
+}
+
+/// 共有リンクに入れた写真。写真を消すと行も消える=リンクからも見えなくなる。
+model PropertyPhotoShareItem {
+  shareId   String @map("share_id") @db.Uuid
+  photoId   String @map("photo_id") @db.Uuid
+  sortOrder Int    @default(0) @map("sort_order")
+
+  share PropertyPhotoShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  photo PropertyPhoto      @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@id([shareId, photoId])
+  @@index([photoId])
+  @@map("property_photo_share_items")
 }
 
 model BuildingPhoto {

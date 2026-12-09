@@ -14,6 +14,7 @@ import { PUBLIC_PAGE_HEADERS } from "../sale-dm-letter/unsubscribe-page";
 import { JSON_HEADERS } from "../sale-dm-letter/inquiry-http";
 import { LP_PAGE_HEADERS } from "../sale-dm-letter/lp-page";
 import { submitHeaders } from "../deals/doc-links/public-page";
+import { photoFileHeaders, photoPageHeaders } from "../photo-share/public-page";
 
 const SUBMIT_HEADERS = submitHeaders("text/html; charset=utf-8");
 
@@ -51,6 +52,8 @@ describe("公開ページの Referrer-Policy(next.config の全体の指定に�
     ["/lp/some-slug/inquiry", JSON_HEADERS["Referrer-Policy"]],
     ["/lp-assets/0123456789abcdef", "strict-origin"],
     ["/submit/abc", SUBMIT_HEADERS["Referrer-Policy"]],
+    ["/photos/abc", photoPageHeaders("text/html")["Referrer-Policy"]],
+    ["/photos/abc/zip", photoFileHeaders("application/zip", "inline")["Referrer-Policy"]],
   ];
   for (const [p, want] of cases) {
     it(`${p} は ${want}`, async () => {
@@ -63,6 +66,7 @@ describe("公開ページの Referrer-Policy(next.config の全体の指定に�
     expect(LP_PAGE_HEADERS["Referrer-Policy"]).toBe("strict-origin");
     expect(JSON_HEADERS["Referrer-Policy"]).toBe("strict-origin");
     expect(SUBMIT_HEADERS["Referrer-Policy"]).toBe("no-referrer");
+    expect(photoPageHeaders("text/html")["Referrer-Policy"]).toBe("no-referrer");
   });
 
   it("社内の画面は今までどおり strict-origin-when-cross-origin", async () => {
@@ -97,6 +101,7 @@ describe("nginx 設定例: 公開の location は server の Referrer-Policy を
     ["location ^~ /lp-assets/ {", "strict-origin"],
     ["location ^~ /lp/ {", "strict-origin"],
     ['location ~ "^/submit/', "no-referrer"],
+    ['location ~ "^/photos/', "no-referrer"],
   ];
   for (const [header, want] of cases) {
     it(`${header} は自分の add_header で ${want} と防御ヘッダを持つ`, () => {

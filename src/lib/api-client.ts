@@ -24,6 +24,7 @@ import {
 // 候補の型のみ取得する type-only import（runtime には何も import されない＝
 // server 専用の provider/orchestrator や住所補完の APIキー(secret env) は client bundle に入らない）。
 import type { AddressLookupCandidate } from "./address-lookup/types";
+import type { PhotoShareCreateResult, PhotoSharesResponse, PhotoShareView } from "./photo-share/types";
 // 法人番号 lookup の候補型のみ取得する type-only import（runtime import なし＝
 // server 専用 orchestrator や NTA の appId(secret env) は client bundle に入らない）。
 import type { CorporateLookupRecord } from "./corporate-lookup/types";
@@ -3126,6 +3127,43 @@ export async function updatePhoto(
       body: JSON.stringify(data),
     },
   );
+}
+
+// ---------- 写真のまとめてダウンロード・共有リンク(2026-12-09) ----------
+
+/** 選んだ写真のダウンロードの URL(1枚なら写真・2枚以上は ZIP)。 */
+export const photosDownloadUrl = (propertyId: string, photoIds: string[]): string =>
+  `/api/properties/${encodeURIComponent(propertyId)}/photos/download?ids=${photoIds.map(encodeURIComponent).join(",")}`;
+
+export async function fetchPhotoShares(propertyId: string): Promise<PhotoSharesResponse> {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { shares: [], canManage: true, configured: false };
+  }
+  return apiFetch<PhotoSharesResponse>(`/api/properties/${propertyId}/photo-shares`);
+}
+
+export async function createPhotoShare(
+  propertyId: string,
+  body: { photoIds: string[]; title: string | null; memo: string | null; days: number },
+): Promise<PhotoShareCreateResult> {
+  return apiFetch<PhotoShareCreateResult>(`/api/properties/${propertyId}/photo-shares`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updatePhotoShare(
+  propertyId: string,
+  shareId: string,
+  body: { action: "extend"; days: number } | { action: "revoke" } | { action: "rotate"; days: number },
+): Promise<{ share: PhotoShareView }> {
+  return apiFetch<{ share: PhotoShareView }>(`/api/properties/${propertyId}/photo-shares/${shareId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 // ---------- Building Photos ----------

@@ -650,6 +650,30 @@ migration `20261102100000_add_deal_doc_links`（表を 3 つ足すだけ）が�
 1. **nginx**: 公開ホストの vhost の `/submit/` の正規表現の location で、`client_max_body_size 10m;` を `32m;` に、`proxy_read_timeout`・`proxy_send_timeout` を `60s` から `300s` にする（`deploy/nginx/property-management.conf.example` と同じ）。`nginx -t` のあと `systemctl reload nginx`。
 2. **確かめる**: お客様のページから 8MB を超える PDF を1つ送り、社内の取引の画面で届いたファイルが 8MB 以下になっていること。圧縮が混んでいれば「いま混み合っています」と出る（社内の添付と席を分け合う）。
 
+### 6.0c 物件の写真の共有リンク（`/photos/`・2026-12-09）を初めて反映するとき
+
+migration `20261210000000_property_photo_shares`（表を 2 つ足すだけ）があるので、手順 3.5 のバックアップを取る。写真タブの「まとめてダウンロード」は社内の入口なので、反映だけで使える。共有リンクには次の環境変数と nginx が要る。**どちらもユーザーが承認・実施する**（どちらを先にしても壊れない。揃うまでは写真タブに「設定がまだ済んでいない」と出て、リンクを作れない）。
+
+1. **環境変数**: `PROPERTY_PHOTO_SHARE_SECRET`（32 文字以上・`openssl rand -base64 32` で作る・**お客様の書類提出の `DEAL_DOC_LINK_SECRET` とは別の値**）を `/etc/property-management/app.env` に足して再起動する。無いあいだは共有のページが 404 で、作ることもできない（既定の鍵は持たない）。変えると作ったリンクはすべて使えなくなる。
+2. **nginx**: 公開ホストの vhost に、`deploy/nginx/property-management.conf.example` の `/photos/` の 2 つの location（443 側）と、80 番側の 1 つを足す。`nginx -t` のあと `systemctl reload nginx`。ZIP は流しながら送るので `proxy_buffering off`・待ち時間 300 秒。
+3. **確かめる**（`<token>` は写真タブで作った有効なリンクのトークン。`--path-as-is` で `..` をそのまま送る）。トークンはシェルの履歴に残さない:
+   ```bash
+   B=https://app.ligarejapan.com
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/<token>"                                    # 200
+   curl -sI "$B/photos/<token>" | grep -iE 'referrer-policy|x-robots-tag|content-security-policy|nosniff|cache-control'
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/<token>/t/1"                                # 200
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/<token>/zip"                                # 200
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/abc"                                        # 404
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/"                                           # 404
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/photos/<token>/t/0"                                # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is "$B/photos/<token>/../../api/health"      # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is "$B/photos/<token>/%2e%2e/zip"            # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is "$B/photos/<token>%2Fzip"                 # 404
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/uploads/probe"                                     # 404
+   ```
+- 相手に渡す写真は、配るたびに位置情報などを外している（保存してある写真は元のまま）。保存してある写真の位置情報は、保存のときには外していない。
+- 開かれた回数・保存された回数は `property_photo_shares.view_count`・`download_count` に数えるだけで、相手の IP などは残さない。
+
 ### 6.1 GitHub Actions からの反映（`.github/workflows/deploy.yml`）
 
 §6 の手順を 1 本のスクリプト（`deploy/vps/pm-deploy.sh`）にまとめ、GitHub Actions の手動起動から実行できるようにしたもの。**Claude Code の本番反映は §6.1a の手元の反映スクリプトで行う（2026-11-03 のユーザー指示）。** この経路はユーザーが画面から起動するためのもの。2 つの経路は VPS の同じ鍵 `/run/pm-deploy.lock` で排他し、どちらの経路でも同時に 1 本だけ動く。§6 は手順の中身の説明。
