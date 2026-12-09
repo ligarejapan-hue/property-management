@@ -31,6 +31,13 @@ describe("お客様の書類提出の枠", () => {
     for (const t of ["受領", "差し戻し", "ファイル1をダウンロード", "案内の文面をコピー", "足りない書類をコピー", "無効にする", "理由:文字が読めません"]) expect(html).toContain(t);
     expect(html).toContain('href="/api/deals/d1/doc-links/files/f1"');
   });
+  it("差し戻した書類があれば「足りない書類をコピー」で理由ごと送るよう促す(お客様には理由が出ないため・2026-12-09)", () => {
+    expect(render(data())).toContain("お客様には理由が出ません。「足りない書類をコピー」で理由ごと送ってください。");
+    // 差し戻しが無いとき・コピーできない人(編集権限なし)には出さない
+    const noRejected = data({ links: data().links.map((l) => ({ ...l, requests: l.requests.filter((r) => r.status !== "rejected") })) });
+    expect(render(noRejected)).not.toContain("お客様には理由が出ません");
+    expect(render(data({ canManage: false }))).not.toContain("お客様には理由が出ません");
+  });
   it("URL そのものは画面に出さない(コピーで渡す)", () => {
     expect(render(data())).not.toContain("https://x/submit/t");
   });

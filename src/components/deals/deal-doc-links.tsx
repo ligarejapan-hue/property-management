@@ -7,6 +7,7 @@ import { Field, SelectBox, inputCls } from "./form-parts";
 import { dealsApi, errorText } from "@/lib/deals/client";
 import {
   DOC_LINK_DEFAULT_DAYS, DOC_LINK_MAX_DAYS, DOC_LINK_REJECT_REASON_MAX, DOC_LINK_ROLE_LABELS, DOC_LINK_STATE_LABELS, DOC_REQUEST_STATUS_LABELS,
+  DOC_REJECT_STAFF_HINT,
 } from "@/lib/deals/doc-links/constants";
 import type { DocLinkRequestView, DocLinksResponse, DocLinkView } from "@/lib/deals/doc-links/staff-store";
 
@@ -90,6 +91,9 @@ function LinkCard({ dealId, link, data, actions }: { dealId: string; link: DocLi
           </div>
         )}
       </div>
+      {data.canManage && link.missingText && link.requests.some((r) => r.status === "rejected") && (
+        <p className="mt-1 text-xs text-red-700 dark:text-red-300" data-reject-hint>{DOC_REJECT_STAFF_HINT}</p>
+      )}
       <ul className="mt-1 divide-y divide-gray-100 text-sm dark:divide-gray-800">
         {link.requests.map((r) => <RequestRow key={r.id} dealId={dealId} r={r} canReview={data.canReview} actions={actions} />)}
       </ul>

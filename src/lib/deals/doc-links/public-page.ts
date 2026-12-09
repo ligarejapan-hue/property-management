@@ -29,11 +29,23 @@ export function submitHeaders(contentType: string, nonce?: string): Record<strin
   };
 }
 
+/**
+ * 差し戻した書類の文言(お客様向け)。差し戻しの理由は出さない(担当者が再案内の文面で伝える)。
+ * 「理由は LINE・メールでお送りしています」とは言い切らない(送り忘れると嘘になる・2026-12-09 発注者)。
+ */
+export const PUBLIC_REJECTED_TEXT = "もう一度お送りください。くわしくは担当者からご連絡します。";
+/** 差し戻しの見出しの下の一言。電話番号はページの下に出ているときだけ指す(出ていなければ担当者)。 */
+export function publicRejectedNote(hasTel: boolean): string {
+  return hasTel
+    ? "届いていないときは、下の電話番号までお問い合わせください。"
+    : "届いていないときは、担当者までお問い合わせください。";
+}
+
 /** 書類ごとの状態の文言(お客様向け)。差し戻しの理由は出さない(担当者が再案内の文面で伝える)。 */
 export function publicStatusText(status: DocRequestStatus, fileCount: number): string {
   if (status === "submitted") return `届きました${fileCount > 0 ? `(${fileCount}点)` : ""}・担当者が確認します`;
   if (status === "received") return "確認しました";
-  if (status === "rejected") return "もう一度提出してください。担当者からのご連絡をご確認ください";
+  if (status === "rejected") return PUBLIC_REJECTED_TEXT;
   return "未提出";
 }
 
@@ -94,7 +106,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 @media (prefers-reduced-motion:reduce){.prog,.done,.doc{animation:none}.spin{animation:none}.bar i{transition:none}}
 .ft{margin-top:22px;padding-top:16px;border-top:1px solid #dfe3df;text-align:center;display:grid;gap:4px;justify-items:center}
 .ft img{max-height:40px;max-width:60%;height:auto;width:auto}.ft-name{font-weight:700;font-size:.9rem}.ft-tel{font-size:.9rem}
-.ft-tel a{font-weight:700;font-size:1.05rem;color:#1f3d34;text-underline-offset:3px;margin-left:4px}.ft-note{font-size:.75rem;color:#5a645f}`;
+.ft-tel a{font-weight:700;font-size:1.05rem;color:#1f3d34;text-underline-offset:3px;margin-left:4px}.ft-note{font-size:.75rem;color:#5a645f}.ng-note{margin:-4px 0 8px;font-size:.8rem;color:#5a645f}`;
 
 /**
  * スマホで画像を描き直してから送る。向きを画素に焼き込むので、サーバーでメタデータを全部落としても向きが保たれる。
@@ -103,9 +115,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
  */
 const SCRIPT = `(function(){
 var MAX=${DOC_FILE_MAX_BYTES},PDF_MAX=${DOC_PDF_UPLOAD_MAX_BYTES},EDGE=2560,ICONS=${jsonForScript(ICONS)};
-var SENDING=${jsonForScript(SUBMIT_SENDING)},SENDING_PDF=${jsonForScript(SUBMIT_SENDING_PDF)};
+var SENDING=${jsonForScript(SUBMIT_SENDING)},SENDING_PDF=${jsonForScript(SUBMIT_SENDING_PDF)},REJECTED=${jsonForScript(PUBLIC_REJECTED_TEXT)};
 var CHIP_LABELS={rejected:"もう一度お願い",pending:"未提出",submitted:"確認中",received:"確認済み"};
-function statusText(s,n){if(s==="submitted")return"届きました"+(n>0?"("+n+"点)":"")+"・担当者が確認します";if(s==="received")return"確認しました";if(s==="rejected")return"もう一度提出してください。担当者からのご連絡をご確認ください";return"未提出"}
+function statusText(s,n){if(s==="submitted")return"届きました"+(n>0?"("+n+"点)":"")+"・担当者が確認します";if(s==="received")return"確認しました";if(s==="rejected")return REJECTED;return"未提出"}
 var docs=[].slice.call(document.querySelectorAll(".doc"));
 function summary(){
  var c={pending:0,submitted:0,received:0,rejected:0},total=docs.length;
@@ -188,7 +200,7 @@ export function renderSubmitPage(input: {
     .map((s) => `<span class="chip ${s}">${{ rejected: "もう一度お願い", pending: "未提出", submitted: "確認中", received: "確認済み" }[s]} ${count(s)}</span>`)
     .join("");
   const sections = groupRequests(input.requests)
-    .map((g) => `<h2 class="sec${g.key === "rejected" ? " ng" : ""}">${g.title}</h2>\n${g.items.map(docRow).join("\n")}`)
+    .map((g) => `<h2 class="sec${g.key === "rejected" ? " ng" : ""}">${g.title}</h2>\n${g.key === "rejected" ? `<p class="ng-note">${esc(publicRejectedNote(Boolean(input.companyTel?.trim())))}</p>\n` : ""}${g.items.map(docRow).join("\n")}`)
     .join("\n");
   // ロゴは取引の設定の画像(PNG・JPEG を data: で埋め込む)。それ以外の形は出さない。
   const logo = input.logo && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(input.logo)

@@ -26,10 +26,7 @@ export function canCreateSaleDm(perms: PermissionLike[] | null): boolean {
   return has("csv_export") && has("csv_export_personal") && has("owner") && canWrite;
 }
 
-// 作成API の部分生成を操作者に伝える文面。確認文は「現在の絞り込み対象を生成」と言うため、
-// (a) truncated=上限超で先頭一部のみ生成 (b) failed=一部の宛先で生成失敗(本文空) を見落とさせないよう、
-// 作業画面へ遷移する前に通知する。全件生成・フィールド欠落(古い/mock レスポンス)は null(通知不要)。
-export function buildSaleDmPartialNotice(res: {
+type SaleDmPartialNoticeInput = {
   generated?: number;
   failed?: number;
   truncated?: boolean;
@@ -52,7 +49,19 @@ export function buildSaleDmPartialNotice(res: {
   // 種類つきの発送: 本文を差し込めなかった宛先数(住所・種別が読めない物件)と、LPが未登録の種類名。
   blankBodyCount?: number;
   lpMissingScenarios?: string[];
-}): string | null {
+};
+
+// 作成API の部分生成を操作者に伝える文面。確認文は「現在の絞り込み対象を生成」と言うため、
+// (a) truncated=上限超で先頭一部のみ生成 (b) failed=一部の宛先で生成失敗(本文空) を見落とさせないよう、
+// 作業画面へ遷移する前に通知する。全件生成・フィールド欠落(古い/mock レスポンス)は null(通知不要)。
+export function buildSaleDmPartialNotice(res: SaleDmPartialNoticeInput): string | null {
+  const lines = saleDmPartialNoticeLines(res);
+  if (lines.length === 0) return null;
+  return `一部の宛先は完全には生成されていません:\n${lines.join("\n")}`;
+}
+
+/** 知らせの各行(発送の画面の帯でも同じ文を使う・creation-notice.ts)。 */
+export function saleDmPartialNoticeLines(res: SaleDmPartialNoticeInput): string[] {
   const lines: string[] = [];
   if ((res.skippedByUnlink ?? 0) > 0) {
     lines.push(
@@ -109,6 +118,5 @@ export function buildSaleDmPartialNotice(res: {
       `LPが未登録の種類: ${(res.lpMissingScenarios ?? []).join("、")}(QRは会社のホームページへ転送されます)`,
     );
   }
-  if (lines.length === 0) return null;
-  return `一部の宛先は完全には生成されていません:\n${lines.join("\n")}`;
+  return lines;
 }

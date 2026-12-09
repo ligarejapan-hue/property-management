@@ -5,7 +5,7 @@ import { isPublicPath } from "@/proxy";
 import { DOC_FILE_MAX_BYTES, DOC_PDF_UPLOAD_MAX_BYTES, docLinkExpiresAt, docLinkExpiresOn, docLinkStateOf, isDocLinkOpen, receivedChecklistItemIds } from "../constants";
 import { buildDocLinkGuidance, buildMissingDocsText } from "../guidance";
 import { inspectSubmittedFile } from "../inspect-file";
-import { groupRequests, publicStatusText, renderSubmitMessage, renderSubmitPage, submitHeaders } from "../public-page";
+import { groupRequests, PUBLIC_REJECTED_TEXT, publicStatusText, renderSubmitMessage, renderSubmitPage, submitHeaders } from "../public-page";
 import { docLinkHintOf } from "../catalog";
 import { buildDocLinkToken, buildSubmitUrl, docLinkKey, DOC_LINK_SECRET_MIN_LENGTH, DOC_LINK_TOKEN_SOURCE, newDocLinkPublicId, verifyDocLinkToken } from "../token";
 import { DIRTY_JPEG, DIRTY_PNG } from "./fixtures";
@@ -152,7 +152,20 @@ describe("お客様のページの HTML", () => {
     expect(html).toContain("実&lt;印&gt;");
     expect(html).toContain("届きました(2点)・担当者が確認します");
     expect(html).toContain("確認しました");
-    expect(html).toContain("もう一度提出してください。担当者からのご連絡をご確認ください");
+    expect(html).toContain("もう一度お送りください。くわしくは担当者からご連絡します。");
+    expect(html).not.toContain("担当者からのご連絡をご確認ください");
+  });
+  it("差し戻しの文は言い切らない・理由を送ったとは書かない(2026-12-09)。電話番号が出ているときだけ電話を指す", () => {
+    expect(publicStatusText("rejected", 0)).toBe(PUBLIC_REJECTED_TEXT);
+    expect(html).not.toMatch(/LINE|メールでお送りしています/);
+    expect(html).toContain('<p class="ng-note">届いていないときは、下の電話番号までお問い合わせください。</p>');
+    // ページの中の書き換え(送ったあと)も同じ文を使う
+    expect(html).toContain(`REJECTED=${JSON.stringify(PUBLIC_REJECTED_TEXT)}`);
+    const noTel = renderSubmitPage({ companyName: "試験", companyTel: " ", nonce: "N", requests: [{ id: "x", label: "住民票", status: "rejected", fileCount: 0 }] });
+    expect(noTel).toContain("届いていないときは、担当者までお問い合わせください。");
+    expect(noTel).not.toContain("下の電話番号");
+    const noRejected = renderSubmitPage({ companyName: "試験", companyTel: "03-0000-0000", nonce: "N", requests: [{ id: "x", label: "住民票", status: "pending", fileCount: 0 }] });
+    expect(noRejected).not.toContain('<p class="ng-note">');
   });
   it("状態ごとの文言(差し戻しの理由は出さない)", () => {
     expect(publicStatusText("pending", 0)).toBe("未提出");

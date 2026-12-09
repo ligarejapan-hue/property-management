@@ -27,7 +27,9 @@ vi.mock("@/lib/dm-batch/second-letter", async (orig) => ({
   demoteSecondLetterProperties: sl.demote,
 }));
 // 下書き保存の引数(特に model)を検証するため tx 内の create を共有スパイにする。
-const { draftCreate, draftOwnerCreateMany, txPropertyOwnerFindMany, txDmLogFindMany, txCampaignUpdate, txQueryRaw } = vi.hoisted(() => ({
+const { draftCreate, draftOwnerCreateMany, txPropertyOwnerFindMany, txDmLogFindMany, txCampaignUpdate, txQueryRaw, campaignUpdate } = vi.hoisted(() => ({
+  // 保存のあとで「送付不可にした件数」を結果メタへ足す更新(2026-12-09)。
+  campaignUpdate: vi.fn(async (_args?: unknown) => ({})),
   draftCreate: vi.fn(),
   draftOwnerCreateMany: vi.fn(),
   txPropertyOwnerFindMany: vi.fn(async () => [] as Array<{ propertyId: string; ownerId: string }>),
@@ -41,7 +43,7 @@ const { draftCreate, draftOwnerCreateMany, txPropertyOwnerFindMany, txDmLogFindM
 vi.mock("@/lib/prisma", () => ({
   default: {
     property: { findMany: vi.fn() },
-    dmCampaign: { create: vi.fn(async () => ({ id: "c1" })), findUnique: vi.fn(async () => null), delete: vi.fn(async () => ({ id: "deleted" })), deleteMany: vi.fn(async () => ({ count: 1 })) }, dmVariant: { create: vi.fn() }, dmRecipientDraft: { create: draftCreate },
+    dmCampaign: { create: vi.fn(async () => ({ id: "c1" })), findUnique: vi.fn(async () => null), delete: vi.fn(async () => ({ id: "deleted" })), deleteMany: vi.fn(async () => ({ count: 1 })), update: campaignUpdate }, dmVariant: { create: vi.fn() }, dmRecipientDraft: { create: draftCreate },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({
       dmCampaign: { create: vi.fn(async () => ({ id: "c1" })), update: txCampaignUpdate },
       dmVariant: { create: vi.fn(async () => ({ id: "v1" })) },
@@ -668,6 +670,31 @@ describe("POST /campaigns — 拒否・宛先不明の宛先を保存しない",
     expect(detail.demotedSecond).toBe(1);
     const upd = txCampaignUpdate.mock.calls[0][0] as { data: { filterSnapshot: { __result: Record<string, unknown> } } };
     expect(upd.data.filterSnapshot.__result.excludedSecondLetter).toBe(1);
+    // 「送付不可」にした件数も、保存のあとで結果メタへ足す(発送の画面の帯・冪等の再返却で出すため・2026-12-09)。
+    // ほかの件数・絞り込みの条件はそのまま残す。
+    expect(campaignUpdate).toHaveBeenCalledTimes(1);
+    const after = campaignUpdate.mock.calls[0][0] as { where: { id: string }; data: { filterSnapshot: Record<string, unknown> & { __result: Record<string, unknown> } } };
+    expect(after.where).toEqual({ id: "c1" });
+    expect(after.data.filterSnapshot.__result).toEqual({ ...upd.data.filterSnapshot.__result, demotedSecondLetter: 1 });
+    const { __result: _r1, ...filtersAfter } = after.data.filterSnapshot;
+    const { __result: _r0, ...filtersBefore } = upd.data.filterSnapshot as Record<string, unknown>;
+    expect(filtersAfter).toEqual(filtersBefore);
+  });
+
+  it("「送付不可」にした物件が無ければ、結果メタを書き直さない", async () => {
+    setup();
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(campaignUpdate).not.toHaveBeenCalled();
+  });
+
+  it("結果メタへの書き足しに失敗しても、発送の作成は成功のまま(知らせが1行減るだけ)", async () => {
+    setup();
+    secondFor("o1");
+    campaignUpdate.mockRejectedValueOnce(new Error("db down"));
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect((await res.json()).demotedSecondLetter).toBe(1);
   });
 
   it("★宛先がすべて2通目なら発送は作らず(400)、その物件は「送付不可」にする", async () => {
