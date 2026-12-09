@@ -808,7 +808,7 @@ ssh root@133.117.72.225 'tail -30 /root/pm-deploy.log'
 
 ### 6.1b 版ごとの置き場（2026-12-09〜）
 
-2026-12-09、動いているアプリと同じ置き場で `npm ci`（部品の入れ替え）と build をしている間に、まだ読み込まれていなかった画面（取引の書類）が部品を見つけられず、約 2 分 500（本文なし）になった（journal: `Failed to load external module rimraf-…: Cannot find module`）。そのため、新しい版は別の置き場で作ってから切り替える。
+2026-12-09、動いているアプリと同じ置き場で `npm ci --include=dev`（部品の入れ替え）と build をしている間に、まだ読み込まれていなかった画面（取引の書類）が部品を見つけられず、約 2 分 500（本文なし）になった（journal: `Failed to load external module rimraf-…: Cannot find module`）。そのため、新しい版は別の置き場で作ってから切り替える。
 
 ```
 /opt/pm-releases/<日時>-<版8桁>/   版ごとの置き場（git・node_modules・.next を全部持つ。www-data 所有）
@@ -816,7 +816,7 @@ ssh root@133.117.72.225 'tail -30 /root/pm-deploy.log'
 /opt/pm-legacy-<日時>/            置き場を分ける前の /opt/property-management（初回の切り替えで移したもの）
 ```
 
-- 反映（2 つの経路とも）: 今の置き場で `git fetch` → 新しい置き場へ `git clone --no-checkout`（同じディスク＝ハードリンクで速い）→ 取得元を GitHub に → `origin/main` を展開 → `npm ci` → prisma generate →（migration）→ build → prune → **矢印の付け替え**（別名の矢印を `mv -Tf` で重ねる＝矢印が無い瞬間を作らない）→ 再起動 → 確認。止まるのは再起動の数秒だけ。
+- 反映（2 つの経路とも）: 今の置き場で `git fetch` → 新しい置き場へ `git clone --no-checkout`（同じディスク＝ハードリンクで速い）→ 取得元を GitHub に → `origin/main` を展開 → `npm ci --include=dev` → prisma generate →（migration）→ build → prune → **矢印の付け替え**（別名の矢印を `mv -Tf` で重ねる＝矢印が無い瞬間を作らない）→ 再起動 → 確認。止まるのは再起動の数秒だけ。
 - **置き場の名前は build の前に決め、あとから変えない**（build の結果が置き場の場所を覚えているため。置き場を移したり名前を変えたりしない）。
 - migration は今までどおり build の前に流す（足すだけの運用なので、切り替え前の旧版はそのまま動く）。
 - 再起動のあと、プロセスが新しい置き場で動いているか（`/proc/<PID>/cwd`）と、`.next` に書けるか（unit の `ReadWritePaths=/opt/property-management/.next` が矢印の先に効いているか。プロセスの名前空間に入って書いてみる）を確かめる。だめなら `SMOKE_NG`（手元）/ NG（Actions）。
