@@ -15,7 +15,7 @@ import { cleanPhotoForShare, jpegOrientationOf } from "../clean-image";
 import { photoFileHeaders, photoPageHeaders, renderPhotoShareMessage, renderPhotoSharePage } from "../public-page";
 import { photoPositionOf } from "../public-route";
 import { createSlotPool, withRelease } from "../slots";
-import { DIRTY_PNG, GPS_MARK, jpegWithGps, PERSON_MARK } from "./fixtures";
+import { DIRTY_PNG, GPS_MARK, jpegWithGps, PERSON_MARK, transparentPng } from "./fixtures";
 
 const SECRET = "p".repeat(40);
 const KEY = Buffer.from(SECRET);
@@ -238,6 +238,27 @@ describe("社外へ渡す写真から位置情報などを外す", () => {
     const out = cleanPhotoForShare(DIRTY_PNG, "image/png");
     expect(out).not.toBeNull();
     for (const t of ["tEXt", "iTXt", "zTXt", "eXIf"]) expect(out!.includes(Buffer.from(t, "latin1"))).toBe(false);
+  });
+  it("透過のある PNG は透過(tRNS)を戻す・位置情報の文字は消える(@codex #823 P2)", () => {
+    for (const [type, trns] of [[3, Buffer.from([0])], [3, Buffer.from([0, 128])], [2, Buffer.from([0, 0, 0, 0, 0, 0])]] as const) {
+      const out = cleanPhotoForShare(transparentPng(type, trns), "image/png")!;
+      expect(out, `type ${type}`).not.toBeNull();
+      expect(out.includes(Buffer.from(GPS_MARK, "latin1"))).toBe(false);
+      const t = out.indexOf(Buffer.from("tRNS", "latin1"));
+      expect(t, `type ${type}`).toBeGreaterThan(0);
+      expect(out.subarray(t + 4, t + 4 + trns.length).equals(trns)).toBe(true);
+      // 位置は PLTE の後・IDAT の前。CRC も合っている(もう一度通しても同じ)。
+      expect(t).toBeLessThan(out.indexOf(Buffer.from("IDAT", "latin1")));
+      if (type === 3) expect(t).toBeGreaterThan(out.indexOf(Buffer.from("PLTE", "latin1")));
+      expect(cleanPhotoForShare(out, "image/png")!.equals(out)).toBe(true);
+    }
+  });
+  it("形の違う tRNS は戻さない(パレットの色数より長い・RGB で6バイトでない)", () => {
+    for (const [type, trns] of [[3, Buffer.from([0, 0, 0])], [2, Buffer.from([0, 0])]] as const) {
+      const out = cleanPhotoForShare(transparentPng(type, trns), "image/png")!;
+      expect(out).not.toBeNull();
+      expect(out.includes(Buffer.from("tRNS", "latin1")), `type ${type}`).toBe(false);
+    }
   });
   it("壊れた写真・扱えない種類は渡さない(元のまま出さない)", () => {
     expect(cleanPhotoForShare(Buffer.from("not a jpeg"), "image/jpeg")).toBeNull();

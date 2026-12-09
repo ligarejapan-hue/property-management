@@ -45,3 +45,38 @@ export function jpegWithGps(orientation = 6): Buffer {
     body,
   ]);
 }
+
+function crc(buf: Buffer): number {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+export function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const c = Buffer.alloc(4);
+  c.writeUInt32BE(crc(body));
+  return Buffer.concat([len, body, c]);
+}
+
+/** 透過のある PNG(colourType 3=パレット・2=RGB)。tRNS と位置情報の目印の文字を持つ。 */
+export function transparentPng(colourType: 2 | 3, trns: Buffer): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(4, 0);
+  ihdr.writeUInt32BE(4, 4);
+  ihdr[8] = 8;
+  ihdr[9] = colourType;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    ...(colourType === 3 ? [pngChunk("PLTE", Buffer.from([255, 255, 255, 0, 0, 0]))] : []),
+    pngChunk("tRNS", trns),
+    pngChunk("tEXt", Buffer.from(`Comment\0${GPS_MARK}`, "latin1")),
+    pngChunk("IDAT", Buffer.from([0x78, 0x9c, 0x01, 0x00])),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
