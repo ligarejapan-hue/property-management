@@ -774,9 +774,11 @@ gh run watch "$ID" -R $R --exit-status
 
 `deploy/vps/pm-deploy.sh`・`deploy/vps/pm-deploy-ssh.sh` を変えた PR を反映したら、B の `install` 2 行を流し直して `/usr/local/sbin/` を置き直す（置き直すまでは古いスクリプトで動く）。`deploy/vps/pm-deploy-local.sh`（§6.1a）は反映のたびに手元から送るので、置き直しは要らない。
 
+⚠ 版ごとの置き場（§6.1b）に移ったあとは、`/opt/property-management` は矢印なので、B の `install` の元は `/opt/property-management/deploy/vps/…`（＝今の置き場の中）のままでよい。**置き直す前の古い pm-deploy は、矢印の先（今動いている置き場）でその場の build をする**（動きはするが、反映中に画面が落ちうる前の作りのまま）。置き場を分ける PR を反映したら、すぐ置き直す。
+
 ### 6.1a 手元の反映スクリプト（`deploy/vps/pm-deploy-local.sh`）
 
-Claude Code が本番反映に使う経路（2026-11-03 のユーザー指示・CLAUDE.md §13）。中身は §6 の手順と同じ（取得 → 依存の入れ直し → prisma generate →（migration があればバックアップ → migrate deploy）→ build → prune → 再起動 → smoke 8 本。DB まで届くかを見る `/api/health` が 200 であることも確かめる）。
+Claude Code が本番反映に使う経路（2026-11-03 のユーザー指示・CLAUDE.md §13）。中身は §6 の手順と同じ（取得 → 依存の入れ直し → prisma generate →（migration があればバックアップ → migrate deploy）→ build → prune → 再起動 → smoke 8 本。DB まで届くかを見る `/api/health` が 200 であることも確かめる）。**2026-12-09 から、新しい版は別の置き場で作ってから切り替える**（§6.1b）。
 
 **決まり**
 
@@ -794,12 +796,33 @@ SHA=$(git rev-parse --short=8 origin/main)
 scp deploy/vps/pm-deploy-local.sh root@133.117.72.225:/root/pm-deploy.sh
 ssh root@133.117.72.225 "chmod 700 /root/pm-deploy.sh; nohup /root/pm-deploy.sh $SHA > /root/pm-deploy.log 2>&1 & echo started"
 # 終わるまで待つ（ログの最後の行で判断する）
-until ssh -o BatchMode=yes root@133.117.72.225 'grep -qE "DEPLOY_DONE|SMOKE_NG|FAILED_AT|LOCKED|UNEXPECTED_SHA|WORKTREE_DIRTY|BUILD_OK_NO_RESTART" /root/pm-deploy.log'; do sleep 30; done
-ssh root@133.117.72.225 'tail -25 /root/pm-deploy.log'
+until ssh -o BatchMode=yes root@133.117.72.225 'grep -qE "DEPLOY_DONE|SWITCH_DONE|ROLLBACK_DONE|SMOKE_NG|FAILED_AT|LOCKED|UNEXPECTED_SHA|WORKTREE_DIRTY|BUILD_OK_NO_RESTART" /root/pm-deploy.log'; do sleep 30; done
+ssh root@133.117.72.225 'tail -30 /root/pm-deploy.log'
 ```
 
 - サーバー側で nohup で走らせる（build は数分かかり、手元の接続が切れても反映は続く）。
-- 結果の行: `DEPLOY_DONE`=完了 / `FAILED_AT`・`UNEXPECTED_SHA`・`LOCKED`・`WORKTREE_DIRTY`=再起動の前に止まった（本番は旧版のまま）/ `SMOKE_NG`=再起動後の応答が期待と違う（§8 のロールバックを検討）。build の途中で落ちたときは `.next` を退避から戻す（ログに `RESTORED_NEXT`）。
+- 結果の行: `DEPLOY_DONE`=完了 / `FAILED_AT`（「切り替えの前」と出るもの）・`UNEXPECTED_SHA`・`LOCKED`・`WORKTREE_DIRTY`=切り替えの前に止まった（本番は旧版のまま・作りかけの置き場は消える＝ログに `REMOVED_UNUSED_RELEASE`）/ `SMOKE_NG`=切り替え・再起動後の確認が期待と違う（`/root/pm-deploy.sh rollback` を検討。古い置き場は片付けずに残る）。
+- そのほかの使い方（同じ `/root/pm-deploy.sh` で。鍵・待ち方・結果の見方は同じ）:
+  - `pm-deploy.sh <版> norestart` … 作るだけで切り替えない（`BUILD_OK_NO_RESTART release=<名前>`）。出すときは `pm-deploy.sh switch <名前>`（`SWITCH_DONE`）。
+  - `pm-deploy.sh rollback` … ひとつ前の置き場へ戻して再起動する（`ROLLBACK_DONE`。DB は戻さない）。§8.0。
+
+### 6.1b 版ごとの置き場（2026-12-09〜）
+
+2026-12-09、動いているアプリと同じ置き場で `npm ci --include=dev`（部品の入れ替え）と build をしている間に、まだ読み込まれていなかった画面（取引の書類）が部品を見つけられず、約 2 分 500（本文なし）になった（journal: `Failed to load external module rimraf-…: Cannot find module`）。そのため、新しい版は別の置き場で作ってから切り替える。
+
+```
+/opt/pm-releases/<日時>-<版8桁>/   版ごとの置き場（git・node_modules・.next を全部持つ。www-data 所有）
+/opt/property-management         今使う置き場を指す矢印（シンボリックリンク）。systemd・定期実行はここを指したまま
+/opt/pm-legacy-<日時>/            置き場を分ける前の /opt/property-management（初回の切り替えで移したもの）
+```
+
+- 反映（2 つの経路とも）: 今の置き場で `git fetch` → 新しい置き場へ `git clone --no-checkout`（同じディスク＝ハードリンクで速い）→ 取得元を GitHub に → `origin/main` を展開 → `npm ci --include=dev` → prisma generate →（migration）→ build → prune → **矢印の付け替え**（別名の矢印を `mv -Tf` で重ねる＝矢印が無い瞬間を作らない）→ 再起動 → 確認。止まるのは再起動の数秒だけ。
+- **置き場の名前は build の前に決め、あとから変えない**（build の結果が置き場の場所を覚えているため。置き場を移したり名前を変えたりしない）。
+- migration は今までどおり build の前に流す（足すだけの運用なので、切り替え前の旧版はそのまま動く）。
+- 再起動のあと、プロセスが新しい置き場で動いているか（`/proc/<PID>/cwd`）と、`.next` に書けるか（unit の `ReadWritePaths=/opt/property-management/.next` が矢印の先に効いているか。プロセスの名前空間に入って書いてみる）を確かめる。だめなら `SMOKE_NG`（手元）/ NG（Actions）。
+- 片付け: 確認まで通ったら、新しい 3 つを残して古い置き場を消す（今の置き場は数に関係なく消さない）。`/opt/pm-legacy-*` は自動では消さない（不要になったらユーザー作業で消す）。置き場 1 つは約 2GB。
+- **初回**: `/opt/property-management` がまだ本物のフォルダなら、新しい置き場を作り終えたあとで `/opt/pm-legacy-<日時>` へ移して矢印に替える（別の作業は要らない）。移してから再起動までの数秒は、旧プロセスが新しい置き場の部品を読みうる（1 回だけ）。
+- 今までの `.next.bak-*`（`.next` の退避）は使わない（legacy の中に残るだけ）。戻すのは置き場ごと（§8.0）。
 
 ### 6.2 Node.js 本体のセキュリティ更新（VPS）
 
@@ -1072,6 +1095,23 @@ UPDATE properties SET case_status = 'closed', version = version + 1
 ---
 
 ## 8. ロールバック手順
+
+### 8.0 前の置き場へ戻す（§6.1b の作り・2026-12-09〜）
+
+コードだけを直前の版へ戻すときは、置き場ごと戻す（build し直さない・数秒の再起動だけ）。
+
+```bash
+# 手元から（反映と同じ鍵を取る。もう一方の反映が動いていれば待つ）
+scp deploy/vps/pm-deploy-local.sh root@133.117.72.225:/root/pm-deploy.sh
+ssh root@133.117.72.225 "chmod 700 /root/pm-deploy.sh; nohup /root/pm-deploy.sh rollback > /root/pm-deploy.log 2>&1 & echo started"
+# ログの最後が ROLLBACK_DONE なら戻った（smoke・置き場・.next に書けるかの確認つき）
+```
+
+- 「ひとつ前」＝今の置き場より名前（日時）が前のうち最後のもの。置き場が 1 つしか無ければ `/opt/pm-legacy-*`（置き場を分ける前の版）へ戻る。
+- 戻した置き場は消さない（次の反映の片付けでも、今の置き場は残る）。もう一度新しい方へ進めるときは `pm-deploy.sh switch <名前>`、または普通に反映する。
+- **DB は戻さない**。migration は足すだけの運用なので、古いコードはそのまま動く。消す・型を変える migration を入れた回や、下の 8.1 のような注意がある版より前へ戻すときは、下の手順の注意を先に読む。
+
+以下は置き場を分ける前の手順（置き場に無い、もっと前の版へ戻すとき）。
 
 ```bash
 cd /opt/property-management

@@ -37,9 +37,9 @@ describe("本番反映の鍵(2つの経路で共通)", () => {
     expect(local).toContain("LOCKED");
   });
 
-  it("鍵を取る前に本番を変えない(fetch・ff・npm ci・restart より前に鍵を取る)", () => {
+  it("鍵を取る前に本番を変えない(fetch・置き場づくり・npm ci・切り替え・restart より前に鍵を取る)", () => {
     const lockAt = local.indexOf('exec 9>"$LOCK"');
-    for (const op of ["fetch origin", "merge --ff-only", "npm ci", "systemctl restart"]) {
+    for (const op of ["fetch -q origin", "clone -q --no-checkout", "npm ci --include=dev", "mv -Tf", "mv -T ", "systemctl restart"]) {
       const at = local.indexOf(op);
       expect(at, op).toBeGreaterThan(lockAt);
     }
@@ -52,12 +52,11 @@ describe("本番反映の鍵(2つの経路で共通)", () => {
 });
 
 // 鍵の部分を実際に動かして確かめる(flock がある環境=CI の Ubuntu だけ。Windows の Git Bash には無いので飛ばす)。
-// スクリプトから「LOCK=… から cd /opt/property-management の前まで」を抜き出し、鍵の場所だけ一時ファイルに差し替える。
+// スクリプトから「LOCK=… から「# ---- 鍵ここまで」の前まで」を抜き出し、鍵の場所だけ一時ファイルに差し替える。
 const hasFlock = spawnSync("bash", ["-c", "command -v flock"], { encoding: "utf8" }).status === 0;
 describe.skipIf(!hasFlock)("鍵の動き(実際に flock する)", () => {
   const start = local.indexOf(`LOCK=${LOCK}`);
-  // on_err の中にも同じ文字列があるので、鍵の宣言より後ろから探す(@codex #647 P1)
-  const end = local.indexOf("\ncd /opt/property-management", start);
+  const end = local.indexOf("\n# ---- 鍵ここまで", start);
   const block = local.slice(start, end);
 
   it("抜き出した部分が鍵の処理そのもの(空振りしない)", () => {
@@ -122,13 +121,59 @@ describe("migration がある回のバックアップ", () => {
   });
 });
 
-describe(".next の退避", () => {
-  it("退避は cp が成功してから BAK に入れる(半端な退避で本番の .next を上書きしない・@codex #647 P2)", () => {
-    const cpAt = local.indexOf('cp -a .next "$BAK_TRY"');
-    const setAt = local.indexOf('BAK="$BAK_TRY"');
-    expect(cpAt).toBeGreaterThan(-1);
-    expect(setAt).toBeGreaterThan(cpAt);
-    expect(local).not.toMatch(/^BAK="\.next\.bak/m);
+// 版ごとの置き場(2026-12-09): 動いているアプリの置き場で npm ci・build すると、その間に未読み込みの画面が
+// 部品を読めず 500 になった(取引の書類・約2分)。新しい版は別の置き場で作り、矢印を付け替えてから再起動する。
+// 実際の動き(初回の切り替え・rollback・switch・失敗時の後始末・片付け・Actions の経路)は Ubuntu の模型で確かめた(PR 本文)。
+describe("版ごとの置き場(2つの経路で同じ作り)", () => {
+  const routes = [
+    { name: "手元", src: local, switchAt: (s: string) => s.lastIndexOf('switch_to "$NEWDIR"') },
+    { name: "Actions", src: actions, switchAt: (s: string) => s.indexOf("mv -Tf") },
+  ];
+  for (const { name, src, switchAt } of routes) {
+    it(`${name}: 置き場は /opt/pm-releases・矢印は /opt/property-management・3つ残す`, () => {
+      expect(src).toContain("REL=/opt/pm-releases");
+      expect(src).toMatch(/APP(_DIR)?=\/opt\/property-management/);
+      expect(src).toContain("KEEP=3");
+    });
+
+    it(`${name}: 依存の入れ直しと build は新しい置き場で、切り替え(矢印の付け替え)と再起動はそのあと`, () => {
+      const cdAt = src.indexOf('cd "$NEWDIR"');
+      const ciAt = src.indexOf("npm ci --include=dev");
+      const buildAt = src.indexOf("npm run build");
+      expect(cdAt).toBeGreaterThan(-1);
+      expect(ciAt).toBeGreaterThan(cdAt);
+      expect(buildAt).toBeGreaterThan(ciAt);
+      expect(switchAt(src)).toBeGreaterThan(buildAt);
+      // 動いている置き場を進めない(以前の ff・その場の build はしない)
+      expect(src).not.toContain("merge --ff-only");
+    });
+
+    it(`${name}: 矢印は別名で作って rename で重ねる(矢印が無い瞬間を作らない)・初回は本物のフォルダを legacy へ移す`, () => {
+      expect(src).toMatch(/ln -sfn "\$(NEWDIR|target)" "\$APP(_DIR)?\.switching"/);
+      expect(src).toMatch(/mv -Tf "\$APP(_DIR)?\.switching" "\$APP(_DIR)?"/);
+      expect(src).toContain("/opt/pm-legacy-");
+    });
+
+    it(`${name}: 切り替えの前に止まったら作りかけの置き場だけ消す(releases の外・今の置き場は消さない)`, () => {
+      expect(src).toContain('case "$NEWDIR" in "$REL"/?*)');
+      expect(src).toContain("trap cleanup EXIT");
+    });
+
+    it(`${name}: 再起動後、プロセスが新しい置き場で動き .next に書けるか(ReadWritePaths が矢印の先に効くか)を確かめる`, () => {
+      expect(src).toContain("/proc/$PID");
+      expect(src).toContain("nsenter -t");
+      expect(src).toContain(".pm-rw-probe");
+    });
+  }
+
+  it("手元: 置き場の名前は build の前に決める(build の結果は場所を覚えている)・rollback と switch がある", () => {
+    const nameAt = local.indexOf('NEWDIR="$REL/');
+    expect(nameAt).toBeGreaterThan(-1);
+    expect(nameAt).toBeLessThan(local.indexOf("npm run build"));
+    expect(local).toMatch(/^\s+rollback\)/m);
+    expect(local).toMatch(/^\s+switch\)/m);
+    // 古い置き場の片付けは smoke まで通ったときだけ(SMOKE_NG では戻れるように残す)
+    expect(local).toMatch(/if \[ "\$NG" = 0 \]; then\n\s+prune_releases/);
   });
 });
 
