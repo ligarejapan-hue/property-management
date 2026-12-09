@@ -286,6 +286,38 @@ describe("台帳 API(設計 §3.6・§4)", () => {
     expect(pm.dmScenarioMedia.deleteMany).not.toHaveBeenCalled();
   });
 
+  it("PATCH: 検索に載せるときのリンクの名前だけ変える → 文面・写真と図は消さない・監査は列名だけ", async () => {
+    pm.dmScenario.findUniqueOrThrow.mockResolvedValue(scenarioRow({ searchLinkLabel: null }));
+    const res = await PATCH(req("PATCH", { searchLinkLabel: " 一棟アパートの売却 " }), ctx);
+    expect(res.status).toBe(200);
+    const data = pm.dmScenario.update.mock.calls[0][0].data;
+    expect(data.searchLinkLabel).toBe("一棟アパートの売却");
+    expect(data.letterBodyTemplate).toBeUndefined();
+    expect(data.lpBodyText).toBeUndefined();
+    expect(pm.dmScenarioMedia.deleteMany).not.toHaveBeenCalled();
+    expect(writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ detail: { changedFields: ["searchLinkLabel"] } }));
+  });
+
+  it("PATCH: リンクの名前を空にする → null で保存(=検索に載せない)・同じ値なら何もしない", async () => {
+    pm.dmScenario.findUniqueOrThrow.mockResolvedValue(scenarioRow({ searchLinkLabel: "一棟アパートの売却" }));
+    const res = await PATCH(req("PATCH", { searchLinkLabel: "" }), ctx);
+    expect(res.status).toBe(200);
+    expect(pm.dmScenario.update.mock.calls[0][0].data.searchLinkLabel).toBeNull();
+    pm.dmScenario.update.mockClear();
+    const same = await PATCH(req("PATCH", { searchLinkLabel: "一棟アパートの売却" }), ctx);
+    expect((await same.json()).changedFields).toEqual([]);
+    expect(pm.dmScenario.update).not.toHaveBeenCalled();
+  });
+
+  it("PATCH: リンクの名前が31字・改行入りは保存しない(検査で弾く=本物の handleApiError では 400)", async () => {
+    for (const bad of ["あ".repeat(31), "一棟\nアパート"]) {
+      const res = await PATCH(req("PATCH", { searchLinkLabel: bad }), ctx);
+      expect(res.status).not.toBe(200);
+    }
+    expect(pm.dmScenario.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(pm.dmScenario.update).not.toHaveBeenCalled();
+  });
+
   it("PATCH: extraInstruction の空文字は保存済み null と同義(変化なし)扱いになり、手紙は消えない・空文字のまま保存しない", async () => {
     pm.dmScenario.findUniqueOrThrow.mockResolvedValue(scenarioRow({ name: "旧名", extraInstruction: null }));
     const res = await PATCH(req("PATCH", { name: "新名", extraInstruction: "" }), ctx);

@@ -696,7 +696,7 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
   const kaitori = design === "compare" && variant ? COMPARE_COPY[variant] : null;
   // 説明文: 買取の版=最初の画面の2文(2026-12-07 発注者)。ほかは今までどおりリード文。
   const ogMeta = ctx.pub ? ogMetaTags(input, ctx.pub, kaitori ? KAITORI_DESCRIPTION : undefined) : "";
-  // 検索に載せる公開LP(lp-search-index.ts の対応表)だけ index,follow・canonical・「ほかの物件のご相談」。ほかは今までどおり。
+  // 検索に載せる公開LP(DMの種類でリンクの名前が入っているもの=lp-search-index.ts)だけ index,follow・canonical・「ほかの物件のご相談」。ほかは今までどおり。
   const search = ctx.pub?.search ?? null;
   const robots = search ? "index,follow" : "noindex,nofollow";
   const canonical = search?.canonicalUrl ? `<link rel="canonical" href="${escapeHtml(search.canonicalUrl)}">` : "";

@@ -826,12 +826,14 @@ export type SaleDmScenario = {
   letterIllustration: { src: string; width: number; height: number } | null;
   /** 広告用の公開ページの公開名(/lp/<公開名>・設計 2026-10-20)。null=公開しない。 */
   publicSlug: string | null;
+  /** 検索に載せるときのリンクの名前(2026-12-09)。null=検索に載せない。 */
+  searchLinkLabel: string | null;
 };
 /** PATCH で変えられる項目(サーバーの saleDmScenarioPatchSchema と同じ)。 */
 export type SaleDmScenarioPatch = Partial<
   Pick<
     SaleDmScenario,
-    "name" | "sortOrder" | "active" | "designTemplate" | "tone" | "length" | "appeal" | "strength" | "extraInstruction" | "lpTone" | "lpLength" | "lpAppeal" | "lpStrength" | "publicSlug"
+    "name" | "sortOrder" | "active" | "designTemplate" | "tone" | "length" | "appeal" | "strength" | "extraInstruction" | "lpTone" | "lpLength" | "lpAppeal" | "lpStrength" | "publicSlug" | "searchLinkLabel"
   >
 >;
 
@@ -871,7 +873,7 @@ export async function fetchSaleDmScenario(id: string): Promise<SaleDmScenario> {
       id, name: "モックの種類", autoKey: null, sortOrder: 10, active: true,
       designTemplate: null, tone: null, length: null, appeal: null, strength: null, extraInstruction: null, letterBodyTemplate: null,
       lpTone: null, lpLength: null, lpAppeal: null, lpStrength: null, lpRawTemplate: null, lpHeadline: null, lpBodyText: null,
-      letterIllustrationAssetId: null, letterIllustration: null, publicSlug: null,
+      letterIllustrationAssetId: null, letterIllustration: null, publicSlug: null, searchLinkLabel: null,
     };
   }
   return (await apiFetch<{ scenario: SaleDmScenario }>(`${SCENARIO_BASE}/${id}`)).scenario;

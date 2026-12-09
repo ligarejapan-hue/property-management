@@ -904,7 +904,7 @@ export function renderLpPage(input: LpRenderInput): string {
   // チェック札の数の表示・申込欄への写し(live と public。preview は script を出さない=見た目だけ CSS で切り替わる)。
   const checklistScript = input.mode !== "preview" && hasChecks ? `<script>${CHECKLIST_SCRIPT}</script>` : "";
   // 広告用の公開ページ: 見出し情報(OGP)・Google のタグ(設定があるときだけ)。検索結果には載せない(自社HPの売却ページと検索順位を食い合わないため。広告からの流入は noindex でも影響なし)。
-  // 例外=検索に載せる公開LP(lp-search-index.ts の対応表・2026-12-07 発注者)だけ index,follow+canonical+「ほかの物件のご相談」。
+  // 例外=検索に載せる公開LP(DMの種類でリンクの名前が入っているもの・lp-search-index.ts・2026-12-07 発注者)だけ index,follow+canonical+「ほかの物件のご相談」。
   // DM 用は今までどおり noindex・外部読み込みなし。
   const search = pub?.search ?? null;
   const robots = search ? "index,follow" : "noindex,nofollow";

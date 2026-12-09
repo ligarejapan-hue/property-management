@@ -17,6 +17,9 @@ import {
   type SaleDmScenario,
 } from "@/lib/api-client";
 
+/** 検索に載せるときのリンクの名前の上限(サーバーの validators-sale-dm.ts の SEARCH_LINK_LABEL_MAX と同じ)。 */
+const SEARCH_LINK_LABEL_MAX = 30;
+
 /**
  * DMの種類(台帳)1件の編集(管理者・設計 2026-09-27 §3.6)。
  * 名前・並び順と、手紙/LPの文面づくり。LPの文章が登録済みなら「写真と図」「プレビュー」も使える
@@ -30,6 +33,8 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
   const [sortOrder, setSortOrder] = useState("");
   // 広告用の公開ページの公開名(/lp/<公開名>・設計 2026-10-20)。空=公開しない。
   const [publicSlug, setPublicSlug] = useState("");
+  // 検索に載せるときのリンクの名前(2026-12-09)。空=検索に載せない。
+  const [searchLinkLabel, setSearchLinkLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<"media" | "preview" | null>(null);
@@ -43,6 +48,7 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
       setName(s.name);
       setSortOrder(String(s.sortOrder));
       setPublicSlug(s.publicSlug ?? "");
+      setSearchLinkLabel(s.searchLinkLabel ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : "読み込みに失敗しました");
     }
@@ -73,9 +79,16 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
       setError("公開名は半角の小文字英数字とハイフンで 2〜40 文字にしてください(例: souzoku)");
       return;
     }
+    const label = searchLinkLabel.trim();
+    if (label.length > SEARCH_LINK_LABEL_MAX) {
+      setError(`検索に載せるときのリンクの名前は ${SEARCH_LINK_LABEL_MAX} 文字までにしてください`);
+      return;
+    }
     setBusy(true); setError(null); setNotice(null);
     try {
-      const r = await updateSaleDmScenario(scenario.id, { name: name.trim(), sortOrder: n, publicSlug: slug === "" ? null : slug });
+      const r = await updateSaleDmScenario(scenario.id, {
+        name: name.trim(), sortOrder: n, publicSlug: slug === "" ? null : slug, searchLinkLabel: label === "" ? null : label,
+      });
       setNotice(r.changedFields.length > 0 ? "保存しました" : "変更はありません");
       await load();
     } catch (e) {
@@ -95,7 +108,8 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
   }
 
   const basicsDirty =
-    name.trim() !== scenario.name || sortOrder !== String(scenario.sortOrder) || publicSlug.trim().toLowerCase() !== (scenario.publicSlug ?? "");
+    name.trim() !== scenario.name || sortOrder !== String(scenario.sortOrder) || publicSlug.trim().toLowerCase() !== (scenario.publicSlug ?? "") ||
+    searchLinkLabel.trim() !== (scenario.searchLinkLabel ?? "");
   // 公開の条件(設計 2026-10-20 §1): 公開名あり・「使う」・LPの文章あり。足りないものを案内する。
   const publicMissing = [
     ...(scenario.active ? [] : ["「使わない」になっている"]),
@@ -135,6 +149,17 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
               className="w-56 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
             />
           </label>
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-400">
+            検索に載せるときのリンクの名前(空なら載せない)
+            <input
+              value={searchLinkLabel}
+              onChange={(e) => setSearchLinkLabel(e.target.value)}
+              maxLength={SEARCH_LINK_LABEL_MAX}
+              placeholder="例: 一棟アパートの売却"
+              data-testid="scenario-search-link-label"
+              className="w-56 rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+            />
+          </label>
           <Button size="sm" onClick={() => void saveBasics()} disabled={busy || !basicsDirty || name.trim() === ""}>
             {busy && <Loader2 className="h-3 w-3 animate-spin" />}保存
           </Button>
@@ -150,6 +175,13 @@ export default function AdminDmScenarioDetailPage({ params }: { params: Promise<
         ) : (
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">公開名を付けて保存すると、手紙の宛先に関係なく誰にでも見せられるご案内ページ(広告用)のURLができます。</p>
         )}
+        <p className="mt-1 text-xs text-gray-600 dark:text-gray-400" data-testid="scenario-search-note">
+          {scenario.searchLinkLabel
+            ? scenario.publicSlug
+              ? <>検索に載せています。ほかの載せているページの下の「ほかの物件のご相談」に「{scenario.searchLinkLabel}」の名前で出ます(並びは並び順のとおり)。公開されていない間は載りません。</>
+              : <span className="text-amber-700 dark:text-amber-300">⚠公開名が無いので、検索には載りません。</span>
+            : <>リンクの名前を入れて保存すると、このページを Google の検索に載せます(空のままなら載せません)。</>}
+        </p>
         {notice && <p className="mt-2 text-sm text-gray-700 dark:text-gray-200">{notice}</p>}
         {error && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
       </section>
