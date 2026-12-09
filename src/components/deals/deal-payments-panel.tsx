@@ -9,7 +9,7 @@ import { BANK_ACCOUNT_TYPE_LABELS } from "@/lib/deals/constants";
 import { yenText } from "@/lib/deals/money-forms";
 import {
   PAYMENT_METHOD_LABELS, PAYMENT_PARTY_LABELS, effectiveAccount, formatBankAccount, normalizeAccountNumber, paymentRows, paymentsForSave,
-  paymentTotals, withParties, type PaymentRow,
+  paymentTotals, selfAccountNote, withParties, type PaymentRow,
 } from "@/lib/deals/payments";
 import {
   EMPTY_BANK_ACCOUNT, PAYMENT_PARTY_KINDS, type BankAccount, type OtherPaymentEntry, type PaymentMethod, type PaymentParty, type PaymentPartyKind,
@@ -46,12 +46,14 @@ const conflictText = (e: unknown) =>
  * 入れた内容は、残金決済のご案内と書類確認書(契約時・決済時)の払い方の初期値に入る(書類の画面で直せる)。
  */
 export default function DealPaymentsPanel({
-  deal, calc, selfAccount, onSaved, justSaved = false, onDismissSaved,
+  deal, calc, selfAccount, selfAccountKnown = false, onSaved, justSaved = false, onDismissSaved,
 }: {
   deal: DealView;
   calc: DealCalc | null;
   /** 取引の設定の自社の口座(自社が受け取るお金の初期値)。 */
   selfAccount: BankAccount;
+  /** selfAccount が取引の設定のとおりか(編集できる人に読み込めた)。false のあいだは「設定が空」の注記を出さない。 */
+  selfAccountKnown?: boolean;
   onSaved: () => Promise<void>;
   /**
    * 保存した直後か(取引の画面が持つ印・2026-12-01)。保存のあと取引の画面が中身に合わせてこの部品を作り直すので、
@@ -147,7 +149,7 @@ export default function DealPaymentsPanel({
         {liveRows.map((r) => {
           const d = draftOf(r);
           const methods: PaymentMethod[] = r.allowWithBalance ? ["transfer", "cash", "with_balance", "undecided"] : ["transfer", "cash", "undecided"];
-          const fallbackSelf = d.method === "transfer" && r.toSelf && !formatBankAccount(r.entry.account) && selfText;
+          const selfNote = selfAccountNote({ method: d.method, toSelf: r.toSelf, account: r.entry.account, selfAccount, selfAccountKnown });
           const withBalance = d.method === "with_balance" ? effectiveAccount(r, liveRows, selfAccount) : null;
           const sources = copySources(r.key);
           return (
@@ -226,7 +228,7 @@ export default function DealPaymentsPanel({
                         {s.label}と同じ口座にする
                       </Button>
                     ))}
-                    {fallbackSelf && <span className="text-xs text-gray-500">空欄のときは自社の口座({selfText})を使います</span>}
+                    {selfNote && <span className="text-xs text-gray-500" data-self-account-note>{selfNote}</span>}
                   </div>
                 </div>
               )}

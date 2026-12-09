@@ -219,6 +219,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
             deal={deal}
             calc={calc}
             selfAccount={options?.selfBankAccount ?? EMPTY_BANK_ACCOUNT}
+            selfAccountKnown={options?.selfBankAccountKnown === true}
             // 保存のあと作り直されても「保存しました」を残す(印は画面が持つ・2026-12-01)。
             justSaved={paymentsJustSaved}
             onDismissSaved={() => setPaymentsJustSaved(false)}

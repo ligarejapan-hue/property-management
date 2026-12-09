@@ -445,7 +445,7 @@ export function buildPasteDraft(text: string, options?: YearBoundOptions): Paste
   if (address === null && !noLabeledLines) {
     warnings.push({
       code: "address_missing",
-      message: "住所を読み取れませんでした。手で入力してください。",
+      message: "住所を読み取れませんでした。手で入力してください(文面に「所在地：」と書くと読み取れます)。",
     });
   }
   // 何行かに分かれた住所(HOME4U の表の形)で、部品が見当たらなかった。ある部品だけで住所ができてしまうので知らせる。

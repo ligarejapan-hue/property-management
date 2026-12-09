@@ -14,6 +14,8 @@ export interface ConfirmDialogProps {
   title: ReactNode;
   message?: ReactNode;
   confirmLabel?: string;
+  /** 決定ボタンの色。既定は削除向けの赤(danger)。消さない操作の確認(まとめて変更など)は primary。 */
+  confirmVariant?: "danger" | "primary";
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -23,6 +25,7 @@ export function ConfirmDialog({
   title,
   message = "この操作は取り消せません。",
   confirmLabel = "削除",
+  confirmVariant = "danger",
   busy = false,
   onCancel,
   onConfirm,
@@ -37,7 +40,7 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel} disabled={busy}>
             キャンセル
           </Button>
-          <Button variant="danger" onClick={onConfirm} disabled={busy} loading={busy} loadingLabel={confirmLabel}>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={busy} loading={busy} loadingLabel={confirmLabel}>
             {confirmLabel}
           </Button>
         </>

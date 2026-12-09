@@ -154,6 +154,8 @@ export async function POST(request: NextRequest) {
         propertyIds,
         updatedFields: Object.keys(updateFields),
         count: result.count,
+        // 変更後の値(2026-12-09)。入るのは決まった選択肢の値と担当者の id だけ(氏名・住所・物件名は入れない)。
+        values: updateFields,
       },
     });
 

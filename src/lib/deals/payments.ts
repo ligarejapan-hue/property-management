@@ -134,6 +134,27 @@ export function paymentRows(d: DealView, calc: DealCalc | null): PaymentRow[] {
 
 const hasAccount = (b: BankAccount) => !!(b.bankName || b.branchName || b.accountNumber || b.accountHolder);
 
+/**
+ * 振込で自社が受け取るお金の口座が空のときの注記(2026-12-09 発注者)。実際に使う口座(effectiveAccount)と同じ判定にそろえる:
+ * - 行の口座にどれか1つでも入っていれば、その口座を使う=注記なし
+ * - 取引の設定の口座にどれか1つでも入っていれば「空欄のときは自社の口座(…)を使います」
+ * - 設定の口座が空なら、自社の口座へは切り替わらない=「取引の設定に自社の口座が入っていません」
+ * selfAccountKnown=false(取引を編集できない人には設定の口座を渡さない・読み込み前)のときは、空かどうか分からないので出さない。
+ */
+export function selfAccountNote(input: {
+  method: PaymentEntry["method"]; toSelf: boolean; account: BankAccount; selfAccount: BankAccount; selfAccountKnown: boolean;
+}): string | null {
+  if (input.method !== "transfer" || !input.toSelf || hasAccount(input.account)) return null;
+  if (hasAccount(input.selfAccount)) {
+    const text = [input.selfAccount.bankName, input.selfAccount.branchName, input.selfAccount.accountType ? BANK_ACCOUNT_TYPE_LABELS[input.selfAccount.accountType] : null, input.selfAccount.accountNumber, input.selfAccount.accountHolder && `名義 ${input.selfAccount.accountHolder}`]
+      .filter(Boolean).join(" ");
+    return `空欄のときは自社の口座(${text})を使います`;
+  }
+  return input.selfAccountKnown
+    ? "取引の設定に自社の口座が入っていません。空欄のままだと振込先は空になります(取引の設定で入れてください)。"
+    : null;
+}
+
 /** 口座を1行に。銀行名が無ければ null。 */
 export function formatBankAccount(b: BankAccount): string | null {
   if (!b.bankName) return null;

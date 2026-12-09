@@ -18,6 +18,8 @@ import {
   hasOwnerMatchWeakened,
   ownerMatchStrength,
   hasMatchKindWeakened,
+  isPlainAddressLabel,
+  SAME_CONTENT_PROPERTY_FIELDS,
 } from "../paste-import-review";
 import { buildPasteDraft } from "@/lib/paste-import/build-draft";
 
@@ -1246,5 +1248,58 @@ describe("同じ内容の物件の確認を登録の送信につなぐ(ソース
   it("★登録APIの断り(SAME_CONTENT)を受けたら、チェックを出して外す", () => {
     expect(src).toContain('if (err.code === "SAME_CONTENT") {');
     expect(src).toContain("setSameContentUnseen(true);");
+  });
+});
+
+describe("伏せた「住所」を物件の住所にするボタン(2026-12-09 発注者)", () => {
+  // 決まった形の無い文面の「■住所：」は、お客様の住所と紛れるので自動では物件の住所にしない(伏せる)。
+  const free = buildPasteDraft("■住所：東京都架空区見本町1-2-3\n■お名前：見本 太郎\n■電話番号：03-0000-0000");
+  const render = (props: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(PasteImportReview, { draft: free, rawText: "", ...props }));
+
+  it("読み取りは今までどおり: 物件の住所は空・「住所」は伏せる・警告に「所在地：」の書き方を添える", () => {
+    expect(free.property.address.value).toBeNull();
+    expect(free.withheldFromNote.some((w) => isPlainAddressLabel(w.label))).toBe(true);
+    const warn = free.warnings.find((w) => w.code === "address_missing");
+    expect(warn?.message).toBe("住所を読み取れませんでした。手で入力してください(文面に「所在地：」と書くと読み取れます)。");
+  });
+  it("伏せた「住所」の横にだけボタンを出す(電話番号などには出さない)", () => {
+    const out = render({ onUseWithheldAsAddress: () => {} });
+    expect(out.match(/data-action="use-as-property-address"/g)).toHaveLength(1);
+    const li = out.slice(out.lastIndexOf("<li", out.indexOf('data-action="use-as-property-address"')), out.indexOf('data-action="use-as-property-address"'));
+    expect(li).toContain("住所");
+    expect(out).toContain("物件の住所にする");
+  });
+  it("登録の処理中はボタンを押せない(登録は押す前の住所で進むため・@codex #827 P2)", () => {
+    const out = render({ onUseWithheldAsAddress: () => {}, registering: true });
+    const at = out.indexOf('data-action="use-as-property-address"');
+    const tag = out.slice(out.lastIndexOf("<button", at), out.indexOf(">", at));
+    expect(tag).toMatch(/\sdisabled=""/);
+    const idle = render({ onUseWithheldAsAddress: () => {} });
+    const at2 = idle.indexOf('data-action="use-as-property-address"');
+    expect(idle.slice(idle.lastIndexOf("<button", at2), idle.indexOf(">", at2))).not.toMatch(/\sdisabled=""/);
+  });
+  it("受け手が無い・触れない画面(readOnly)ではボタンを出さない", () => {
+    expect(render({})).not.toContain("物件の住所にする");
+    expect(render({ onUseWithheldAsAddress: () => {}, readOnly: true })).not.toContain("物件の住所にする");
+  });
+  it("「住所」だけの見出しか(所在地・ご住所・連絡先の住所は対象外)", () => {
+    for (const l of ["住所", "■住所", "【住所】", "住 所", "［住所］"]) expect(isPlainAddressLabel(l), l).toBe(true);
+    for (const l of ["ご住所", "現住所", "物件住所", "所在地", "連絡先住所"]) expect(isPlainAddressLabel(l), l).toBe(false);
+  });
+});
+
+describe("ボタンで住所を入れたら、その住所で重複の確認をやり直す(313 の同じ内容の確認も)", () => {
+  const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "app", "(dashboard)", "import", "paste", "page.tsx"), "utf8").replace(/\r\n/g, "\n");
+  it("住所の欄に入れてから、入れた住所を直接渡して見直す(画面の値はまだ前の住所のため)", () => {
+    const fn = page.slice(page.indexOf("const applyWithheldAddress"), page.indexOf("const applyWithheldAddress") + 400);
+    expect(fn).toContain('handlePropertyFieldChange("address", value);');
+    expect(fn).toContain("recheckDuplicates({ address: value })");
+    expect(page).toContain("const address = override?.address ?? propertyValues.address;");
+    expect(page).toContain("onUseWithheldAsAddress={applyWithheldAddress}");
+  });
+  it("住所を変えると「同じ内容の物件」の確認のチェックが外れる(確かめ直しになる)", () => {
+    expect(SAME_CONTENT_PROPERTY_FIELDS.has("address")).toBe(true);
+    expect(page).toContain("if (SAME_CONTENT_PROPERTY_FIELDS.has(key)) resetSameContentConfirm();");
   });
 });

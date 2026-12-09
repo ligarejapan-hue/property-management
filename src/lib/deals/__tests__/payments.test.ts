@@ -7,7 +7,7 @@ import { DEFAULT_FUNDING_INPUTS } from "../funding-schema";
 import { DEFAULT_BUSINESS_INPUTS } from "../business-schema";
 import { readPayments } from "../inputs";
 import {
-  balancePayeeText, checklistPayDefault, effectiveAccount, formatBankAccount, paymentRows, paymentTotals, sellerReceiveText,
+  balancePayeeText, checklistPayDefault, effectiveAccount, selfAccountNote, formatBankAccount, paymentRows, paymentTotals, sellerReceiveText,
 } from "../payments";
 import type { DealPartyView, DealView } from "../view";
 
@@ -342,5 +342,34 @@ describe("保存する形を組み立てる", () => {
     expect(normalizeAccountNumber("")).toBe("");
     expect(normalizeAccountNumber("12345678")).toBeNull();
     expect(normalizeAccountNumber("12a")).toBeNull();
+  });
+});
+
+describe("自社の口座の注記は、実際に使う口座と同じ判定(2026-12-09)", () => {
+  const SELF: BankAccount = { ...EMPTY_BANK_ACCOUNT, bankName: "自社銀行", accountNumber: "7654321" };
+  const note = (over: Partial<Parameters<typeof selfAccountNote>[0]>) =>
+    selfAccountNote({ method: "transfer", toSelf: true, account: EMPTY_BANK_ACCOUNT, selfAccount: SELF, selfAccountKnown: true, ...over });
+  it("振込・自社が受け取る・口座が空・設定に口座あり → 使いますと出す", () => {
+    expect(note({})).toBe("空欄のときは自社の口座(自社銀行 7654321)を使います");
+  });
+  it("設定の口座が空 → 入っていませんと出す。分からない人には出さない", () => {
+    expect(note({ selfAccount: EMPTY_BANK_ACCOUNT })).toContain("取引の設定に自社の口座が入っていません");
+    expect(note({ selfAccount: EMPTY_BANK_ACCOUNT, selfAccountKnown: false })).toBeNull();
+  });
+  it("行の口座にどれか1つでも入っていれば出さない(銀行名が空でも・その口座を使うため)", () => {
+    expect(note({ account: { ...EMPTY_BANK_ACCOUNT, accountNumber: "1111111" } })).toBeNull();
+  });
+  it("振込でない・自社が受け取らない行には出さない", () => {
+    expect(note({ method: "cash" })).toBeNull();
+    expect(note({ toSelf: false })).toBeNull();
+  });
+  it("「使います」と出すときは、実際にも自社の口座が使われる(逆も同じ)", () => {
+    const cases: BankAccount[] = [EMPTY_BANK_ACCOUNT, { ...EMPTY_BANK_ACCOUNT, accountNumber: "1" }, { ...EMPTY_BANK_ACCOUNT, bankName: "B" }, { ...EMPTY_BANK_ACCOUNT, accountHolder: "H" }];
+    for (const account of cases) for (const self of cases) {
+      const row = { key: "brokerageSeller", toSelf: true, entry: { method: "transfer" as const, account } } as Parameters<typeof effectiveAccount>[0];
+      const usesSelf = effectiveAccount(row, [row], self) === self && self !== account;
+      const says = (selfAccountNote({ method: "transfer", toSelf: true, account, selfAccount: self, selfAccountKnown: true }) ?? "").startsWith("空欄のときは自社の口座");
+      expect(says, JSON.stringify({ account, self })).toBe(usesSelf);
+    }
   });
 });
