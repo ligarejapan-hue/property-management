@@ -44,8 +44,11 @@ export const DOC_REQUEST_STATUS_LABELS: Record<DocRequestStatus, string> = {
 
 /** お客様のページの提出状況。差し戻しの理由は出さない(担当者が再案内の文面で伝える)。 */
 export const DOC_REQUEST_PUBLIC_LABELS: Record<DocRequestStatus, string> = {
-  pending: "未提出", submitted: "届きました(確認中)", received: "確認しました", rejected: "もう一度提出してください",
+  pending: "未提出", submitted: "届きました(確認中)", received: "確認しました", rejected: "もう一度お送りください",
 };
+
+/** 差し戻した書類があるときに社内の画面へ出す一言(お客様のページには理由が出ないため・2026-12-09 発注者)。 */
+export const DOC_REJECT_STAFF_HINT = "お客様には理由が出ません。「足りない書類をコピー」で理由ごと送ってください。";
 
 /** 後で消す仕組みが使う状態。⚠received は自動で消さない。 */
 export const DOC_FILE_REVIEW_STATES = ["unreviewed", "received", "rejected", "deal_cancelled_unreviewed"] as const;

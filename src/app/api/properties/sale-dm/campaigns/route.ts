@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma";
+import { CAMPAIGN_RESULT_META_KEY } from "@/lib/sale-dm-letter/creation-notice";
 import {
   getApiSession, getUserPermissions, getOwnerDisplayConfig, handleApiError, ApiError, parseJsonBody,
 } from "@/lib/api-helpers";
@@ -40,8 +42,8 @@ import { listOwnCampaigns, parseCampaignCursor, type CampaignListDb } from "@/li
 // 冪等再返却でも作成時と同じ件数(excludedTerminal 等)を返すための結果メタの取り出し。
 // 応答が届かず client が同キーで再試行したとき {campaignId} だけ返すと「◯件除外しました」の
 // 通知が消える(@codex #384 R1 P2)。schema に列を増やさず(migration は別承認のため)、
-// filterSnapshot(Json・アプリ内に他の読者が無いことを実測済み)へ同居させる。
-const RESULT_META_KEY = "__result";
+// filterSnapshot(Json)へ同居させる。発送の画面も除外の件数だけをここから読む(creation-notice.ts・2026-12-09)。
+const RESULT_META_KEY = CAMPAIGN_RESULT_META_KEY;
 /** 選んだ宛先がすべて自動で外れ、その中に「同じ所有者あての2通目」があったときの文言(拒否などが混ざることもある)。 */
 const ALL_SECOND_LETTER_MESSAGE =
   "選択した宛先はすべて自動で除外されました。同じ所有者が、登録の新しい別の物件を「送付可」でお持ちの宛先があります(手紙は新しい物件から送ります。宛先が残らなかった物件のDM判断は「送付不可」にしました)。ほかに「拒否・宛先不明」などの記録で外れた宛先が含まれることがあります";
@@ -330,6 +332,8 @@ export async function POST(request: NextRequest) {
     let excludedSecondLetterCount = 0;
     let demotedSecondLetterCount = 0;
     let demoteIds: string[] = [];
+    // ready にしたときに保存した filterSnapshot(「送付不可」にした件数をあとから足すため)。
+    let savedSnapshot: Record<string, unknown> | null = null;
     // 種類つきの発送の結果(設計 §3.3.0)。種類なしの作成では 0/[]/{} のまま。
     let blankBodyCount = 0;
     let lpMissingScenarios: string[] = [];
@@ -571,7 +575,7 @@ export async function POST(request: NextRequest) {
           data: {
             status: "ready",
             // 冪等再返却用の結果メタ(非PII・件数のみ)。→ idempotentPayload
-            filterSnapshot: {
+            filterSnapshot: savedSnapshot = {
               ...(body.filters ?? {}),
               [RESULT_META_KEY]: {
                 requested: recipients.length,
@@ -606,6 +610,21 @@ export async function POST(request: NextRequest) {
     }
     // 2通目として宛先がすべて外れた物件の DM判断を「送付不可」にする(発送の保存が済んだあと・1件ずつ)。
     demotedSecondLetterCount = await demoteSecondLetterProperties(demoteIds, session.id);
+    // 「送付不可」にした件数も結果メタへ足す(発送の画面の知らせ・冪等の再返却でも出すため・2026-12-09)。
+    // 足せなくても作成は止めない(知らせが1行減るだけ)。
+    if (demotedSecondLetterCount > 0 && savedSnapshot) {
+      const snap: Record<string, unknown> = savedSnapshot;
+      const meta = snap[RESULT_META_KEY];
+      await prisma.dmCampaign.update({
+        where: { id: claimed.id },
+        data: {
+          filterSnapshot: {
+            ...snap,
+            [RESULT_META_KEY]: { ...(meta && typeof meta === "object" ? meta : {}), demotedSecondLetter: demotedSecondLetterCount },
+          } as Prisma.InputJsonValue,
+        },
+      }).catch((e) => console.error("[sale-dm] demotedSecondLetter の保存に失敗(作成は済み):", e instanceof Error ? e.message : e));
+    }
 
     // AuditLog は非PIIメタのみ(本文・宛名・住所は残さない)。
     await writeAuditLog({

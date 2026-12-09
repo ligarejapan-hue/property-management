@@ -24,6 +24,7 @@ import SaleDmRecipientList from "@/components/sale-dm/recipient-list";
 import SaleDmAggregateView from "@/components/sale-dm/aggregate-view";
 import SaleDmInquiryList from "@/components/sale-dm/inquiry-list";
 import { SaleDmStepGuide } from "@/components/sale-dm/step-guide";
+import { CreationExclusionBanner } from "@/components/sale-dm/creation-exclusion-banner";
 import { computeSaleDmGuideStep } from "@/lib/sale-dm-letter/step-guide";
 import { isScenarioCampaignView, scenarioCampaignNotices } from "@/lib/sale-dm-letter/scenario-campaign-ui";
 import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
@@ -258,6 +259,9 @@ export default function SaleDmWorkspacePage() {
           {error}
         </div>
       )}
+
+      {/* 作ったときに自動で外した宛先・「送付不可」にした物件(作成の知らせと同じ文。0件なら出さない・2026-12-09)。 */}
+      <CreationExclusionBanner exclusions={campaign?.creationExclusions} />
 
       {/* 種類つきの発送の注意(0件なら出さない)。 */}
       {scenarioNotices && (scenarioNotices.blankDrafts > 0 || scenarioNotices.lpMissingNames.length > 0) && (

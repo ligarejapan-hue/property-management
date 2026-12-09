@@ -393,6 +393,8 @@ export interface SaleDmCampaign {
   variants: SaleDmVariant[];
   lpVariants: SaleDmLpVariant[];
   recipients: SaleDmDraft[];
+  // 作ったときに自動で外した・送付不可にした件数(無ければ null・古い応答では無い)。発送の画面の上の帯に出す。
+  creationExclusions?: import("@/lib/sale-dm-letter/creation-notice").CampaignCreationExclusions | null;
 }
 
 // 集計API の応答のうち、画面が使うのは lpMetricsEnabled だけ(表そのものは宛先一覧から画面側で組む)。

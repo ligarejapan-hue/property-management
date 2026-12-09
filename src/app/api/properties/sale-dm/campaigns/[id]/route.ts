@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { findTerminalExclusions, isTerminalExcluded, type TerminalExclusionTx } from "@/lib/dm-batch/terminal-exclusion";
 import { taglineForAutoKey } from "@/lib/sale-dm-letter/scenario-tagline";
 import { letterIllustrationFromAsset } from "@/lib/sale-dm-letter/letter-illustration";
+import { pickCreationExclusions } from "@/lib/sale-dm-letter/creation-notice";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -100,7 +101,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       tagline: taglineForAutoKey(scenario?.autoKey),
     }));
     return NextResponse.json(
-      { campaign: { ...campaign, variants, recipients } },
+      // creationExclusions = 作ったときに自動で外した・送付不可にした件数だけ(発送の画面の上の帯・2026-12-09)。
+      { campaign: { ...campaign, variants, recipients, creationExclusions: pickCreationExclusions(campaign.filterSnapshot) } },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) { return handleApiError(error); }
