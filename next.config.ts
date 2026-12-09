@@ -45,6 +45,11 @@ const nextConfig: NextConfig = {
         source: "/submit/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      // 物件の写真の共有リンク(2026-12-09)。お客様の書類提出と同じ理由で no-referrer。
+      {
+        source: "/photos/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

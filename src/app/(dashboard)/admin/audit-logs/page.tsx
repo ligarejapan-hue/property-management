@@ -45,6 +45,11 @@ const ACTION_LABELS: Record<string, string> = {
   csv_import: "CSVインポート",
   csv_export: "CSVエクスポート",
   photo_upload: "写真アップロード",
+  photo_download: "写真のまとめてダウンロード",
+  photo_share_create: "写真の共有リンクを作成",
+  photo_share_extend: "写真の共有リンクの期限を延長",
+  photo_share_revoke: "写真の共有リンクを無効化",
+  photo_share_rotate: "写真の共有リンクを作り直し",
   photo_delete: "写真削除",
   photo_thumbnail_backfill: "写真のサムネイル作成",
   permission_update: "権限変更",
@@ -336,6 +341,7 @@ const TARGET_TABLE_LABELS: Record<string, string> = {
   permission_templates: "テンプレート",
   user_permissions: "権限",
   property_photos: "写真",
+  property_photo_shares: "写真の共有リンク",
   property_investigation_logs: "調査ログ",
   // B-5(@codex): action 側の日本語化に合わせ、実際に記録される対象テーブル名も
   // 日本語で収載する(未知の値は従来どおり生表示フォールバック)。

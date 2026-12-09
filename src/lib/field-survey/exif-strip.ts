@@ -213,7 +213,7 @@ function readIfdOrientation(
  * 構成: FF E1 + len(2) + "Exif\0\0" + TIFF header(8) + IFD0(count=1 + entry 12 + next 4)。
  * Make / Model / DateTime / GPS / ExifIFD / MakerNote は一切含めない。
  */
-function buildMinimalOrientationApp1(orientation: number): Buffer {
+export function buildMinimalOrientationApp1(orientation: number): Buffer {
   const tiff = Buffer.alloc(26);
   tiff.write("II", 0, "latin1");
   tiff.writeUInt16LE(42, 2);

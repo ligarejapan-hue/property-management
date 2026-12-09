@@ -15,13 +15,19 @@ import {
   Star,
   Pencil,
   Check,
+  Download,
+  Link2,
 } from "lucide-react";
 import {
   fetchPhotos,
   deletePhoto,
   updatePhoto,
   uploadFile,
+  photosDownloadUrl,
 } from "@/lib/api-client";
+import PhotoSharePanel from "./photo-share-panel";
+import { batchLimitError } from "@/lib/photo-share/constants";
+import { pruneSelection, selectAllOf, selectedInOrder, toggleSelection } from "@/lib/photo-share/selection";
 import { normalizeFileUrl } from "@/lib/url-normalize";
 import { SequentialImage } from "@/components/ui/sequential-image";
 import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
@@ -38,6 +44,7 @@ interface Photo {
   caption: string | null;
   sortOrder: number;
   isPrimary?: boolean;
+  fileSize?: number | null;
   createdAt: string;
 }
 
@@ -108,6 +115,9 @@ export default function PhotoTab({
   const [editingCaptionId, setEditingCaptionId] = useState<string | null>(null);
   const [captionDraft, setCaptionDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // 選んだ写真(まとめてダウンロード・共有リンク・2026-12-09)。
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [shareOpen, setShareOpen] = useState(false);
 
   const fetchPhotosData = useCallback(async () => {
     setLoading(true);
@@ -118,6 +128,8 @@ export default function PhotoTab({
         (a, b) => a.sortOrder - b.sortOrder,
       );
       setPhotos(data);
+      // 消えた写真は選択からも外す。
+      setSelectedIds((prev) => pruneSelection(prev, data));
     } catch (err) {
       setError(err instanceof Error ? err.message : "取得に失敗しました");
     } finally {
@@ -175,6 +187,7 @@ export default function PhotoTab({
     try {
       await deletePhoto(propertyId, id);
       setPhotos((prev) => prev.filter((p) => p.id !== id));
+      setSelectedIds((prev) => pruneSelection(prev, photos.filter((p) => p.id !== id)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "削除に失敗しました");
     } finally {
@@ -241,6 +254,27 @@ export default function PhotoTab({
     }
   };
 
+  const toggleSelected = (id: string) => setSelectedIds((prev) => toggleSelection(prev, id));
+  // 選んだ写真(写真タブの並び順)。
+  const selectedPhotos = selectedInOrder(photos, selectedIds);
+
+  /** 選んだ写真をダウンロード。1枚なら写真そのもの、2枚以上は ZIP 1つ(元の大きさ)。 */
+  const handleDownload = () => {
+    const limit = batchLimitError(selectedPhotos.length, selectedPhotos.reduce((sum, p) => sum + Math.max(0, p.fileSize ?? 0), 0));
+    if (limit) {
+      setError(limit);
+      return;
+    }
+    setError(null);
+    const a = document.createElement("a");
+    a.href = photosDownloadUrl(propertyId, selectedPhotos.map((p) => p.id));
+    a.download = "";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   // --- Loading state ---
   if (loading) {
     return (
@@ -296,7 +330,19 @@ export default function PhotoTab({
             onEditProperty={onEditProperty}
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {photos.length > 0 && !reorderMode && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setSelectedIds(selectAllOf(photos))} data-testid="photo-select-all">
+                すべて選ぶ
+              </Button>
+              {selectedIds.size > 0 && (
+                <Button variant="secondary" size="sm" onClick={() => setSelectedIds(new Set())} data-testid="photo-select-clear">
+                  選択を解除
+                </Button>
+              )}
+            </>
+          )}
           {photos.length > 1 && (
             // data-ui=raw: 押すと薄い青に変わる切替(並び替えモード)。合う variant が無い
             <button
@@ -389,9 +435,26 @@ export default function PhotoTab({
                   )}
                 </button>
 
+                {/* 選ぶ(まとめてダウンロード・共有リンク) */}
+                {!reorderMode && (
+                  <label className="absolute left-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded bg-white/85 shadow backdrop-blur dark:bg-gray-800/85" title="この写真を選ぶ">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(photo.id)}
+                      onChange={() => toggleSelected(photo.id)}
+                      aria-label={`この写真を選ぶ(${photo.caption ?? "無題"})`}
+                      data-testid="photo-select"
+                      className="h-4 w-4 cursor-pointer accent-blue-600"
+                    />
+                  </label>
+                )}
+                {selectedIds.has(photo.id) && !reorderMode && (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg ring-[3px] ring-inset ring-blue-600" />
+                )}
+
                 {/* Primary badge */}
                 {photo.isPrimary && (
-                  <span className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded-full bg-yellow-400 px-1.5 py-0.5 text-xs font-bold text-yellow-900">
+                  <span className="absolute left-10 top-1.5 flex items-center gap-0.5 rounded-full bg-yellow-400 px-1.5 py-0.5 text-xs font-bold text-yellow-900">
                     <Star className="h-3 w-3 fill-current" />
                     代表
                   </span>
@@ -507,6 +570,33 @@ export default function PhotoTab({
           })}
         </div>
       )}
+
+      {/* 選んだ写真の操作(まとめてダウンロード・共有リンクを作る) */}
+      {selectedIds.size > 0 && !reorderMode && (
+        <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 shadow-sm dark:border-blue-500/30 dark:bg-blue-950/60" data-testid="photo-selection-bar">
+          <span className="flex-1 text-sm font-bold text-blue-900 dark:text-blue-100">{selectedIds.size}枚を選んでいます</span>
+          <Button variant="secondary" onClick={handleDownload} data-testid="photo-download">
+            <Download className="h-4 w-4" />
+            {selectedIds.size === 1 ? "ダウンロード" : "ダウンロード(ZIP)"}
+          </Button>
+          <Button variant="primary" onClick={() => setShareOpen(true)} data-testid="photo-share-open">
+            <Link2 className="h-4 w-4" />
+            共有リンクを作る
+          </Button>
+          <p className="basis-full text-xs text-gray-600 dark:text-gray-400">1枚だけなら写真そのもの、2枚以上は ZIP 1つで保存します(元の大きさ・1回100枚・合計300MBまで)。</p>
+        </div>
+      )}
+
+      <PhotoSharePanel
+        propertyId={propertyId}
+        createOpen={shareOpen}
+        onCloseCreate={() => setShareOpen(false)}
+        onCreated={() => setSelectedIds(new Set())}
+        selected={selectedPhotos.map((p) => {
+          const url = getPhotoUrl(p);
+          return { id: p.id, src: url && !url.startsWith("/mock/") ? usableThumbnailUrl(p.thumbnailUrl) ?? url : null };
+        })}
+      />
 
       {/* Delete confirmation dialog(第3弾⑪: 共通 ConfirmDialog) */}
       {deleteTargetId && (
