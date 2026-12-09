@@ -674,6 +674,23 @@ migration `20261210000000_property_photo_shares`（表を 2 つ足すだけ）�
 - 相手に渡す写真は、配るたびに位置情報などを外している（保存してある写真は元のまま）。保存してある写真の位置情報は、保存のときには外していない。
 - 開かれた回数・保存された回数は `property_photo_shares.view_count`・`download_count` に数えるだけで、相手の IP などは残さない。
 
+### 6.0d 80 番（http → https の転送だけ）のアクセスログを止める（2026-12-09）
+
+本番の公開ホストでは、http（80 番）で来たものを、アドレスに関係なくまとめて https へ転送している（`return 301`）。このとき 80 番側のアクセスログには、転送の前の URL（公開のリンクのトークンを含む）が残りうる。80 番は転送するだけなので、**アクセスログを丸ごと止める**（エラーログは残す）。アプリの反映は要らない。**本番の nginx の変更はユーザーが行う。**
+
+1. **控え**: `cp -a /etc/nginx/sites-available/app.ligarejapan.com /root/app.ligarejapan.com.bak-$(date +%Y%m%d-%H%M%S)`
+2. **書き換え**: 公開ホストの 80 番の `server { … }`（`listen 80` か `listen <IP>:80` と `server_name app.ligarejapan.com` を持つほう）の `server_name` の行のすぐ下に、1 行 `access_log off;` を足す（`deploy/nginx/property-management.conf.example` の 80 番の server と同じ）。443 番の server には足さない。`error_log` の行は足さない・消さない。
+3. **確かめる**: `nginx -t` が通ったら `systemctl reload nginx`。通らなければ控えに戻す（reload しない）。
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' http://app.ligarejapan.com/photos/probe   # 301(今までどおり転送する)
+   curl -s -o /dev/null -w '%{http_code}\n' https://app.ligarejapan.com/robots.txt    # 200(443 番は今までどおり)
+   ```
+   http に1回アクセスしたあと、80 番の server が書いていたアクセスログ（`access_log` の指定が無ければ `/var/log/nginx/access.log`）の行数が増えないこと。
+- すでに残っている分は、logrotate（`/etc/logrotate.d/nginx`）の日数が過ぎると消える。すぐ消したいときは、その日数より前のファイルも含めて、ユーザーの判断で消す。
+- 443 番の公開のリンク（`/t/`・`/u/`・`/submit/`・`/photos/`・`/lp-assets/`）は、location ごとに `access_log off` でもともと残さない（このファイルの 443 番の server を参照）。
+
+**Google Search Console の所有確認（2026-12-07）**: 公開ホストの 443 番の server に `location = /google49d5719088806abf.html`（決まった1行を `return 200` で返す）がある。Search Console の「HTML ファイル」の確認方法がこの URL を見る。消すと所有確認が外れるので、消すときは Search Console 側で確認方法を変えてから。中身は `deploy/nginx/property-management.conf.example` と同じ。
+
 ### 6.1 GitHub Actions からの反映（`.github/workflows/deploy.yml`）
 
 §6 の手順を 1 本のスクリプト（`deploy/vps/pm-deploy.sh`）にまとめ、GitHub Actions の手動起動から実行できるようにしたもの。**Claude Code の本番反映は §6.1a の手元の反映スクリプトで行う（2026-11-03 のユーザー指示）。** この経路はユーザーが画面から起動するためのもの。2 つの経路は VPS の同じ鍵 `/run/pm-deploy.lock` で排他し、どちらの経路でも同時に 1 本だけ動く。§6 は手順の中身の説明。

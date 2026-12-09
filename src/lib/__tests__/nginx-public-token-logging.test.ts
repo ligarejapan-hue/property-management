@@ -93,6 +93,32 @@ describe("nginx設定例: 公開トークンを運ぶ location のアクセス�
     );
   });
 
+  it("80番(転送だけ)の server は、アクセスログを丸ごと止める(エラーログは止めない・2026-12-09)", () => {
+    const httpServerBlock = CONF.slice(0, CONF.indexOf("# HTTPS"));
+    // location の中ではなく server の直下(行頭4つの空白)にある。
+    expect(httpServerBlock).toMatch(/\n {4}access_log off;\n/);
+    expect(httpServerBlock).not.toMatch(/\n {4}error_log /);
+    // 443 側の server 全体のアクセスログは止めていない(公開のリンクは location ごとに止める)。
+    const httpsServerBlock = CONF.slice(CONF.indexOf("# HTTPS"));
+    expect(httpsServerBlock).toContain("access_log /var/log/nginx/property-management.access.log;");
+    expect(read("docs/deploy.md")).toContain("### 6.0d 80 番");
+  });
+
+  it("443番の公開のリンクの location はどれもアクセスログを残さない(トークンを記録しない)", () => {
+    const https = CONF.slice(CONF.indexOf("# HTTPS"));
+    for (const header of ["location ^~ /u/ {", "location ^~ /t/ {", "location ^~ /lp-assets/ {", 'location ~ "^/submit/', 'location ~ "^/photos/', "location /submit/ {", "location /photos/ {"]) {
+      const start = https.indexOf(header);
+      expect(start, header).toBeGreaterThan(-1);
+      const block = https.slice(start, https.indexOf("\n    }", start));
+      expect(block, header).toContain("access_log off;");
+    }
+  });
+
+  it("Google Search Console の所有確認の location(2026-12-07 に本番へ足したもの)が見本にある", () => {
+    const https = CONF.slice(CONF.indexOf("# HTTPS"));
+    expect(https).toContain('location = /google49d5719088806abf.html {\n        default_type text/html;\n        return 200 "google-site-verification: google49d5719088806abf.html";\n    }');
+  });
+
   it("docs/deploy.mdは「/t/ は追加しない」という古い方針を書いていない(是正済み)", () => {
     const DEPLOY = read("docs/deploy.md");
     expect(DEPLOY).not.toMatch(/`\/t\/`\s*は追加しない/);

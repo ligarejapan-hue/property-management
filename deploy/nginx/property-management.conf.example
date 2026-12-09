@@ -20,6 +20,12 @@ server {
     listen [::]:80;
     server_name <YOUR_DOMAIN>;
 
+    # 80番は https へ転送するだけなので、**アクセスログを丸ごと残さない**(2026-12-09 発注者)。
+    # 公開のリンク(/t/・/u/・/submit/・/photos/ など)のトークンが、転送の前にここで記録されないように。
+    # 下の location ごとの access_log off は、この行が無い設定へ写したときのための多層防御として残す。
+    # エラーログは残す(server の外=全体の設定のまま)。
+    access_log off;
+
     # Let's Encrypt 証明書更新用
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -227,6 +233,16 @@ server {
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout  60s;
         proxy_send_timeout  60s;
+    }
+
+    # Google Search Console の所有確認(2026-12-07 に本番の公開ホストの vhost へ足したもの)。
+    # Search Console が「HTML ファイルをアップロード」の方法で、このファイル名の URL が決まった1行を返すかを見る。
+    # アプリにはファイルを置かず、nginx が直接返す(完全一致=ほかの道の扱いは変わらない)。
+    # ⚠ファイル名と中身は Search Console がこのサイトに割り当てた値。ほかのサイトに写すときは、その画面に出る値に置き換える
+    #   (秘密ではない=誰でも開ける確認用の値。所有確認を外すときは、Search Console 側で確認方法を変えてからこの location を消す)。
+    location = /google49d5719088806abf.html {
+        default_type text/html;
+        return 200 "google-site-verification: google49d5719088806abf.html";
     }
 
     # お客様の書類提出(/submit/<トークン> と /submit/<トークン>/upload だけ)。URL のトークンが提出の権限そのものなのでログに残さない。
