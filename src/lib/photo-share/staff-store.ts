@@ -49,10 +49,24 @@ export async function shareViewContext(canManage: boolean) {
   return { canManage, key, baseUrl, companyName: resolveCompanyProfile(companyRow).nameJa, configured: !!key && !!baseUrl };
 }
 
+/** 期限切れ・無効のリンクを一覧に出す数(新しいものから)。使えるリンクは数に関係なくすべて出す。 */
+export const INACTIVE_SHARES_SHOWN = 50;
+
+/**
+ * 写真タブの一覧。⚠使えるリンクは件数で切らない(隠れると無効にできなくなる・@codex #823 P2)。
+ * 期限切れ・無効のものは履歴として新しい50件だけ。
+ */
 export async function loadShareViews(propertyId: string, canManage: boolean, now: Date) {
-  const [rows, ctx] = await Promise.all([
-    prisma.propertyPhotoShare.findMany({ where: { propertyId }, orderBy: { createdAt: "desc" }, take: 100, select: SHARE_VIEW_SELECT }),
+  const [active, inactive, ctx] = await Promise.all([
+    prisma.propertyPhotoShare.findMany({
+      where: { propertyId, revokedAt: null, expiresAt: { gt: now } }, orderBy: { createdAt: "desc" }, select: SHARE_VIEW_SELECT,
+    }),
+    prisma.propertyPhotoShare.findMany({
+      where: { propertyId, OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }] },
+      orderBy: { createdAt: "desc" }, take: INACTIVE_SHARES_SHOWN, select: SHARE_VIEW_SELECT,
+    }),
     shareViewContext(canManage),
   ]);
+  const rows = [...active, ...inactive].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return { shares: rows.map((r) => toShareView(r, now, ctx)), canManage, configured: ctx.configured };
 }

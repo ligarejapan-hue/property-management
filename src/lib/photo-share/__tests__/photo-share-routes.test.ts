@@ -51,6 +51,7 @@ vi.mock("@/lib/prisma", () => {
       create: vi.fn(), update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })),
     },
     companyProfile: { findUnique: vi.fn(async () => null) },
+    $queryRaw: vi.fn(async () => [{ id: "locked" }]),
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { default: db };
@@ -70,6 +71,7 @@ import { GPS_MARK, jpegWithGps } from "./fixtures";
 
 type Fn = ReturnType<typeof vi.fn>;
 const pm = prismaMock as never as {
+  $queryRaw: Fn;
   property: { findUnique: Fn };
   propertyPhoto: { findMany: Fn };
   propertyPhotoShare: { findUnique: Fn; findMany: Fn; findFirst: Fn; findUniqueOrThrow: Fn; create: Fn; update: Fn; updateMany: Fn };
@@ -127,6 +129,8 @@ beforeEach(() => {
   storage.read.mockImplementation(async () => ({ body: jpegWithGps(6), contentType: "image/jpeg", size: 100 }));
   pm.property.findUnique.mockResolvedValue(propertyRow);
   pm.propertyPhotoShare.findUnique.mockResolvedValue(openShare());
+  pm.$queryRaw.mockResolvedValue([{ id: PROPERTY_ID }]);
+  pm.propertyPhotoShare.findMany.mockResolvedValue([]);
 });
 
 describe("公開ページ /photos/<トークン>", () => {
@@ -300,7 +304,7 @@ describe("社内のまとめてダウンロード", () => {
 describe("共有リンクを作る・一覧", () => {
   beforeEach(() => {
     pm.propertyPhoto.findMany.mockResolvedValue([photo(PHOTO_1, KEY_1), photo(PHOTO_2, KEY_2)]);
-    pm.propertyPhotoShare.create.mockImplementation(async (args: { data: Record<string, unknown> }) => shareRow({ publicId: args.data.publicId, title: args.data.title, expiresAt: args.data.expiresAt }));
+    pm.propertyPhotoShare.create.mockImplementation(async (args: { data: Record<string, unknown> }) => shareRow({ publicId: args.data.publicId, title: args.data.title, expiresAt: args.data.expiresAt, _count: { items: (args.data.items as { create: unknown[] }).create.length } }));
   });
 
   it("作る: 題名・日数・写真が入り、URL と案内文が返る・監査にトークンも URL も残さない", async () => {
@@ -345,7 +349,7 @@ describe("共有リンクを作る・一覧", () => {
   });
 
   it("一覧: 見るだけの人には URL・案内文・メモを返さない", async () => {
-    pm.propertyPhotoShare.findMany.mockResolvedValue([shareRow()]);
+    pm.propertyPhotoShare.findMany.mockResolvedValueOnce([shareRow()]).mockResolvedValueOnce([]).mockResolvedValueOnce([shareRow()]).mockResolvedValueOnce([]);
     session.perms = [{ resource: "property", action: "read" }];
     const ro = await (await sharesGET(new Request("http://x"), pctx)).json();
     expect(ro.canManage).toBe(false);
@@ -360,10 +364,68 @@ describe("共有リンクを作る・一覧", () => {
   });
 
   it("一覧: 期限切れ・無効のリンクの URL は出さない", async () => {
-    pm.propertyPhotoShare.findMany.mockResolvedValue([shareRow({ expiresAt: new Date(Date.now() - 1) }), shareRow({ revokedAt: new Date() })]);
+    pm.propertyPhotoShare.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([shareRow({ expiresAt: new Date(Date.now() - 1) }), shareRow({ revokedAt: new Date() })]);
     const body = await (await sharesGET(new Request("http://x"), pctx)).json();
     expect(body.shares.map((s: { state: string }) => s.state)).toEqual(["expired", "revoked"]);
     expect(body.shares.every((s: { url: string | null }) => s.url === null)).toBe(true);
+  });
+});
+
+describe("物件を押さえて確かめ直す・一覧で使えるリンクを隠さない(@codex #823 P2)", () => {
+  beforeEach(() => {
+    pm.propertyPhoto.findMany.mockResolvedValue([photo(PHOTO_1, KEY_1), photo(PHOTO_2, KEY_2)]);
+    pm.propertyPhotoShare.create.mockImplementation(async (args: { data: { items: { create: unknown[] } } }) => shareRow({ _count: { items: args.data.items.create.length } }));
+    pm.propertyPhotoShare.findFirst.mockResolvedValue({ id: SHARE_ID, title: null, memo: null, revokedAt: null, items: [{ photoId: PHOTO_1 }] });
+  });
+
+  it("作る: 写真を読み直すあいだに担当から外れたら 403(作らない)", async () => {
+    pm.$queryRaw.mockResolvedValue([]);
+    expect((await sharesPOST(json("POST", { photoIds: [PHOTO_1], days: 7 }), pctx)).status).toBe(403);
+    expect(pm.propertyPhotoShare.create).not.toHaveBeenCalled();
+  });
+
+  it("作る: そのあいだにアーカイブされたら 422", async () => {
+    pm.property.findUnique.mockResolvedValueOnce(propertyRow).mockResolvedValueOnce({ isArchived: true });
+    expect((await sharesPOST(json("POST", { photoIds: [PHOTO_1], days: 7 }), pctx)).status).toBe(422);
+    expect(pm.propertyPhotoShare.create).not.toHaveBeenCalled();
+  });
+
+  it("作る: そのあいだに消えた写真は入れない(数を返す)", async () => {
+    pm.propertyPhoto.findMany
+      .mockResolvedValueOnce([photo(PHOTO_1, KEY_1), photo(PHOTO_2, KEY_2)])
+      .mockResolvedValueOnce([{ id: PHOTO_2 }]);
+    const body = await (await sharesPOST(json("POST", { photoIds: [PHOTO_1, PHOTO_2], days: 7 }), pctx)).json();
+    expect(pm.propertyPhotoShare.create.mock.calls[0][0].data.items.create).toEqual([{ photoId: PHOTO_2, sortOrder: 0 }]);
+    expect(body.skipped).toBe(1);
+  });
+
+  it("延ばす・作り直す・無効にする も押さえた中で確かめ直す(外れていれば 403・書かない)", async () => {
+    pm.$queryRaw.mockResolvedValue([]);
+    for (const b of [{ action: "extend", days: 7 }, { action: "rotate", days: 7 }, { action: "revoke" }]) {
+      expect((await sharePATCH(json("PATCH", b), sctx)).status, b.action).toBe(403);
+    }
+    expect(pm.propertyPhotoShare.updateMany).not.toHaveBeenCalled();
+    expect(pm.propertyPhotoShare.create).not.toHaveBeenCalled();
+  });
+
+  it("アーカイブした物件: 無効にはできる・延ばす/作り直すは 422", async () => {
+    pm.property.findUnique.mockImplementation(async (args: { select: Record<string, unknown> }) => (Object.keys(args.select).length === 1 ? { isArchived: true } : propertyRow));
+    pm.propertyPhotoShare.findUniqueOrThrow.mockResolvedValue(shareRow({ revokedAt: new Date() }));
+    expect((await sharePATCH(json("PATCH", { action: "revoke" }), sctx)).status).toBe(200);
+    expect((await sharePATCH(json("PATCH", { action: "extend", days: 7 }), sctx)).status).toBe(422);
+    expect((await sharePATCH(json("PATCH", { action: "rotate", days: 7 }), sctx)).status).toBe(422);
+  });
+
+  it("一覧: 使えるリンクは件数で切らない・期限切れ/無効は新しい50件まで", async () => {
+    const actives = Array.from({ length: 120 }, (_, i) => shareRow({ id: `a${i}`, createdAt: new Date(Date.now() - i * 1000) }));
+    pm.propertyPhotoShare.findMany.mockResolvedValueOnce(actives).mockResolvedValueOnce([shareRow({ id: "old", revokedAt: new Date(), createdAt: new Date(0) })]);
+    const body = await (await sharesGET(new Request("http://x"), pctx)).json();
+    expect(body.shares).toHaveLength(121);
+    const [activeArgs, inactiveArgs] = pm.propertyPhotoShare.findMany.mock.calls.map((c) => c[0]);
+    expect(activeArgs.take).toBeUndefined();
+    expect(activeArgs.where).toEqual(expect.objectContaining({ propertyId: PROPERTY_ID, revokedAt: null }));
+    expect(inactiveArgs.take).toBe(50);
+    expect(body.shares.at(-1).id).toBe("old");
   });
 });
 

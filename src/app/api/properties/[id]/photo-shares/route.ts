@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
 import { ApiError, handleApiError, parseJsonBody } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
-import { requirePropertyPhotos } from "@/lib/photo-share/guard";
+import { requirePropertyPhotos, withPropertyShareLock } from "@/lib/photo-share/guard";
 import {
   batchLimitError, normalizeShareMemo, normalizeShareTitle, PHOTO_BATCH_MAX_COUNT, PHOTO_SHARE_DEFAULT_DAYS, PHOTO_SHARE_MAX_DAYS,
   photoShareExpiresAt,
@@ -58,19 +57,26 @@ export async function POST(request: Request, ctx: Ctx) {
     const limit = batchLimitError(picked.ids.length, picked.totalBytes);
     if (limit) throw new ApiError(413, limit, "PHOTO_BATCH_TOO_LARGE");
     const now = new Date();
-    const row = await prisma.propertyPhotoShare.create({
-      data: {
-        propertyId, publicId: newPhotoSharePublicId(), title: title.value, memo: memo.value,
-        expiresAt: photoShareExpiresAt(now, body.days), createdById: session.id,
-        items: { create: picked.ids.map((photoId, i) => ({ photoId, sortOrder: i })) },
-      },
-      select: SHARE_VIEW_SELECT,
+    // 写真を読み直すあいだに担当から外された・アーカイブされた・写真が消えた場合に備え、物件を押さえて確かめ直してから作る(@codex #823 P2)。
+    const row = await withPropertyShareLock(session, propertyId, { allowArchived: false }, async (tx) => {
+      const alive = new Set((await tx.propertyPhoto.findMany({ where: { propertyId, id: { in: picked.ids } }, select: { id: true } })).map((p) => p.id));
+      const ids = picked.ids.filter((id) => alive.has(id));
+      if (ids.length === 0) throw new ApiError(422, "渡せる写真がありません(写真が削除されました)", "NO_SHAREABLE_PHOTO");
+      return tx.propertyPhotoShare.create({
+        data: {
+          propertyId, publicId: newPhotoSharePublicId(), title: title.value, memo: memo.value,
+          expiresAt: photoShareExpiresAt(now, body.days), createdById: session.id,
+          items: { create: ids.map((photoId, i) => ({ photoId, sortOrder: i })) },
+        },
+        select: SHARE_VIEW_SELECT,
+      });
     });
+    const skipped = new Set(body.photoIds).size - row._count.items;
     await writeAuditLog({
       userId: session.id, action: "photo_share_create", targetTable: "property_photo_shares", targetId: row.id,
-      detail: { propertyId, count: picked.ids.length, skipped: picked.skipped, days: body.days, expiresAt: row.expiresAt.toISOString(), result: "ok" },
+      detail: { propertyId, count: row._count.items, skipped, days: body.days, expiresAt: row.expiresAt.toISOString(), result: "ok" },
     });
-    const result: PhotoShareCreateResult = { share: toShareView(row, now, view), skipped: picked.skipped };
+    const result: PhotoShareCreateResult = { share: toShareView(row, now, view), skipped };
     return NextResponse.json(result, { status: 201, headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
