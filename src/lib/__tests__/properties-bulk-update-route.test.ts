@@ -302,3 +302,26 @@ describe("POST /api/properties/bulk-update — 所有者が入っていない物
     expect(pm.property.count).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/properties/bulk-update — 操作の記録(2026-12-09)", () => {
+  it("件数と変更後の値だけを足す(担当者は id・氏名や住所は入れない)", async () => {
+    const { writeAuditLog } = await import("@/lib/audit");
+    pm.property.findMany.mockResolvedValue([
+      { id: VALID_IDS[0], caseStatus: "new_case", registryStatus: "unconfirmed", dmStatus: "hold", assignedTo: null },
+      { id: VALID_IDS[1], caseStatus: "new_case", registryStatus: "unconfirmed", dmStatus: "hold", assignedTo: null },
+    ]);
+    pm.property.updateMany.mockResolvedValue({ count: 2 });
+    const res = await POST(makeRequest({ propertyIds: VALID_IDS, updates: { assignedTo: ASSIGNEE_ID } }));
+    expect(res.status).toBe(200);
+    const call = (writeAuditLog as unknown as Mock).mock.calls.at(-1)![0];
+    expect(call.action).toBe("bulk_update");
+    expect(call.detail).toEqual({ propertyIds: VALID_IDS, updatedFields: ["assignedTo"], count: 2, values: { assignedTo: ASSIGNEE_ID } });
+  });
+  it("担当者を外したときは null を残す", async () => {
+    const { writeAuditLog } = await import("@/lib/audit");
+    pm.property.findMany.mockResolvedValue([{ id: VALID_IDS[0], caseStatus: "new_case", registryStatus: "unconfirmed", dmStatus: "hold", assignedTo: ASSIGNEE_ID }]);
+    pm.property.updateMany.mockResolvedValue({ count: 1 });
+    await POST(makeRequest({ propertyIds: [VALID_IDS[0]], updates: { assignedTo: null } }));
+    expect((writeAuditLog as unknown as Mock).mock.calls.at(-1)![0].detail.values).toEqual({ assignedTo: null });
+  });
+});

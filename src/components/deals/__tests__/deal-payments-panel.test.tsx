@@ -34,8 +34,26 @@ const calcOf = (d: DealView) => computeDealCalc(d, rateRows, DEFAULT_PROPERTY_KI
 const ACC: BankAccount = { bankName: "見本銀行", branchName: "本店", accountType: "ordinary", accountNumber: "1234567", accountHolder: "ミホン タロウ" };
 const SELF_ACC: BankAccount = { bankName: "自社銀行", branchName: "駅前支店", accountType: "current", accountNumber: "7654321", accountHolder: "カクウフドウサン" };
 const tr = (account: BankAccount = ACC): PaymentEntry => ({ method: "transfer", account });
-const render = (d: DealView, self: BankAccount = SELF_ACC) =>
-  renderToStaticMarkup(<DealPaymentsPanel deal={d} calc={calcOf(d)} selfAccount={self} onSaved={async () => {}} />);
+const render = (d: DealView, self: BankAccount = SELF_ACC, known = true) =>
+  renderToStaticMarkup(<DealPaymentsPanel deal={d} calc={calcOf(d)} selfAccount={self} selfAccountKnown={known} onSaved={async () => {}} />);
+
+describe("自社が受け取るお金の口座が空のときの注記(2026-12-09)", () => {
+  const d = { ...base, payments: { brokerageSeller: { method: "transfer" as const, account: EMPTY_BANK_ACCOUNT } } };
+  it("取引の設定の口座が空なら「入っていません」と出す(自社の口座を使うとは言わない)", () => {
+    const html = render(d, EMPTY_BANK_ACCOUNT);
+    expect(html).toContain("取引の設定に自社の口座が入っていません");
+    expect(html).not.toContain("空欄のときは自社の口座");
+  });
+  it("設定の口座が分からない人(編集できない・読み込み前)には、どちらも出さない", () => {
+    const html = render(d, EMPTY_BANK_ACCOUNT, false);
+    expect(html).not.toContain("取引の設定に自社の口座が入っていません");
+    expect(html).not.toContain("空欄のときは自社の口座");
+  });
+  it("設定の口座が銀行名なしでも、実際に使う口座と同じく「使います」と出す(判定をそろえる)", () => {
+    const html = render(d, { ...EMPTY_BANK_ACCOUNT, accountNumber: "7654321" });
+    expect(html).toContain("空欄のときは自社の口座(7654321)を使います");
+  });
+});
 
 describe("お金の受け渡しのタブ(2026-11-16)", () => {
   it("いちばん上に払う人ごとの合計(振込・現金・未定)を出す(11-20 発注者)", () => {

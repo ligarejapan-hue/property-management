@@ -471,6 +471,21 @@ export interface PasteImportReviewProps {
   buildingChoice?: BuildingChoice;
   /** 渡したときだけ、区分マンションの建物名に棟の候補を出す。 */
   onBuildingChoiceChange?: (c: BuildingChoice) => void;
+
+  /**
+   * 伏せた「住所」の値を物件の住所に入れる(2026-12-09 発注者)。呼び出し側は住所を入れたあと、
+   * 新しい住所で重複の見直し(査定ナンバーの無い依頼の同じ内容の確認を含む)をやり直す。
+   * 渡さなければボタンを出さない。
+   */
+  onUseWithheldAsAddress?: (value: string) => void;
+}
+
+/**
+ * 「住所」だけの見出し(■住所：・【住所】など)か。⚠「住所」単独は自動では物件の住所にしない
+ * (お客様の住所と紛れるため・label-dictionary.ts)。人がボタンで選んだときだけ物件の住所に入れる。
+ */
+export function isPlainAddressLabel(label: string): boolean {
+  return label.replace(/[\s■□◆◇●○◎・【】［］\[\]〔〕（）()：:]/g, "") === "住所";
 }
 
 export function PasteImportReview({
@@ -505,6 +520,7 @@ export function PasteImportReview({
   readOnly,
   buildingChoice,
   onBuildingChoiceChange,
+  onUseWithheldAsAddress,
 }: PasteImportReviewProps) {
   const pValues = propertyValues ?? defaultPropertyValues(draft);
   const oValues = ownerValues ?? defaultOwnerValues(draft);
@@ -818,6 +834,17 @@ export function PasteImportReview({
               {notToOwnerNote.map((w, i) => (
                 <li key={`${i}-${w.label}`}>
                   {w.label}: {w.value}
+                  {onUseWithheldAsAddress && !readOnly && isPlainAddressLabel(w.label) && w.value.trim() !== "" && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-action="use-as-property-address"
+                      onClick={() => onUseWithheldAsAddress(w.value.trim())}
+                      className="ml-2"
+                    >
+                      物件の住所にする
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -308,14 +308,16 @@ function PasteImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
    *   既存と一致しても警告が出ない(@codex PR#414 6巡目 ②③)。
    * ⚠所有者も同じ。読み取りが崩れた氏名を正しい氏名に直した瞬間こそ候補が要る。
    */
-  const recheckDuplicates = useCallback(async (): Promise<PasteRecheckResponse | null> => {
+  const recheckDuplicates = useCallback(async (override?: { address?: string }): Promise<PasteRecheckResponse | null> => {
     if (!propertyValues) return null;
+    // 画面の値より新しい住所(ボタンで入れた直後など)があれば、それで見直す。
+    const address = override?.address ?? propertyValues.address;
     try {
       const res = await fetch("/api/import/paste/recheck", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          address: propertyValues.address,
+          address,
           lotNumber: propertyValues.lotNumber,
           externalLinkKey,
           // ⚠**link(既存の所有者に紐付ける)のときも氏名で引く**
@@ -381,6 +383,15 @@ function PasteImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
       return null;
     }
   }, [propertyValues, ownerValues, ownerMode, applySameContent, externalLinkKey, linkedOwner]);
+
+  /**
+   * 伏せた「住所」を物件の住所に入れる(2026-12-09 発注者)。入れた住所で重複の見直しをやり直す
+   * (査定ナンバーの無い依頼の「同じ内容の物件」の確認も)。⚠画面の値はまだ前の住所なので、入れた住所を直接渡す。
+   */
+  const applyWithheldAddress = useCallback((value: string) => {
+    handlePropertyFieldChange("address", value);
+    void recheckDuplicates({ address: value });
+  }, [handlePropertyFieldChange, recheckDuplicates]);
 
   const handleRegister = useCallback(async () => {
     if (!draft || !propertyValues || !ownerValues) return;
@@ -771,6 +782,7 @@ function PasteImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
               resetSameContentConfirm();
             }}
             onDuplicateInputBlur={() => { void recheckDuplicates(); }}
+            onUseWithheldAsAddress={applyWithheldAddress}
             recheckError={recheckError}
             duplicates={duplicates ?? undefined}
             similar={similar}

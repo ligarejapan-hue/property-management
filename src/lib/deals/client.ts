@@ -25,19 +25,50 @@ export class DealApiError extends Error {
   }
 }
 
+/**
+ * 処理の前で落ちた失敗(本文が JSON でない 5xx・つながらない)の文(2026-12-09 発注者)。
+ * 本番の入れ替え(再起動)の数秒に当たると、こうなる(12/9 は反映中に取引の書類が「通信に失敗しました」とだけ出た)。
+ */
+export const SERVER_BUSY_MESSAGE = "サーバーの更新中かもしれません。少し待ってからもう一度お試しください。";
+/** 読み込み(GET)だけ、処理の前で落ちた失敗をこの間隔でやり直す(3回まで)。 */
+export const GET_RETRY_DELAYS_MS = [500, 1000, 2000] as const;
+/** 待ち方(テストで差し替える)。 */
+export const retryTiming = { sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+
+/**
+ * 発行・保存などの書き込みは自動でやり直さない: 書類の発行は送るたびに新しい版を作るので、
+ * 処理が済んでいたのに応答だけ届かなかった場合に二重に発行してしまう(中継の 502/504 は区別できない)。
+ */
 async function call<T>(url: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const form = init?.body instanceof FormData;
-  const res = await fetch(url, {
-    method: init?.method ?? "GET",
-    // FormData はブラウザに区切り付きの Content-Type を付けさせる。
-    headers: init?.body !== undefined && !form ? { "Content-Type": "application/json" } : undefined,
-    body: init?.body === undefined ? undefined : form ? (init.body as FormData) : JSON.stringify(init.body),
-  });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new DealApiError(res.status, body?.error?.code ?? "ERROR", body?.error?.message ?? "通信に失敗しました。もう一度お試しください。");
+  const method = init?.method ?? "GET";
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = method === "GET" && attempt < GET_RETRY_DELAYS_MS.length;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        // FormData はブラウザに区切り付きの Content-Type を付けさせる。
+        headers: init?.body !== undefined && !form ? { "Content-Type": "application/json" } : undefined,
+        body: init?.body === undefined ? undefined : form ? (init.body as FormData) : JSON.stringify(init.body),
+      });
+    } catch {
+      // つながらない(fetch が投げる)。
+      if (canRetry) { await retryTiming.sleep(GET_RETRY_DELAYS_MS[attempt]); continue; }
+      throw new DealApiError(0, "NETWORK", SERVER_BUSY_MESSAGE);
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      // 処理の中の失敗は必ず JSON の本文で返る(handleApiError)。本文が無い 5xx は、処理の前で落ちたもの。
+      const beforeHandler = res.status >= 500 && !body?.error;
+      if (beforeHandler && canRetry) { await retryTiming.sleep(GET_RETRY_DELAYS_MS[attempt]); continue; }
+      throw new DealApiError(
+        res.status, body?.error?.code ?? "ERROR",
+        body?.error?.message ?? (beforeHandler ? SERVER_BUSY_MESSAGE : "通信に失敗しました。もう一度お試しください。"),
+      );
+    }
+    return body as T;
   }
-  return body as T;
 }
 
 export interface DealOptions {
@@ -45,6 +76,8 @@ export interface DealOptions {
   selfParty: { name: string; representative: string | null; address: string | null; phone: string | null };
   /** 取引の設定の自社の口座(お金の受け渡しの初期値)。 */
   selfBankAccount: BankAccount;
+  /** selfBankAccount が取引の設定のとおりか(取引を編集できる人だけ true)。 */
+  selfBankAccountKnown?: boolean;
 }
 export interface UserOption { id: string; name: string; role: string }
 export interface RateTableView { id: string; kind: string; validFrom: string; validTo: string | null; content: unknown; updatedAt: string }

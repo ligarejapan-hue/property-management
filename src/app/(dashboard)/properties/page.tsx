@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense, type ChangeEvent } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { bulkChangeConfirm, type BulkChange } from "@/lib/properties/bulk-change-confirm";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
@@ -390,6 +392,8 @@ function PropertiesPageInner() {
     setPageState(updater);
   }, []);
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  // まとめて変更は、選んだあと確認の小窓で「変更する」を押してから送る(2026-12-09 発注者)。
+  const [pendingBulk, setPendingBulk] = useState<BulkChange | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
   // 新規登録の途中で別のメニューへ移って戻ったら、小窓を開き直す(設計書 2026-10-13 §3-3)。
   const newPropertyDraftExists = useDraftExists(draftKey("new-property:properties"));
@@ -1063,7 +1067,7 @@ function PropertiesPageInner() {
     setBulkDeleting(false);
   };
 
-  const handleBulkUpdate = async (updates: Record<string, unknown>) => {
+  const handleBulkUpdate = async (updates: BulkChange) => {
     if (selectedIds.size === 0 || searchPending) return;
     setBulkUpdating(true);
     try {
@@ -1076,6 +1080,14 @@ function PropertiesPageInner() {
       setBulkUpdating(false);
     }
   };
+  // プルダウンで選んだら、表示を「…変更...」に戻してから確認を出す(キャンセルなら何も変えない)。
+  const askBulkUpdate = (e: ChangeEvent<HTMLSelectElement>, toChange: (v: string) => BulkChange) => {
+    const v = e.target.value;
+    e.target.value = "";
+    if (!v || selectedIds.size === 0 || searchPending) return;
+    setPendingBulk(toChange(v));
+  };
+  const pendingBulkText = pendingBulk ? bulkChangeConfirm(pendingBulk, selectedIds.size, users) : null;
 
   return (
     <div>
@@ -1226,6 +1238,22 @@ function PropertiesPageInner() {
       )}
 
       <DmBatchConfirmModal open={dmConfirmOpen} onClose={() => setDmConfirmOpen(false)} />
+
+      {/* まとめて変更の確認(件数と変更後の値・2026-12-09)。「変更する」で初めて送る。 */}
+      {pendingBulk && pendingBulkText && (
+        <ConfirmDialog
+          title={pendingBulkText.title}
+          message={pendingBulkText.message}
+          confirmLabel="変更する"
+          confirmVariant="primary"
+          busy={bulkUpdating}
+          onCancel={() => setPendingBulk(null)}
+          onConfirm={() => {
+            const change = pendingBulk;
+            void handleBulkUpdate(change).finally(() => setPendingBulk(null));
+          }}
+        />
+      )}
 
       {saleDmDialogOpen && (
         <SaleDmCreateCampaignDialog
@@ -1708,12 +1736,8 @@ function PropertiesPageInner() {
           )}
           <select
             disabled={bulkUpdating || searchPending}
-            onChange={(e) => {
-              if (e.target.value) {
-                handleBulkUpdate({ caseStatus: e.target.value });
-                e.target.value = "";
-              }
-            }}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ caseStatus: v }))}
+            aria-label="案件ステータスをまとめて変更"
             className="rounded-md border border-gray-300 px-2 py-1 text-xs"
           >
             <option value="">案件ステータス変更...</option>
@@ -1723,12 +1747,8 @@ function PropertiesPageInner() {
           </select>
           <select
             disabled={bulkUpdating || searchPending}
-            onChange={(e) => {
-              if (e.target.value) {
-                handleBulkUpdate({ dmStatus: e.target.value });
-                e.target.value = "";
-              }
-            }}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ dmStatus: v }))}
+            aria-label="DM判断をまとめて変更"
             className="rounded-md border border-gray-300 px-2 py-1 text-xs"
           >
             <option value="">DM判断変更...</option>
@@ -1740,13 +1760,7 @@ function PropertiesPageInner() {
               API(bulk-update の assignedTo)は前からあった。null=担当者を外す。 */}
           <select
             disabled={bulkUpdating || searchPending}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) {
-                handleBulkUpdate({ assignedTo: v === BULK_UNASSIGN ? null : v });
-                e.target.value = "";
-              }
-            }}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ assignedTo: v === BULK_UNASSIGN ? null : v }))}
             aria-label="担当者をまとめて変更"
             className="rounded-md border border-gray-300 px-2 py-1 text-xs"
           >
