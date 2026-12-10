@@ -2622,3 +2622,51 @@ describe("GET correction-candidates: P2 (#139 二次回帰) hasReachableProperty
     expect(c.id).toBe(OWNER_ID);
   });
 });
+
+// 2026-12-11 発注者: 画面で作った所有者(取り込みの行が0件)も孤立タブの削除候補(アーカイブ)にする。
+// 取り込みの行が2件以上・失敗の行はアーカイブの判定(checkOwnerArchiveSafety)で止まるので候補にしない。
+describe("GET correction-candidates: 取り込みの行の件数と削除候補", () => {
+  const OID = "11111111-1111-4111-8111-111111111111";
+  const row = (status: string, n: number) => ({ createdId: OID, rowNumber: n, status, job: { fileName: "test.csv" } });
+  const pick = async () => {
+    const res = await GET(makeRequest("orphan"));
+    const json = await res.json();
+    return (json.candidates as { id: string; recommendedAction: string; blockReasons: string[] }[]).find((c) => c.id === OID);
+  };
+
+  it("0件(画面で作った所有者)・住所あり・孤立 → delete_candidate", async () => {
+    pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: "架空の住所1-1" })]);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    const c = await pick();
+    expect(c?.recommendedAction).toBe("delete_candidate");
+    expect(c?.blockReasons).toContain("import_source_unknown");
+  });
+
+  it("0件でも住所が無ければ delete_candidate にしない", async () => {
+    pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: null })]);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    expect((await pick())?.recommendedAction).not.toBe("delete_candidate");
+  });
+
+  it("1件で成功 → delete_candidate(今までどおり)", async () => {
+    pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: "架空の住所1-1" })]);
+    pm.importJobRow.findMany.mockResolvedValue([row("success", 1)]);
+    expect((await pick())?.recommendedAction).toBe("delete_candidate");
+  });
+
+  it("1件で失敗 → review", async () => {
+    pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: "架空の住所1-1" })]);
+    pm.importJobRow.findMany.mockResolvedValue([row("error", 1)]);
+    const c = await pick();
+    expect(c?.recommendedAction).toBe("review");
+    expect(c?.blockReasons).toContain("import_row_not_success");
+  });
+
+  it("2件以上(成功が含まれても) → review + import_source_ambiguous", async () => {
+    pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: "架空の住所1-1" })]);
+    pm.importJobRow.findMany.mockResolvedValue([row("success", 1), row("success", 2)]);
+    const c = await pick();
+    expect(c?.recommendedAction).toBe("review");
+    expect(c?.blockReasons).toContain("import_source_ambiguous");
+  });
+});

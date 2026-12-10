@@ -44,7 +44,7 @@ import { deleteEditLocksFor } from "@/lib/edit-lock/service";
 //   - PropertyOwner.count === 0
 //   - ChangeLog なし / version === 1（→ not_delete_candidate）
 //   - note 空 / externalLinkKey 空
-//   - owner_csv ImportJobRow が 1件かつ status=success
+//   - owner_csv ImportJobRow が 0件(画面で作った所有者・2026-12-11〜)か 1件かつ status=success(2件以上・失敗は止める)
 //
 // 実行パスでは transaction 内で再評価する（candidate API 時点と乖離する可能性に対処）。
 // AuditLog / ChangeLog は dryRun=false の成功時のみ書き込む。

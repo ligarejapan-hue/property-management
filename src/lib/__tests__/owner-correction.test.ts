@@ -549,16 +549,41 @@ describe("checkOwnerArchiveSafety", () => {
     if (!r.ok) expect(r.reasons).toContain("not_delete_candidate");
   });
 
-  it("importRowCount=0 → import_source_unsafe", () => {
-    const r = checkOwnerArchiveSafety({ ...baseOk, importRowCount: 0 });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reasons).toContain("import_source_unsafe");
+  // 2026-12-11 発注者: 画面で作った所有者(取り込みの行が0件)もアーカイブできる。
+  it("importRowCount=0(画面で作った所有者)は通す", () => {
+    expect(checkOwnerArchiveSafety({ ...baseOk, importRowCount: 0, importRowSuccess: false })).toEqual({ ok: true });
+  });
+
+  it("importRowCount=0 でも、ほかの条件(物件・メモ・住所なし・変更履歴)は今までどおり止める", () => {
+    const base0 = { ...baseOk, importRowCount: 0, importRowSuccess: false };
+    for (const [patch, reason] of [
+      [{ propertyOwnerCount: 1 }, "property_owner_exists"],
+      [{ ownerMemoCount: 1 }, "owner_memo_exists"],
+      [{ addressMissing: true }, "address_missing"],
+      [{ changeLogCount: 1 }, "not_delete_candidate"],
+      [{ version: 2 }, "not_delete_candidate"],
+      [{ hasNote: true }, "note_exists"],
+      [{ hasExternalLinkKey: true }, "external_link_key_exists"],
+    ] as const) {
+      const r = checkOwnerArchiveSafety({ ...base0, ...patch });
+      expect(r.ok, reason).toBe(false);
+      if (!r.ok) {
+        expect(r.reasons).toContain(reason);
+        expect(r.reasons).not.toContain("import_source_unsafe");
+      }
+    }
   });
 
   it("importRowCount>1 → import_source_unsafe", () => {
     const r = checkOwnerArchiveSafety({ ...baseOk, importRowCount: 2 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reasons).toContain("import_source_unsafe");
+  });
+
+  it("importRowCount>1 は成功の印があっても import_source_unsafe", () => {
+    const r = checkOwnerArchiveSafety({ ...baseOk, importRowCount: 3, importRowSuccess: true });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reasons).toEqual(["import_source_unsafe"]);
   });
 
   it("importRowSuccess=false → import_source_unsafe", () => {

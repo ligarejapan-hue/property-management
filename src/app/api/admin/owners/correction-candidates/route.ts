@@ -221,6 +221,11 @@ export async function GET(request: NextRequest) {
             orderBy: { createdAt: "asc" },
           })
         : [];
+    // 取り込みの行の件数(2件以上=取込元を一意に決められない=アーカイブの判定と同じく削除候補にしない)。
+    const importRowCountMap = new Map<string, number>();
+    for (const r of importRows) {
+      importRowCountMap.set(r.createdId!, (importRowCountMap.get(r.createdId!) ?? 0) + 1);
+    }
     // 同一 Owner に複数行あれば最初の success 行を優先し、なければ最初の行を使用
     const importRowMap = new Map<
       string,
@@ -272,9 +277,11 @@ export async function GET(request: NextRequest) {
       if (owner.version > 1) blockReasons.push("version_gt_1");
       if (owner.externalLinkKey) blockReasons.push("external_link_key_exists");
       if (owner.note) blockReasons.push("note_exists");
+      const importRowCount = importRowCountMap.get(owner.id) ?? 0;
       if (!importInfo) blockReasons.push("import_source_unknown");
       if (importInfo && importInfo.status !== "success")
         blockReasons.push("import_row_not_success");
+      if (importRowCount > 1) blockReasons.push("import_source_ambiguous");
 
       const isOrphan = propertyOwnerCount === 0;
       // Phase 2-B: 全角空白 / タブ等のみの address も「実質空欄」として扱う。
@@ -303,7 +310,13 @@ export async function GET(request: NextRequest) {
       let recommendedAction: RecommendedAction;
       if (hasSafeguard) {
         recommendedAction = "hold";
-      } else if (isOrphan && !isAddressNull && importInfo?.status === "success") {
+      } else if (
+        isOrphan &&
+        !isAddressNull &&
+        // 取り込みの行が0件(画面で作った所有者)も削除候補にする(アーカイブの判定 checkOwnerArchiveSafety と
+        // 同じ線・2026-12-11 発注者)。2件以上・失敗の行はアーカイブで止まるので候補にしない。
+        (importRowCount === 0 || (importRowCount === 1 && importInfo?.status === "success"))
+      ) {
         recommendedAction = "delete_candidate";
       } else {
         recommendedAction = "review";
