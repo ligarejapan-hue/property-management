@@ -20,28 +20,30 @@ case "$LABEL" in
 esac
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/latency-$LABEL-$(date +%Y%m%d-%H%M%S).tsv"
-printf 'time\tpath\thttp_code\tseconds\n' > "$OUT"
+printf 'time\tpath\thttp_code\tseconds\tcurl_exit\n' > "$OUT"
 
 echo "測定: $LABEL・${DURATION} 秒・${INTERVAL} 秒ごと → $OUT"
 END=$(( $(date +%s) + DURATION ))
 while [ "$(date +%s)" -lt "$END" ]; do
   for path in /api/health /login; do
-    # 10 秒で打ち切り(打ち切りは http_code=000 として失敗に数える)
-    r=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}\t%{time_total}' "$BASE_URL$path" || true)
+    # 10 秒で打ち切り。curl が失敗で終わったら(打ち切り・本文の途中切れなど)、
+    # 番号が 200 でも失敗に数える(curl_exit が 0 以外)
+    rc=0
+    r=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}\t%{time_total}' "$BASE_URL$path") || rc=$?
     [ -n "$r" ] || r=$'000\t10'
-    printf '%s\t%s\t%s\n' "$(date +%T)" "$path" "$r" >> "$OUT"
+    printf '%s\t%s\t%s\t%s\n' "$(date +%T)" "$path" "$r" "$rc" >> "$OUT"
   done
   sleep "$INTERVAL"
 done
 
 echo "==== まとめ($LABEL)・単位は秒 ===="
 for path in /api/health /login; do
-  awk -F'\t' -v p="$path" 'NR>1 && $2==p {print $4, $3}' "$OUT" | sort -n | awk -v p="$path" '
-    { t[NR]=$1; if ($2 != "200") bad++ }
+  awk -F'\t' -v p="$path" 'NR>1 && $2==p {print $4, $3, $5}' "$OUT" | sort -n | awk -v p="$path" '
+    { t[NR]=$1; if ($2 != "200" || $3 != "0") bad++ }
     END {
       if (NR == 0) { print p ": 記録なし"; exit }
       i50 = int((NR + 1) * 0.50); if (i50 < 1) i50 = 1
       i95 = int(NR * 0.95 + 0.999); if (i95 > NR) i95 = NR
-      printf "%-12s 回数=%d 中央値=%.3f 遅い方5%%=%.3f 最大=%.3f 200以外=%d\n", p, NR, t[i50], t[i95], t[NR], bad+0
+      printf "%-12s 回数=%d 中央値=%.3f 遅い方5%%=%.3f 最大=%.3f 失敗=%d\n", p, NR, t[i50], t[i95], t[NR], bad+0
     }'
 done
