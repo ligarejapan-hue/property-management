@@ -1,0 +1,4 @@
+# 文字起こし 試し運転の部品(/opt/pm-transcribe/venv にだけ入れる。本体の package.json とは無関係)
+# 版は固定。上げるときは docs/local-transcribe-trial.md の表も直す。
+faster-whisper==1.2.1
+ctranslate2==4.9.2

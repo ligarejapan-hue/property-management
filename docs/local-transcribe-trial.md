@@ -1,0 +1,195 @@
+# 商談の録音の文字起こし 試し運転(自社サーバー・無料のモデル)
+
+> 目的: 有料の AI を使わず、本番の VPS(4コア・メモリ 3.8GB・GPU なし)で文字起こしが
+> **実用の速さで・本体を遅くせずに**できるかを確かめる。機能(録音の画面・要点の整理・コメントへの反映)は
+> この結果を見てから決める。
+>
+> - 置き場は本体と切り離した `/opt/pm-transcribe` だけ。本体(`/opt/property-management`・package.json・DB)には触らない
+> - 本体のコードからは呼ばない。試しが終わったら置き場ごと消せる(→ [6. 消し方](#6-消し方))
+> - スクリプト: `scripts/transcribe-trial/`(`transcribe_trial.py`・`run-trial.sh`・`measure-latency.sh`・`requirements.txt`)
+> - 下の手順はすべて **VPS のコンソールで root として 1 行ずつ**貼る(Claude Code は VPS に入らない)
+
+## 1. 比べるモデル
+
+| 呼び名 | 入手先(Hugging Face) | ダウンロードの大きさ | ライセンス | 特徴 |
+|---|---|---|---|---|
+| `kotoba` | `kotoba-tech/kotoba-whisper-v2.0-faster`(版 `f44edd35`) | 約 1.52GB | 変換版の説明=MIT / 元の `kotoba-tech/kotoba-whisper-v2.0`=Apache-2.0 | 日本語向けに学習し直した軽い版(デコーダーが 2 層)。日本語の精度が良いと言われる本命 |
+| `small` | `Systran/faster-whisper-small`(版 `536b0662`) | 約 0.49GB | MIT(元の OpenAI Whisper も MIT) | いちばん軽い。速さの下限を見る |
+| `medium` | `Systran/faster-whisper-medium`(版 `08e178d4`) | 約 1.53GB | MIT(同上) | 汎用の中くらい。kotoba と精度・速さを比べる |
+
+- 合計 約 3.5GB。ファイルは FP16 で配られ、読み込むときに int8(CPU 向けの軽い形)に変えて使う。重みのメモリはファイルの約半分になるが、**実際のメモリの最大は実測で見る**
+- 版は `transcribe_trial.py` の `MODELS` で固定している(勝手に新しい版にならない)
+- ライセンス: どれも**社内での利用・商用利用は可**。kotoba は元が Apache-2.0 なので、配布するならそちらの条件(ライセンス文を添える)に合わせる。社内のサーバーで動かすだけなら配布にあたらない
+- ⚠ 未確認: kotoba の学習データ(ReazonSpeech など)の利用条件がモデルの利用に及ぶかは、モデルの説明には書かれていない。本採用の前に `https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0` の説明と学習データの条件を読む
+- 使う部品(`/opt/pm-transcribe/venv` にだけ入る): faster-whisper 1.2.1(MIT)・CTranslate2 4.9.2(MIT)・PyAV(BSD・同梱の FFmpeg は LGPL)・onnxruntime(MIT・無音の判定に使う。無音判定のモデル Silero VAD は faster-whisper に同梱=MIT)
+- 参考(今回のスクリプトでは試さない): **whisper.cpp**(MIT)用の `kotoba-tech/kotoba-whisper-v2.0-ggml`(Apache-2.0・約 1.52GB／軽い q5_0 は約 0.54GB)。モデルの説明にある Mac での比べ方では、長い音声で whisper.cpp のほうが faster-whisper より速かった(50 分の音声で 581 秒 対 2601 秒)。ただしサーバーでの組み立て(cmake・コンパイラ)が要るので、**faster-whisper が遅すぎたときの次の候補**にする
+
+## 2. 入れ方(1 行ずつ)
+
+時間帯: ダウンロード(約 3.5GB)と部品の取り込みがあるので、**使う人の少ない時間**に。
+
+### 2-0. 前提を見る
+
+```bash
+uname -m                              # x86_64 であること
+python3 --version                     # 3.12.x(Ubuntu 24.04)
+free -m                               # available が 2000 以上あること
+df -h /opt                            # 空きが 6GB 以上あること
+systemctl --version | head -1         # systemd 255 前後
+dpkg -l python3.12-venv 2>/dev/null | grep ^ii || echo "venv 部品なし(次で入れる)"
+```
+
+### 2-1. 置き場と専用ユーザーを作る
+
+```bash
+apt-get install -y python3-venv       # 2-0 で「venv 部品なし」と出たときだけ。入れたことを覚えておく(6. で外す)
+useradd --system --no-create-home --shell /usr/sbin/nologin pm-transcribe
+mkdir -p /opt/pm-transcribe/bin /opt/pm-transcribe/audio /opt/pm-transcribe/results /opt/pm-transcribe/hf
+chown pm-transcribe:pm-transcribe /opt/pm-transcribe/results /opt/pm-transcribe/hf
+chmod 700 /opt/pm-transcribe/results
+chown root:pm-transcribe /opt/pm-transcribe/audio && chmod 750 /opt/pm-transcribe/audio
+```
+
+### 2-2. スクリプトを取ってくる(GitHub から直接・本体の反映は不要)
+
+```bash
+REF=main    # マージ前に試すなら REF=chore/local-transcribe-trial
+for f in transcribe_trial.py run-trial.sh measure-latency.sh requirements.txt; do curl -fsSL "https://raw.githubusercontent.com/ligarejapan-hue/property-management/$REF/scripts/transcribe-trial/$f" -o "/opt/pm-transcribe/bin/$f" || echo "NG: $f"; done
+ls -l /opt/pm-transcribe/bin          # 4 つあること
+```
+
+### 2-3. Python の部品を入れる(本体とは別の箱)
+
+```bash
+python3 -m venv /opt/pm-transcribe/venv
+nice -n 19 /opt/pm-transcribe/venv/bin/pip install --no-cache-dir -r /opt/pm-transcribe/bin/requirements.txt
+/opt/pm-transcribe/venv/bin/python -c "import faster_whisper, ctranslate2; print(faster_whisper.__version__, ctranslate2.__version__)"   # 1.2.1 4.9.2
+```
+
+### 2-4. モデルを取ってくる(約 3.5GB・ここだけ外へ通信する)
+
+```bash
+sudo -u pm-transcribe env HF_HOME=/opt/pm-transcribe/hf nice -n 19 /opt/pm-transcribe/venv/bin/python -I /opt/pm-transcribe/bin/transcribe_trial.py download --model all
+du -sh /opt/pm-transcribe/hf /opt/pm-transcribe/venv    # 置き場の大きさ
+```
+
+### 2-5. 試しの録音を置く
+
+- **録音は参加者の了解を取ったもの**か、社内で模擬の商談を録ったものにする(中身は個人情報として扱う)
+- まず **10 分**の録音、良さそうなら **60 分**の録音。形式は m4a・mp3・wav など(スマホの録音のままでよい)
+- PC の PowerShell から送る(`<VPSの宛先>` はいつもの SSH の宛先):
+
+```powershell
+scp .\test-10min.m4a <VPSの宛先>:/opt/pm-transcribe/audio/
+```
+
+VPS 側で:
+
+```bash
+chown root:pm-transcribe /opt/pm-transcribe/audio/* && chmod 640 /opt/pm-transcribe/audio/*
+ls -l /opt/pm-transcribe/audio
+```
+
+## 3. 試し方
+
+文字起こしは `run-trial.sh` が次の枠の中で動かす:
+
+| 枠 | 中身 |
+|---|---|
+| メモリの上限 | `MemoryMax=1800M`・スワップ禁止(超えたら**この処理だけ**が止まる。本体は巻き込まない) |
+| CPU | `CPUQuota=200%`(4 コアのうち 2 コア分まで)・スレッド 2・`nice 19`(いちばん後回し)・ディスクは空いているときだけ |
+| 守り | 専用ユーザー `pm-transcribe`・**外へ通信しない**(PrivateNetwork)・本体のファイルは読めない・書けるのは results だけ |
+| 本文の扱い | 文字起こしの本文は `results/` のファイル(所有者だけ読める)にだけ書く。画面・ログには数字しか出さない |
+
+### 3-1. 本体の普段の速さ(文字起こしをしていないとき・5 分)
+
+```bash
+bash /opt/pm-transcribe/bin/measure-latency.sh before 300
+```
+
+### 3-2. 10 分の録音で 3 モデルを比べる
+
+**画面(SSH)を 2 つ**開く。1 つ目で文字起こし、2 つ目で同時に本体の速さを測る。
+
+1 つ目:
+
+```bash
+bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-10min.m4a
+```
+
+2 つ目(1 つ目を始めたらすぐ・文字起こしが終わるまでの長さを目安に。10 分録音なら 900 秒くらい):
+
+```bash
+bash /opt/pm-transcribe/bin/measure-latency.sh during-kotoba 900
+```
+
+ついでに見たいとき(3 つ目の画面・任意): `free -m`(available が 500 を切らないか)/ `systemd-cgtop`
+
+同じことを `small`・`medium` でも行う(ラベルを `during-small`・`during-medium` に)。**1 つずつ順番に**(同時に 2 つ動かさない)。
+
+### 3-3. 60 分の録音(10 分で一番良かったモデルだけ)
+
+10 分の結果の「1時間の録音なら」が 3 時間を超えるモデルは飛ばす。夜など使う人の少ない時間に:
+
+```bash
+bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-60min.m4a
+```
+
+途中で止めたいとき: 表示された名前で `systemctl stop pm-transcribe-trial-…`(本体には影響しない)。
+
+速さを上げて試したいとき(精度は少し落ちる): `BEAM_SIZE=1 bash /opt/pm-transcribe/bin/run-trial.sh …`
+
+## 4. 結果の見方
+
+### 4-1. 数字
+
+`run-trial.sh` の最後に出る:
+
+- **文字起こし … 秒(音声の長さの N 倍)** — N=1.0 なら 1 時間の録音に 1 時間。**1時間の録音なら** はこの比率で見込んだ時間
+- **メモリの最大** — この処理だけの最大(Python 側の計測)。続けて systemd が `Memory peak:`(枠全体の最大)を出す版もある。大きいほうを採る
+- `Finished with result: oom-kill` と出たら、メモリの上限に当たって止まった = そのモデルは今の枠では無理
+
+全部を並べる:
+
+```bash
+/opt/pm-transcribe/venv/bin/python -I /opt/pm-transcribe/bin/transcribe_trial.py summary
+```
+
+本体の速さ(`measure-latency.sh` の最後のまとめ):`中央値`・`遅い方5%`(20 回に 1 回くらいの遅さ)・`最大`・`200以外`(失敗の数)を、`before` と `during-…` で比べる。
+
+### 4-2. 中身(精度)
+
+```bash
+ls -l /opt/pm-transcribe/results
+less /opt/pm-transcribe/results/<日時>-kotoba.txt
+```
+
+- 本文は個人情報。**画面のコピーをチャットや Issue に貼らない**(数字のまとめだけ共有する)
+- 見るところ(商談の記録として大事なもの): **金額・日付・物件の所在(地名・番地)・人名・「はい/いいえ」の返事**。10 分の録音で、これらのうち正しく取れた数を数える
+- 無音のあとに同じ文が何度も出る・関係ない文が出る(Whisper 系の「作り話」)が無いかも見る
+
+## 5. 判断の目安
+
+| 見るもの | 採用できる | 条件付き(夜にまとめて・長さを区切る) | 採用しない |
+|---|---|---|---|
+| 1 時間の録音の処理時間 | 1 時間以内(倍率 1.0 以下) | 1〜3 時間(倍率 1.0〜3.0)= 夜のうちに終わる | 3 時間を超える(倍率 3.0 超)／その日のうちに出ない |
+| メモリの最大 | 1.2GB 以下 | 1.2〜1.6GB(本体の余裕を削る。同時に 1 本だけに限る) | 1.6GB 超、または oom-kill で止まった |
+| 本体の応答(`during` と `before` の比較) | 中央値の増え 0.1 秒以内・遅い方5% が 1 秒未満・`200以外`=0 | 遅い方5% が 1〜2 秒(夜だけ動かすなら可) | 遅い方5% が 2 秒以上、または `200以外` が 1 以上 |
+| 精度(10 分の録音) | 金額・日付・所在・人名の 9 割以上が正しい | 7〜9 割(担当が確かめる前提で直す量が多い) | 7 割未満 |
+
+- 4 つすべてが「採用できる」か「条件付き」なら、機能の設計に進む(条件付きのものは運用の約束にする)
+- 処理時間が「採用しない」でも精度が良い場合は、whisper.cpp(→ 1. の参考)で同じ試しをする価値がある
+- 参考値(モデルの説明より・Apple M2 Pro): kotoba を faster-whisper で 50 分の音声 → 約 43 分。このサーバーは 2 スレッドに絞るので、**これより遅くなる前提**で見る
+
+## 6. 消し方
+
+```bash
+systemctl list-units --all 'pm-transcribe-trial-*'      # 動いているものが無いこと(あれば systemctl stop で止める)
+rm -rf /opt/pm-transcribe                                # スクリプト・部品・モデル・録音・結果をまとめて消す
+userdel pm-transcribe
+apt-get remove -y python3-venv python3.12-venv           # 2-1 で入れたときだけ
+df -h /opt                                               # 空きが戻ったこと
+```
+
+- 本体・DB・nginx・timer には何も足していないので、消すのはこれだけ
+- 結果を残したいときは、消す前に `summary` の表(数字だけ)を控える
