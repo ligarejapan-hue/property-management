@@ -138,3 +138,17 @@ describe("@codex 3巡目: 計算の読み直しに失敗したら、古い計算
     expect(read(PAGE)).toMatch(/catch \(e\) \{\s*(\/\/[^\n]*\n\s*)?setCalc\(null\);/);
   });
 });
+
+describe("基本タブ: 場所の欄が足りないときの保存ボタン(2026-12-10 実機確認)", () => {
+  const src = () => read(PANELS[0]);
+  it("足りない欄があってもボタンは押せる(押せないと反応が無いように見える)", () => {
+    expect(src()).toContain("disabled={saving || (!dirty && blocks.length === 0)}");
+    expect(src()).not.toMatch(/disabled=\{[^}]*placeBlocked/);
+  });
+  it("押したら保存せずに、最初の足りない欄へ動かす", () => {
+    expect(src()).toMatch(/if \(blocks\.length > 0\) \{\s*revealPlaceBlock\(rootRef\.current, blocks\[0\]\);\s*return;/);
+  });
+  it("ボタンの横に理由を出す", () => {
+    expect(src()).toMatch(/<\/Button>\s*<DealPlaceSaveNotice blocks=\{blocks\} \/>/);
+  });
+});

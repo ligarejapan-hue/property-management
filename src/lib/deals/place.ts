@@ -45,3 +45,22 @@ export function placeProblem(f: PlaceForm): string | null {
   if (f.kind === PLACE_KIND_BANK && (!typed(f.bank) || !typed(f.branch))) return "銀行名と支店名を入れてください";
   return null;
 }
+
+export interface PlaceBlock { label: string; problem: string }
+
+/** 保存を止める場所の欄を、画面の上からの順に並べる。無ければ空。 */
+export function placeBlocks(fields: { label: string; value: PlaceForm }[]): PlaceBlock[] {
+  return fields.flatMap(({ label, value }) => {
+    const problem = placeProblem(value);
+    return problem ? [{ label, problem }] : [];
+  });
+}
+
+/**
+ * 保存ボタンの近くに出す文。欄の下の文だけでは、下のボタンを押しても何も起きないように
+ * 見えるため(2026-12-10 実機確認)。
+ */
+export function placeBlockText(blocks: PlaceBlock[]): string | null {
+  if (blocks.length === 0) return null;
+  return `保存できません。${blocks.map((b) => `${b.label}：${b.problem}`).join("／")}`;
+}

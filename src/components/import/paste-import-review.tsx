@@ -488,6 +488,19 @@ export function isPlainAddressLabel(label: string): boolean {
   return label.replace(/[\s■□◆◇●○◎・【】［］\[\]〔〕（）()：:]/g, "") === "住所";
 }
 
+/**
+ * 上に出す帯。「住所を読み取れませんでした」は、住所の欄に値が入ったら外し、空に戻したらまた出す
+ * (「物件の住所にする」・手入力のどちらでも。2026-12-10 実機確認)。
+ * ⚠下書きの warnings そのものは変えない(控え・リードの表でも使う)。地番などほかの帯は今までどおり。
+ */
+export function visibleDraftWarnings(
+  warnings: PasteDraft["warnings"],
+  values: Pick<PropertyValues, "address">,
+): PasteDraft["warnings"] {
+  if (values.address.trim() === "") return warnings;
+  return warnings.filter((w) => w.code !== "address_missing");
+}
+
 export function PasteImportReview({
   draft,
   rawText,
@@ -614,7 +627,7 @@ export function PasteImportReview({
           読み取り結果（{draft.sourceProfileLabel}）
         </h2>
 
-        {draft.warnings.map((w) => (
+        {visibleDraftWarnings(draft.warnings, pValues).map((w) => (
           <div
             key={w.code}
             role="alert"
