@@ -171,9 +171,7 @@ describe("PATCH lp-variants/[lpId]", () => {
     const scopeCall = pm.dmRecipientDraft.count.mock.calls.find(
       (c) => (c[0] as { where?: { property?: unknown } } | undefined)?.where?.property,
     ) as [{ where: { property: unknown } }] | undefined;
-    expect(scopeCall?.[0].where.property).toEqual({
-      NOT: { OR: [{ createdBy: "u1" }, { assignedTo: "u1" }] },
-    });
+    expect(scopeCall?.[0].where.property).toEqual({ createdBy: { not: "u1" }, OR: [{ assignedTo: null }, { assignedTo: { not: "u1" } }] });
     // 物件親行のロックは dm_lp_variants の後(ロック順序)。403 で止まるので宛先行までは行かない。
     const sql = sqlCalls();
     expect(sql[0]).toMatch(/dm_lp_variants/);

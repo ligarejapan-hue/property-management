@@ -8,6 +8,7 @@
 // 判定は「消す API(ロックの下で数え直す)」と「発送の一覧の削除ボタンの目安」で同じ条件を使う。
 
 import type { Prisma } from "@/generated/prisma";
+import { outOfScopePropertyWhere } from "./out-of-scope";
 
 /** 宛先のうち、1件でもあれば発送を消さない行の条件(送付・確定済み・反響あり)。 */
 export const CAMPAIGN_DELETE_BLOCKING_DRAFT_WHERE = {
@@ -33,7 +34,7 @@ export const CAMPAIGN_DELETE_BLOCKING_DRAFT_WHERE = {
 /** field_staff の担当外の宛先(作成者でも担当でもない物件)。担当外の宛先を含む発送は消さない(LP型の削除と同じ線)。 */
 export function outOfScopeDraftWhere(session: { id: string; role?: string | null }): Prisma.DmRecipientDraftWhereInput | null {
   if (session.role !== "field_staff") return null;
-  return { property: { NOT: { OR: [{ createdBy: session.id }, { assignedTo: session.id }] } } };
+  return { property: outOfScopePropertyWhere(session.id) };
 }
 
 export interface CampaignDeleteListDb {

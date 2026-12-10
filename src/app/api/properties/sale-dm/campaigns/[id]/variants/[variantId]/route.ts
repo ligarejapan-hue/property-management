@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { handleApiError, ApiError, parseJsonBody } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmWriteAccess, assertSaleDmCampaignOwned } from "@/lib/sale-dm-letter/route-guard";
+import { outOfScopePropertyWhere } from "@/lib/sale-dm-letter/out-of-scope";
 import { saleDmVariantUpdateSchema } from "@/lib/validators-sale-dm";
 import { SETTLED_DRAFT_STATUSES, isVariantFrozen, markVariantsFrozen, markLpVariantsFrozen } from "@/lib/sale-dm-letter/freeze";
 import { assertNotScenarioCampaign, assertNotScenarioVariant } from "@/lib/sale-dm-letter/scenario-campaign-guard";
@@ -122,9 +123,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
               variantId,
               status: { not: "sent" },
               // 「担当外」= 可視条件(createdBy==me OR assignedTo==me)の否定。assignedTo が NULL の未割当物件も
-              // 担当外として数える必要があるため、`{not}` の AND ではなく NOT(OR) を使う(SQL では `assignedTo != me`
-              // が NULL にマッチせず取りこぼす)。filterDraftsByFieldStaffScope の可視判定と厳密に一致させる。
-              property: { NOT: { OR: [{ createdBy: session.id }, { assignedTo: session.id }] } },
+              // 担当外として数える(NULL を明示した条件=outOfScopePropertyWhere・@codex #830 P1)。
+              property: outOfScopePropertyWhere(session.id),
             },
           });
           if (outOfScope > 0) {
