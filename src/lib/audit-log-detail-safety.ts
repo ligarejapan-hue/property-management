@@ -287,6 +287,9 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   sale_dm_lp_variant_update: new Set(["updatedAt"]),
   // detachedCount = 削除時に割当なしへ戻した未送付宛先の件数(数値のみ・PIIなし)。
   sale_dm_lp_variant_delete: new Set(["deletedAt", "detachedCount"]),
+  // 発送(キャンペーン)の削除(2026-12-11 発注者・送付も反響も無い発送だけ)。消した宛先・DM型・LP型の件数と日時だけ。
+  // campaignId は ALWAYS_SAFE。発送の名前・宛名・住所・本文は載せない。
+  sale_dm_campaign_delete: new Set(["draftCount", "variantCount", "lpVariantCount", "deletedAt"]),
   sale_dm_lp_prompt_view: new Set(["viewedAt"]),
   sale_dm_lp_body_paste: new Set(["pastedAt", "faqCount", "bodyLength"]),
   // LP型の写真と図(設計 2026-09-08 §2.3)。ファイル名・ラベル・見出し・プロンプト本文は載せない。
@@ -367,6 +370,12 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   deal_schedule_update: new Set(["op", "fields", "count", "itemId", "completed"]),
   // 依頼文をコピーした。templateKey/itemKey=ひな形と段取りの項目の鍵だけ。文面・宛先・氏名・リンクは載せない。
   deal_request_draft_copy: new Set(["templateKey", "itemKey"]),
+  // 中止の取引の削除(2026-12-11 発注者・管理者だけ・書類/リンク/添付の無い取引だけ)。dealNo=取引番号(連番・非PII)・
+  // status は ALWAYS_SAFE・件数だけ。物件の id は ALWAYS_SAFE。お客様名・住所・金額は載せない。
+  deal_delete: new Set(["dealNo", "partyCount", "scheduleItemCount", "deletedAt"]),
+  // 作った添付ファイルの種類の削除(2026-12-11 発注者・使われていない種類だけ)。code/result は ALWAYS_SAFE。
+  // stage=段階のキー・件数(消せたときは常に0)。種類の名前は載せない。
+  doc_kind_delete: new Set(["stage", "attachmentCount", "inboxCount"]),
   // 所有者の情報を含む経緯を開いた。count=所有者の情報を含む行の数だけ。本文・氏名は載せない。
   history_timeline_view: new Set(["count"]),
   // 取引の設定のロゴ・角印。kind=logo|seal・op=set|clear・bytes/width/height=数値。ファイル名は載せない。
