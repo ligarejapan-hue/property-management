@@ -86,7 +86,13 @@ export default function SaleDmCampaignsPage() {
           </Button>
         </div>
       )}
-      {state === "ok" && campaigns && <CampaignListView campaigns={campaigns} />}
+      {state === "ok" && campaigns && (
+        <CampaignListView
+          campaigns={campaigns}
+          // 消した発送を一覧から外す(読み直さない=もっと見るで足した分も残す)。
+          onDeleted={(id) => setCampaigns((prev) => (prev ?? []).filter((c) => c.id !== id))}
+        />
+      )}
       {state === "ok" && nextBefore && (
         <div className="flex flex-col items-center gap-1">
           <Button variant="secondary" size="sm" onClick={loadMore} disabled={moreState === "loading"} data-testid="sale-dm-campaigns-more">

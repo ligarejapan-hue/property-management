@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { handleApiError } from "@/lib/api-helpers";
-import { requireSaleDmAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
+import { z } from "zod";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { requireSaleDmAccess, requireSaleDmWriteAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
+import { CAMPAIGN_DELETE_BLOCKING_DRAFT_WHERE, outOfScopeDraftWhere } from "@/lib/sale-dm-letter/campaign-delete";
 import { writeAuditLog } from "@/lib/audit";
 import { findTerminalExclusions, isTerminalExcluded, type TerminalExclusionTx } from "@/lib/dm-batch/terminal-exclusion";
 import { taglineForAutoKey } from "@/lib/sale-dm-letter/scenario-tagline";
@@ -106,4 +108,89 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) { return handleApiError(error); }
+}
+
+const isFkViolation = (e: unknown) => (e as { code?: string } | null)?.code === "P2003";
+const CAMPAIGN_IN_USE_MESSAGE = "送付・確定した宛先、反響、査定申込、送付の記録のどれかがあるため、この発送は削除できません";
+
+/**
+ * 発送(キャンペーン)を消す(作った本人だけ・2026-12-11 発注者「実機確認の架空の発送を画面で片付けたい」)。
+ * 門は書き込み系と同じ requireSaleDmWriteAccess + 作成者本人(他人の発送は 404=存在を漏らさない)。
+ * ⚠管理者でも他人の発送は消せない(権限の決まりを変えないため)。
+ * 消せる条件は lib/sale-dm-letter/campaign-delete.ts(送付・確定・反響・申込・送付の記録が1件も無い)。
+ * field_staff は担当外の宛先を含む発送を消せない(LP型の削除と同じ線・403)。
+ *
+ * ロック順: 発送の行 → DM型(id順)→ LP型(id順)→(field_staff だけ)物件の行(id順)→ 宛先(id順)。種類の切り替え
+ * (properties/[propertyId]/scenario)と同じ並び。宛先を押さえてから数えるので、数えた後に申込・送付・反響は増えない
+ * (申込の書き込みは宛先の行の外部キーで待つ)。万一 RESTRICT に当たっても素の 500 にせず 409 にする。
+ *
+ * 消す順: 宛先(→ 共有者の行は Cascade)→ DM型 → LP型(→ LP型の写真の割当は Cascade)→ 発送。
+ * ⚠宛先 → DM型の外部キーは RESTRICT なので、発送の1行を消して連鎖させず、順に明示して消す。
+ * ⚠LP の写真置き場(dm_lp_assets)は共有なので消さない。作成時に物件の DM の判断を変えた副作用も戻さない(仕様)。
+ */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { session } = await requireSaleDmWriteAccess();
+    const parsed = z.string().uuid().safeParse((await params).id);
+    if (!parsed.success) throw new ApiError(404, "キャンペーンが見つかりません", "NOT_FOUND");
+    const id = parsed.data;
+
+    let counts: { draftCount: number; variantCount: number; lpVariantCount: number };
+    try {
+      counts = await prisma.$transaction(async (tx) => {
+        const campaigns = await tx.$queryRaw<Array<{ id: string; created_by: string }>>`
+          SELECT id, created_by FROM dm_campaigns WHERE id = ${id}::uuid FOR UPDATE`;
+        const row = campaigns[0];
+        if (!row || row.created_by !== session.id) {
+          throw new ApiError(404, "キャンペーンが見つかりません", "NOT_FOUND");
+        }
+        await tx.$queryRaw`
+          SELECT id FROM dm_variants WHERE campaign_id = ${id}::uuid ORDER BY id FOR UPDATE`;
+        await tx.$queryRaw`
+          SELECT id FROM dm_lp_variants WHERE campaign_id = ${id}::uuid ORDER BY id FOR UPDATE`;
+
+        const outOfScope = outOfScopeDraftWhere(session);
+        if (outOfScope) {
+          const targets = await tx.dmRecipientDraft.findMany({ where: { campaignId: id }, select: { propertyId: true } });
+          const propertyIds = [...new Set(targets.map((t) => t.propertyId))].sort();
+          if (propertyIds.length > 0) {
+            await tx.$queryRaw`SELECT id FROM properties WHERE id = ANY(${propertyIds}::uuid[]) ORDER BY id FOR UPDATE`;
+            const n = await tx.dmRecipientDraft.count({ where: { campaignId: id, ...outOfScope } });
+            if (n > 0) throw new ApiError(403, "担当外の宛先を含む発送は削除できません", "FORBIDDEN");
+          }
+        }
+
+        const drafts = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM dm_recipient_drafts WHERE campaign_id = ${id}::uuid ORDER BY id FOR UPDATE`;
+        const draftIds = drafts.map((d) => d.id);
+        const blocking = await tx.dmRecipientDraft.count({ where: { campaignId: id, ...CAMPAIGN_DELETE_BLOCKING_DRAFT_WHERE } });
+        const inquiries = await tx.dmInquiry.count({ where: { draft: { campaignId: id } } });
+        const logs = draftIds.length === 0 ? 0 : await tx.propertyDmLog.count({ where: { draftId: { in: draftIds } } });
+        if (blocking > 0 || inquiries > 0 || logs > 0) {
+          throw new ApiError(409, CAMPAIGN_IN_USE_MESSAGE, "CAMPAIGN_IN_USE");
+        }
+
+        const d = await tx.dmRecipientDraft.deleteMany({ where: { campaignId: id } });
+        const v = await tx.dmVariant.deleteMany({ where: { campaignId: id } });
+        const lp = await tx.dmLpVariant.deleteMany({ where: { campaignId: id } });
+        await tx.dmCampaign.delete({ where: { id } });
+        return { draftCount: d.count, variantCount: v.count, lpVariantCount: lp.count };
+      });
+    } catch (e) {
+      if (isFkViolation(e)) throw new ApiError(409, CAMPAIGN_IN_USE_MESSAGE, "CAMPAIGN_IN_USE");
+      throw e;
+    }
+
+    // 件数と日時だけ(発送の名前・宛名・住所・本文は載せない)。
+    await writeAuditLog({
+      userId: session.id,
+      action: "sale_dm_campaign_delete",
+      targetTable: "dm_campaigns",
+      targetId: id,
+      detail: { campaignId: id, ...counts, deletedAt: new Date().toISOString() },
+    });
+    return NextResponse.json({ deleted: id }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return handleApiError(error);
+  }
 }

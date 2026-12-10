@@ -38,6 +38,7 @@ import { isPropertyScopedRole, canAccessPropertyRecord } from "@/lib/property-ac
 import { randomBytes } from "crypto";
 import { requireSaleDmAccess } from "@/lib/sale-dm-letter/route-guard";
 import { listOwnCampaigns, parseCampaignCursor, type CampaignListDb } from "@/lib/sale-dm-letter/campaign-list";
+import { findDeletableCampaignIds, type CampaignDeleteListDb } from "@/lib/sale-dm-letter/campaign-delete";
 
 // 冪等再返却でも作成時と同じ件数(excludedTerminal 等)を返すための結果メタの取り出し。
 // 応答が届かず client が同キーで再試行したとき {campaignId} だけ返すと「◯件除外しました」の
@@ -67,9 +68,18 @@ const idempotentPayload = (id: string, snapshot: unknown): Record<string, unknow
 // 100件ずつ。続きは ?before=<前ページの nextBefore>(古い発送も開き直せる・@codex #517)。
 export async function GET(request: NextRequest) {
   try {
-    const { session } = await requireSaleDmAccess();
+    const { session, permissions } = await requireSaleDmAccess();
     const before = parseCampaignCursor(request.nextUrl.searchParams.get("before"));
     const page = await listOwnCampaigns(prisma as unknown as CampaignListDb, session, before);
+    // 削除ボタンの目安(2026-12-11)。消せるのは書き込みの門を通る人だけ(DELETE と同じ)なので、その人にだけ数える。
+    if (hasPermission(permissions, "property", "write")) {
+      const deletable = await findDeletableCampaignIds(
+        prisma as unknown as CampaignDeleteListDb,
+        page.campaigns.map((c) => c.id),
+        session,
+      );
+      page.campaigns = page.campaigns.map((c) => ({ ...c, deletable: deletable.has(c.id) }));
+    }
     return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return handleApiError(e);
