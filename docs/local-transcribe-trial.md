@@ -21,7 +21,7 @@
 - 版は `transcribe_trial.py` の `MODELS` で固定している(勝手に新しい版にならない)
 - ライセンス: どれも**社内での利用・商用利用は可**。kotoba は元が Apache-2.0 なので、配布するならそちらの条件(ライセンス文を添える)に合わせる。社内のサーバーで動かすだけなら配布にあたらない
 - ⚠ 未確認: kotoba の学習データ(ReazonSpeech など)の利用条件がモデルの利用に及ぶかは、モデルの説明には書かれていない。本採用の前に `https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0` の説明と学習データの条件を読む
-- 使う部品(`/opt/pm-transcribe/venv` にだけ入る): faster-whisper 1.2.1(MIT)・CTranslate2 4.9.2(MIT)・PyAV(BSD・同梱の FFmpeg は LGPL)・onnxruntime(MIT・無音の判定に使う。無音判定のモデル Silero VAD は faster-whisper に同梱=MIT)
+- 使う部品(`/opt/pm-transcribe/venv` にだけ入る): faster-whisper 1.2.1(MIT)・CTranslate2 4.9.2(MIT)・PyAV 16.1.0(BSD・同梱の FFmpeg は LGPL。19 系は faster-whisper 1.2.1 と合わないので固定)・onnxruntime(MIT・無音の判定に使う。無音判定のモデル Silero VAD は faster-whisper に同梱=MIT)
 - 参考(今回のスクリプトでは試さない): **whisper.cpp**(MIT)用の `kotoba-tech/kotoba-whisper-v2.0-ggml`(Apache-2.0・約 1.52GB／軽い q5_0 は約 0.54GB)。モデルの説明にある Mac での比べ方では、長い音声で whisper.cpp のほうが faster-whisper より速かった(50 分の音声で 581 秒 対 2601 秒)。ただしサーバーでの組み立て(cmake・コンパイラ)が要るので、**faster-whisper が遅すぎたときの次の候補**にする
 
 ## 2. 入れ方(1 行ずつ)
