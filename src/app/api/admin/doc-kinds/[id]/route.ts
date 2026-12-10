@@ -10,6 +10,7 @@ import {
   checkCustomKindName,
   conflictsWithCustomKind,
   conflictsWithFixedKind,
+  isCustomKindCode,
   retitleForRenamedKind,
   sortCustomKinds,
 } from "@/lib/doc-classify/custom-kinds";
@@ -271,6 +272,69 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       { kind, movedAttachments: result.movedAttachments, retitledAttachments: result.retitledAttachments },
       { headers: NO_STORE },
     );
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+// ---------- DELETE /api/admin/doc-kinds/:id  作った種類を消す(管理者だけ・2026-12-11 発注者) ----------
+// 実機確認で作った試しの種類を画面で片付けるため。消せるのは、その種類が1件も使われていない種類だけ。
+// - 数えるもの: 添付(attachments.doc_kind)=ゴミ箱の添付も数える(戻せるため)・物件以外に付いた添付も数える、
+//   受け取り箱(report_inbox_items.doc_kind)。どれか1件でもあれば 409(使わないにする、を案内)。
+// - FK は無い(文字の写し)ので、ロックで守る: 種類の行を FOR UPDATE → 数える → 消す。
+//   付ける側は物件の行のあとに種類の行を FOR SHARE で読む(custom-kinds-db.ts)=消している途中に付けられたら、
+//   付けた側の確定を待ってから数える。消したあとに付けようとした側は「知らない種類」で断られる。
+// - 消すと段階+名前の一意が外れる=同じ名前でまた作れる。
+// - 決まった種類(コードの表)はこの表に無い。万一 custom_ でない行があっても消さない。
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const session = await getApiSession();
+    const perms = await getUserPermissions(session.id);
+    if (!canManageDocKinds(perms)) {
+      throw new ApiError(403, "添付ファイルの種類を消すのは管理者だけです", "FORBIDDEN");
+    }
+    if (!z.string().uuid().safeParse(id).success) throw new ApiError(404, "種類が見つかりません", "NOT_FOUND");
+
+    const deleted = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<KindRow[]>`
+        SELECT id, code, name, stage, sort_order, is_active
+        FROM attachment_doc_kinds
+        WHERE id = ${id}::uuid
+        FOR UPDATE
+      `;
+      const cur = rows[0];
+      if (!cur) throw new ApiError(404, "種類が見つかりません", "NOT_FOUND");
+      if (!isCustomKindCode(cur.code)) {
+        throw new ApiError(422, "決まった種類は消せません", "BUILTIN_KIND");
+      }
+      // ⚠isDeleted で絞らない(ゴミ箱の添付も数える)・targetType でも絞らない。
+      const attachmentCount = await tx.attachment.count({ where: { docKind: cur.code } });
+      const inboxCount = await tx.reportInboxItem.count({ where: { docKind: cur.code } });
+      if (attachmentCount > 0 || inboxCount > 0) {
+        const parts = [
+          ...(attachmentCount > 0 ? [`この種類が付いた添付が ${attachmentCount} 件(ゴミ箱の分も含みます)`] : []),
+          ...(inboxCount > 0 ? [`受け取り箱に ${inboxCount} 件`] : []),
+        ];
+        throw new ApiError(
+          409,
+          `${parts.join("・")}あるため消せません。新しく選べないようにするには「使わない」にしてください`,
+          "KIND_IN_USE",
+        );
+      }
+      await tx.attachmentDocKind.delete({ where: { id: cur.id } });
+      return cur;
+    });
+
+    // 種類の名前は個人情報ではないが、detail は code・段階・件数だけにする(名前は残さない)。
+    await writeAuditLog({
+      userId: session.id,
+      action: "doc_kind_delete",
+      targetTable: "attachment_doc_kinds",
+      targetId: deleted.id,
+      detail: { code: deleted.code, stage: deleted.stage, attachmentCount: 0, inboxCount: 0, result: "deleted" },
+    });
+    return NextResponse.json({ deleted: deleted.id }, { headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
   }
