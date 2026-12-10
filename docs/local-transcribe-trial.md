@@ -28,9 +28,14 @@
 
 時間帯: ダウンロード(約 3.5GB)と部品の取り込みがあるので、**使う人の少ない時間**に。
 
+⚠ **始める前に SSH をつなぎ直す**(2026-12-09 より前から開いたままの画面は使わない)。古い画面は、表示が
+`/opt/property-management` のままでも、実際には古い版のフォルダ(`/opt/pm-legacy-…`)の中に居ることがある
+(`pwd -P` でも見分けられない)。この手順はどのコマンドも場所を省略せずに書いてあるが、念のため最初に `cd /opt` する。
+
 ### 2-0. 前提を見る
 
 ```bash
+cd /opt
 uname -m                              # x86_64 であること
 python3 --version                     # 3.12.x(Ubuntu 24.04)
 free -m                               # available が 2000 以上あること
@@ -88,11 +93,39 @@ sudo -u pm-transcribe env HF_HOME=/opt/pm-transcribe/hf nice -n 19 /opt/pm-trans
 du -sh /opt/pm-transcribe/hf /opt/pm-transcribe/venv    # 置き場の大きさ
 ```
 
-### 2-5. 試しの録音を置く
+### 2-5. 試しの音声を置く
+
+#### まず: ネットの公開音声(速さ・メモリを測る用)
+
+商談の録音を送る前に、利用条件のはっきりした公開音声で速さとメモリを測る。VPS から直接取る(PC から送らなくてよい)。
+置き場所はすべて省略せずに書いてある(`cd` しない)。
+
+| ファイル名 | 中身 | 長さ・大きさ | 利用条件 |
+|---|---|---|---|
+| `sample-short.wav` | kotoba の見本音声(`kotoba-tech/kotoba-whisper-v1.0-ggml`) | 短い・約 6.6MB | Apache-2.0 |
+| `test-10min.mp3` | 田山花袋『田舎教師』の朗読 第 14 章(LibriVox・archive.org) | 10 分 49 秒・約 10MB | パブリックドメイン(PDM 1.0) |
+| `test-60min.mp3` | 同じ朗読の第 15・29・20 章をつないだもの | 約 61 分・約 56MB | 同上 |
+
+```bash
+B=https://archive.org/download/inakakyoshi_1311_librivox
+curl -fL -o /opt/pm-transcribe/audio/sample-short.wav https://huggingface.co/kotoba-tech/kotoba-whisper-v1.0-ggml/resolve/main/sample_ja_speech.wav
+curl -fL -o /opt/pm-transcribe/audio/test-10min.mp3 "$B/inakakyoshi_14_tayama_128kb.mp3"
+for n in 15 29 20; do curl -fL -o "/opt/pm-transcribe/audio/part$n.mp3" "$B/inakakyoshi_${n}_tayama_128kb.mp3"; done
+cat /opt/pm-transcribe/audio/part15.mp3 /opt/pm-transcribe/audio/part29.mp3 /opt/pm-transcribe/audio/part20.mp3 > /opt/pm-transcribe/audio/test-60min.mp3
+rm /opt/pm-transcribe/audio/part15.mp3 /opt/pm-transcribe/audio/part29.mp3 /opt/pm-transcribe/audio/part20.mp3
+chown root:pm-transcribe /opt/pm-transcribe/audio/* && chmod 640 /opt/pm-transcribe/audio/*
+ls -l /opt/pm-transcribe/audio
+```
+
+- 1 人の朗読なので、**速さ・メモリ・本体への影響**を見るのに使う。会話(相づち・言い直し・2 人の声)の精度は測れない
+- 朗読の原文は青空文庫(図書カード No.1668 `https://www.aozora.gr.jp/cards/000214/card1668.html`)。結果と並べると精度の目安になる
+- `test-60min.mp3` は MP3 をそのまま重ねてつないだもの。結果の「音声の長さ」が約 `01:01:11` ならつながっている。短く出たら 3 つの章を 1 つずつ処理して時間を足す
+
+#### 次に: 商談の録音(会話の精度を見る用)
 
 - **録音は参加者の了解を取ったもの**か、社内で模擬の商談を録ったものにする(中身は個人情報として扱う)
-- まず **10 分**の録音、良さそうなら **60 分**の録音。形式は m4a・mp3・wav など(スマホの録音のままでよい)
-- 録音のファイルは、ファイル名に人名・社名・住所を入れない(例: `test-10min.m4a`)
+- 社内の 2 人で商談の流れ(金額・日付・所在地・名前のやりとり)を台本どおりに 10 分ほど録ると、台本がそのまま答え合わせになる。良さそうなら 60 分の録音も。形式は m4a・mp3・wav など(スマホの録音のままでよい)
+- 録音のファイルは、ファイル名に人名・社名・住所を入れない(例: `shodan-10min.m4a`)
 
 #### A. ふだんの方法: PC から scp で送る(Tailscale を通さない)
 
@@ -101,7 +134,7 @@ Windows には scp が最初から入っている。録音のあるフォルダ�
 
 ```powershell
 ssh -o ConnectTimeout=10 root@133.117.72.225 "echo ok"        # ok と出れば送れる
-scp .\test-10min.m4a root@133.117.72.225:/opt/pm-transcribe/audio/
+scp .\shodan-10min.m4a root@133.117.72.225:/opt/pm-transcribe/audio/
 ```
 
 #### B. A でつながらないとき: Tailscale の宛先へ送る
@@ -115,7 +148,7 @@ A で `Connection timed out`・`Permission denied`・`Connection refused` など
 
 ```powershell
 ssh -o ConnectTimeout=10 root@100.x.y.z "echo ok"              # ok と出れば送れる
-scp .\test-10min.m4a root@100.x.y.z:/opt/pm-transcribe/audio/
+scp .\shodan-10min.m4a root@100.x.y.z:/opt/pm-transcribe/audio/
 ```
 
 - B でも `Permission denied` や時間切れになるときは、Tailscale の決まり(Access controls)で PC から VPS の root への SSH が許されていない。⚠ この許可が今あるかは未確認(反映の決まりは CI から反映専用ユーザーへの接続だけを書いている)。許可を足すかは別に決める
@@ -152,7 +185,7 @@ bash /opt/pm-transcribe/bin/measure-latency.sh before 300
 1 つ目:
 
 ```bash
-bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-10min.m4a
+bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-10min.mp3
 ```
 
 2 つ目(1 つ目を始めたらすぐ・文字起こしが終わるまでの長さを目安に。10 分録音なら 900 秒くらい):
@@ -170,7 +203,7 @@ bash /opt/pm-transcribe/bin/measure-latency.sh during-kotoba 900
 10 分の結果の「1時間の録音なら」が 3 時間を超えるモデルは飛ばす。夜など使う人の少ない時間に:
 
 ```bash
-bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-60min.m4a
+bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-60min.mp3
 ```
 
 途中で止めたいとき: 表示された名前で `systemctl stop pm-transcribe-trial-…`(本体には影響しない)。
