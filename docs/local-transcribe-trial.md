@@ -180,30 +180,31 @@ bash /opt/pm-transcribe/bin/measure-latency.sh before 300
 
 ### 3-2. 10 分の録音で 3 モデルを比べる
 
-**画面(SSH)を 2 つ**開く。1 つ目で文字起こし、2 つ目で同時に本体の速さを測る。
-
-1 つ目:
-
-```bash
-bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-10min.mp3
-```
-
-2 つ目(1 つ目を始めたらすぐ・文字起こしが終わるまでの長さを目安に。10 分録音なら 900 秒くらい):
+**画面は 1 つでよい。** コンソールは しばらくすると接続が切れる(`closed`)ので、`nohup … &` で**接続が切れても止まらない**形で裏で動かし、
+結果はファイルで見る。本体の速さの測定と文字起こしを同時に始める(`<モデル>` は `small` など):
 
 ```bash
-bash /opt/pm-transcribe/bin/measure-latency.sh during-kotoba 900
+nohup bash /opt/pm-transcribe/bin/measure-latency.sh during-<モデル> 300 > /opt/pm-transcribe/results/during-<モデル>.log 2>&1 &
+nohup bash /opt/pm-transcribe/bin/run-trial.sh <モデル> /opt/pm-transcribe/audio/test-10min.mp3 > /opt/pm-transcribe/results/run-<モデル>.log 2>&1 &
 ```
 
-ついでに見たいとき(3 つ目の画面・任意): `free -m`(available が 500 を切らないか)/ `systemd-cgtop`
+進み具合・結果(何度見てもよい。つなぎ直したあとでも見られる):
 
-同じことを `small`・`medium` でも行う(ラベルを `during-small`・`during-medium` に)。**1 つずつ順番に**(同時に 2 つ動かさない)。
+```bash
+tail -12 /opt/pm-transcribe/results/run-<モデル>.log          # 「==== 結果 ====」と「終了コード=0」が出たら終わり
+tail -3 /opt/pm-transcribe/results/during-<モデル>.log        # 測定(5 分)が終わるとまとめの 3 行
+systemctl list-units --all 'pm-transcribe-trial-*' --no-pager  # 動いている文字起こし(無ければ 0 loaded units)
+```
+
+- **1 つずつ順番に**(同時に 2 つ動かさない)。測定の秒数は、文字起こしが終わるまでの長さを目安に(small の 10 分録音なら 150 秒くらい)
+- ⚠ 2026-12-10 の実測: 配布のままの `kotoba`・`medium` は、読み込みのときに FP16 と int8 が両方メモリに載り、上限 1800M に当たって止まる(`oom-kill`)。本体は巻き込まれない。→ [7. 実測の記録](#7-実測の記録2026-12-10)
 
 ### 3-3. 60 分の録音(10 分で一番良かったモデルだけ)
 
 10 分の結果の「1時間の録音なら」が 3 時間を超えるモデルは飛ばす。夜など使う人の少ない時間に:
 
 ```bash
-bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-60min.mp3
+nohup bash /opt/pm-transcribe/bin/run-trial.sh small /opt/pm-transcribe/audio/test-60min.mp3 > /opt/pm-transcribe/results/run-small-60.log 2>&1 &
 ```
 
 途中で止めたいとき: 表示された名前で `systemctl stop pm-transcribe-trial-…`(本体には影響しない)。
@@ -264,3 +265,20 @@ df -h /opt                                               # 空きが戻ったこ
 
 - 本体・DB・nginx・timer には何も足していないので、消すのはこれだけ
 - 結果を残したいときは、消す前に `summary` の表(数字だけ)を控える
+
+## 7. 実測の記録(2026-12-10)
+
+本番の VPS(4 コア・スレッド 2・上限 1800M)と、比べるための PC(同じくスレッド 2)での実測。音声は 2-5 の朗読 `test-10min.mp3`(10 分 49 秒)。
+精度は青空文庫の第十四章を正解とした**文字の誤り率**(句読点・空白を除く。漢字とかな・数字の書き方の違いも誤りに数えるので厳しめ。モデルどうしを比べる物差し)。
+
+| モデル | 場所 | 1 時間の録音なら | メモリの最大 | 本体の応答(遅い方5%) | 文字の誤り率 |
+|---|---|---|---|---|---|
+| small(配布のまま) | VPS | 約 13 分 | 1124MB | health 0.022→0.053 秒・login 0.033→0.033 秒・失敗 0 | — |
+| small(配布のまま) | PC | 約 13 分 | 887MB | — | 20.7% |
+| kotoba(配布のまま) | VPS | — | 上限 1800M で停止(読み込み時点で 1602MB) | — | — |
+| medium(配布のまま) | VPS | — | 上限 1800M で停止 | — | — |
+| kotoba(PC で int8 に変換したもの・761MB) | PC | 約 60 分 | 1430MB | — | 27.7% |
+
+- PC と VPS の small の速さはほぼ同じ(倍率 0.223 と 0.224)。kotoba の VPS での速さも 1 時間の録音に約 1 時間と見込める(実測ではない)。メモリは VPS のほうが small で約 1.27 倍多く出たので、kotoba は VPS では 1.6GB 前後になる見込み(実測ではない)
+- kotoba は、この朗読ではところどころ文がまるごと抜けた(例: 「話は容易にまとまった」)。朗読(明治の小説・1 人)での結果で、商談の会話での精度はまだ分からない
+- int8 への変換は `ct2-transformers-converter --model kotoba-tech/kotoba-whisper-v2.0 --revision 7eb575277d18909a4af8a24e3ae8cce2e99794ae --output_dir kotoba-whisper-v2.0-ct2-int8 --copy_files tokenizer.json preprocessor_config.json --quantization int8`(transformers 4.57.6・torch CPU 版・CTranslate2 4.9.2。変換はメモリの多い PC で行う)
