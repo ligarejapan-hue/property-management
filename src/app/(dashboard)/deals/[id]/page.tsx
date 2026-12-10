@@ -25,6 +25,7 @@ import { DealCrosscheck } from "@/components/deals/deal-crosscheck";
 import { DealSchedule } from "@/components/deals/deal-schedule";
 import { DealDocLinks } from "@/components/deals/deal-doc-links";
 import { DealResaleSide } from "@/components/deals/deal-resale-side";
+import { DealDeleteButton } from "@/components/deals/deal-delete-button";
 import { dealsApi, errorText, type DealDetailResponse, type DealOptions, type UserOption } from "@/lib/deals/client";
 import type { DealCalc } from "@/lib/deals/calc/deal-calc";
 import { MONEY_OVERRIDE_KEYS, SETTLEMENT_OVERRIDE_KEYS, pickOverrides } from "@/lib/deals/money-forms";
@@ -160,6 +161,10 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
                 <BarChart3 className="h-4 w-4" />
                 事業計画書
               </Link>
+            )}
+            {/* 管理者で・状態が中止のときだけ(実機確認の架空の取引を片付ける・2026-12-11 発注者)。 */}
+            {data.canDelete === true && deal.status === "cancelled" && (
+              <DealDeleteButton dealId={deal.id} version={deal.version} />
             )}
           </div>
         }
