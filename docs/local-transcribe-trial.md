@@ -50,13 +50,28 @@ chmod 700 /opt/pm-transcribe/results
 chown root:pm-transcribe /opt/pm-transcribe/audio && chmod 750 /opt/pm-transcribe/audio
 ```
 
-### 2-2. スクリプトを取ってくる(GitHub から直接・本体の反映は不要)
+### 2-2. スクリプトを取り出す(VPS にあるリポジトリから・本体の反映は不要)
+
+リポジトリは非公開なので、GitHub の画面の URL からは取れない(404)。本番の反映と同じく、VPS にあるリポジトリで
+**www-data の読み取り専用の鍵**を使って取得し、そこからファイルだけを取り出す。
+
+- 本番のリポジトリの場所: 2026-12-09 から `/opt/property-management` は**今動いている版の置き場**
+  (`/opt/pm-releases/<日時>-<版>/`)を指すリンク。取得・取り出しは、そのリンクの先で行う
+- 取得したものはリポジトリの記録(`.git` の中)に入るだけで、動いているアプリのファイル(作業ツリー)は変わらない。反映と重ならないよう、反映と同じ鍵 `/run/pm-deploy.lock` を取ってから取得する
+- マージ前のブランチでも同じ手順で試せる(`REF` にブランチ名を入れる)
 
 ```bash
+APP=$(readlink -f /opt/property-management); echo "$APP"     # /opt/pm-releases/<日時>-<版> と出ること
 REF=main    # マージ前に試すなら REF=chore/local-transcribe-trial
-for f in transcribe_trial.py run-trial.sh measure-latency.sh requirements.txt; do curl -fsSL "https://raw.githubusercontent.com/ligarejapan-hue/property-management/$REF/scripts/transcribe-trial/$f" -o "/opt/pm-transcribe/bin/$f" || echo "NG: $f"; done
-ls -l /opt/pm-transcribe/bin          # 4 つあること
+flock -w 60 /run/pm-deploy.lock sudo -u www-data env HOME=/var/www git -C "$APP" fetch origin "$REF" || echo "NG: 取得できない(反映中なら終わってからやり直す)"
+sudo -u www-data env HOME=/var/www git -C "$APP" log -1 --format='%h %ad %s' --date=iso "origin/$REF"   # 取り出す版
+for f in transcribe_trial.py run-trial.sh measure-latency.sh requirements.txt; do sudo -u www-data env HOME=/var/www git -C "$APP" show "origin/$REF:scripts/transcribe-trial/$f" > "/opt/pm-transcribe/bin/$f" || echo "NG: $f"; done
+ls -l /opt/pm-transcribe/bin          # 4 つあり、どれも 0 バイトでないこと
 ```
+
+- `flock` が 60 秒待っても鍵を取れないときは、反映の途中。何も変えずに `NG` と出るので、反映が終わってからやり直す
+- `Permission denied (publickey)` と出たら、www-data の鍵(`/var/www/.ssh/id_ed25519`)の問題。`docs/deploy.md` の「リポジトリは非公開」の項を見る
+- 取り出し直すとき(ブランチに直しが入ったときなど)は、`APP=` から下をもう一度貼る(上書きされる)
 
 ### 2-3. Python の部品を入れる(本体とは別の箱)
 
@@ -77,13 +92,36 @@ du -sh /opt/pm-transcribe/hf /opt/pm-transcribe/venv    # 置き場の大きさ
 
 - **録音は参加者の了解を取ったもの**か、社内で模擬の商談を録ったものにする(中身は個人情報として扱う)
 - まず **10 分**の録音、良さそうなら **60 分**の録音。形式は m4a・mp3・wav など(スマホの録音のままでよい)
-- PC の PowerShell から送る(`<VPSの宛先>` はいつもの SSH の宛先):
+- 録音のファイルは、ファイル名に人名・社名・住所を入れない(例: `test-10min.m4a`)
+
+#### A. ふだんの方法: PC から scp で送る(Tailscale を通さない)
+
+宛先は `root@133.117.72.225`(VPS の公開の IP。`docs/deploy.md` §6.1a の手元からの反映と同じ宛先・同じ鍵)。
+Windows には scp が最初から入っている。録音のあるフォルダで PowerShell を開いて:
 
 ```powershell
-scp .\test-10min.m4a <VPSの宛先>:/opt/pm-transcribe/audio/
+ssh -o ConnectTimeout=10 root@133.117.72.225 "echo ok"        # ok と出れば送れる
+scp .\test-10min.m4a root@133.117.72.225:/opt/pm-transcribe/audio/
 ```
 
-VPS 側で:
+#### B. A でつながらないとき: Tailscale の宛先へ送る
+
+A で `Connection timed out`・`Permission denied`・`Connection refused` などが出てつながらないときは、
+**Tailscale の中の宛先**へ同じように送る(録音は Tailscale の暗号化された道だけを通り、インターネット上の置き場には置かない)。
+
+1. PC で Tailscale にログインしていることを確かめる(タスクバーの Tailscale のアイコン → Connected)。社内の画面を Tailscale の入口から開けている PC なら入っている
+2. Tailscale の管理画面(https://login.tailscale.com/admin/machines)の **Machines** で VPS の行を探し、`100.` で始まる IP を控える(`docs/deploy.md` §6.1 の `DEPLOY_HOST` と同じ値)
+3. PowerShell で(`100.x.y.z` を控えた IP に置き換える):
+
+```powershell
+ssh -o ConnectTimeout=10 root@100.x.y.z "echo ok"              # ok と出れば送れる
+scp .\test-10min.m4a root@100.x.y.z:/opt/pm-transcribe/audio/
+```
+
+- B でも `Permission denied` や時間切れになるときは、Tailscale の決まり(Access controls)で PC から VPS の root への SSH が許されていない。⚠ この許可が今あるかは未確認(反映の決まりは CI から反映専用ユーザーへの接続だけを書いている)。許可を足すかは別に決める
+- どちらも使えないときは、録音を外部のファイル共有サービス経由で VPS に入れない(商談の中身が外に残るため)。その場合は相談する
+
+VPS 側で(A・B どちらで送ったあとも):
 
 ```bash
 chown root:pm-transcribe /opt/pm-transcribe/audio/* && chmod 640 /opt/pm-transcribe/audio/*
