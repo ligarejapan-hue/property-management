@@ -217,7 +217,7 @@ bash /opt/pm-transcribe/bin/run-trial.sh kotoba /opt/pm-transcribe/audio/test-60
 `run-trial.sh` の最後に出る:
 
 - **文字起こし … 秒(音声の長さの N 倍)** — N=1.0 なら 1 時間の録音に 1 時間。**1時間の録音なら** はこの比率で見込んだ時間
-- **メモリの最大** — この処理だけの最大(Python 側の計測)。続けて systemd が `Memory peak:`(枠全体の最大)を出す版もある。大きいほうを採る
+- **メモリの最大** — この処理だけの最大(Python 側の計測)。**判断にはこの数字を使う**。続けて systemd が出す `Memory peak:` は、本番の VPS では実際より小さく出た(12-10 の動作確認で Python 側 616MB に対し 964K)ので使わない
 - `Finished with result: oom-kill` と出たら、メモリの上限に当たって止まった = そのモデルは今の枠では無理
 
 全部を並べる:
