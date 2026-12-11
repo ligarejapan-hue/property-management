@@ -415,7 +415,7 @@ export type OwnerArchiveBlockReason =
   | "property_owner_exists"   // PropertyOwner.count > 0
   | "note_exists"              // Owner.note あり
   | "external_link_key_exists" // externalLinkKey あり
-  | "import_source_unsafe"    // ImportJobRow が無い / 複数 / status != success
+  | "import_source_unsafe"    // ImportJobRow が複数 / 1件だが status != success(0件=画面で作った所有者は通す)
   | "not_delete_candidate"    // それ以外の理由で delete_candidate 相当でない（changelog 等）
   | "address_missing"         // address が未入力（address-fill 対象を archive で消さない）
   | "owner_memo_exists";      // OwnerMemo が 1件以上ある（メモ履歴がある owner を archive で隠さない）
@@ -435,7 +435,10 @@ export interface OwnerArchiveSafetyInput {
   hasExternalLinkKey: boolean;
   /** Owner.version 値（>1 なら手動編集履歴があるため not_delete_candidate 扱い）。 */
   version: number;
-  /** owner_csv ImportJobRow 件数（createdId=ownerId）。 */
+  /**
+   * owner_csv ImportJobRow 件数（createdId=ownerId）。
+   * 0件=画面で作った所有者(取り込み由来でない)。アーカイブを止めない(2026-12-11 発注者)。
+   */
   importRowCount: number;
   /** importRowCount===1 のときの status が "success" か。 */
   importRowSuccess: boolean;
@@ -483,9 +486,11 @@ export function checkOwnerArchiveSafety(
     reasons.push("not_delete_candidate");
   }
 
-  // ImportJobRow 由来の安全条件
+  // ImportJobRow 由来の安全条件。
+  // 0件(画面で作った所有者)は通す=実機確認などで作った架空の所有者も片付けられるように(2026-12-11 発注者)。
+  // 2件以上(取り込み元を一意に決められない)と、1件でも成功していない行は今までどおり止める。
   if (
-    input.importRowCount !== 1 ||
+    input.importRowCount > 1 ||
     (input.importRowCount === 1 && !input.importRowSuccess)
   ) {
     reasons.push("import_source_unsafe");

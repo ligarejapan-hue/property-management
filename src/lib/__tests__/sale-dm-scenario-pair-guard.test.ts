@@ -367,6 +367,9 @@ describe("宛先の型の組を書き換える route の機械的な洗い出し
   const ALLOWED_WITHOUT_GUARD = new Set([
     "src/app/api/properties/sale-dm/campaigns/route.ts",
     "src/app/api/properties/sale-dm/campaigns/[id]/properties/[propertyId]/scenario/route.ts",
+    // 発送の削除(DELETE・2026-12-11)。宛先・DM型・LP型・発送を同じ tx で全部消す=組が半端に残らない。
+    // 種類つきの発送も消せる(送付・反響・申込が無い発送だけ)。
+    "src/app/api/properties/sale-dm/campaigns/[id]/route.ts",
   ]);
 
   const ALL_FILES = routeFiles(ROOT);

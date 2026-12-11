@@ -7,7 +7,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { recordChangesInTx } from "@/lib/change-log";
 import { canAccessPropertyRecord } from "@/lib/property-access";
 import { assertActiveUser } from "@/lib/agent-inquiry/user-check";
-import { requireDeal, DEAL_VERSION_CONFLICT_MESSAGE } from "@/lib/deals/guard";
+import { requireDeal, requireDealAdmin, DEAL_VERSION_CONFLICT_MESSAGE } from "@/lib/deals/guard";
 import { dealUpdateSchema } from "@/lib/deals/schemas";
 import { loadDealSettings } from "@/lib/deals/settings-store";
 import { isKnownPropertyKind } from "@/lib/deals/settings";
@@ -53,13 +53,16 @@ export async function GET(_req: Request, ctx: Ctx) {
     const canChangeStatus = canChangeDealStatus(session, row, p);
     const canChangeAssignee = canChangeDealAssignee(session, row, p);
     const canMoveCaseStatus = !!p && hasPermission(perms, "property", "write") && canAccessPropertyRecord(session, p);
+    // 「この取引を削除」を出すか(管理者で・状態が中止のとき・2026-12-11 発注者)。書類・リンク・添付の有無は押したときに
+    // サーバーが数え直して 409 で断る(ここでは数えない)。
+    const canDelete = hasPermission(perms, "user_management", "write") && row.status === "cancelled";
     const related = row.propertyId ? await prisma.deal.findMany({
       where: { propertyId: row.propertyId, id: { not: id } }, orderBy: [{ createdAt: "asc" }],
       select: { id: true, dealNo: true, businessType: true, tradeSide: true, status: true, price: true, settlementAt: true, createdAt: true, parties: { select: { role: true, isSelf: true } } },
     }) : [];
     const relatedDeals = summarizePropertyDeals(related).map((d, i) => ({ ...d, price: related[i].price === null ? null : Number(related[i].price) }));
     const parcelOptions = p && canOpenProperty && !supportsUnitFields(p.propertyType) ? dealParcelOptions(p, { always: !!readTargetParcels(row.targetParcels) }) : [];
-    return NextResponse.json({ deal: toDealView(row), canOpenProperty, canChangeStatus, canChangeAssignee, canMoveCaseStatus, relatedDeals, parcelOptions }, { headers: NO_STORE });
+    return NextResponse.json({ deal: toDealView(row), canOpenProperty, canChangeStatus, canChangeAssignee, canMoveCaseStatus, canDelete, relatedDeals, parcelOptions }, { headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
   }
@@ -165,6 +168,105 @@ export async function PATCH(request: Request, ctx: Ctx) {
       detail: { fields: Object.keys(patch).sort() },
     });
     return NextResponse.json({ version: version + 1, ...(caseStatusNotChanged ? { caseStatusNotChanged: true } : {}) }, { headers: NO_STORE });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+const deleteVersionSchema = z.coerce.number().int().min(1);
+const isFkViolation = (e: unknown) => (e as { code?: string } | null)?.code === "P2003";
+const DEAL_DELETE_BLOCKED_MESSAGE = "発行した書類・提出用リンク・この取引に振り分けた添付のどれかがあるため、削除できません";
+
+/** 版の番号は `?version=` か本文の `{ version }` で受ける(どちらも無ければ 422)。 */
+async function readDeleteVersion(request: Request): Promise<number> {
+  const q = new URL(request.url).searchParams.get("version");
+  if (q !== null) {
+    const r = deleteVersionSchema.safeParse(q);
+    if (r.success) return r.data;
+    throw new ApiError(422, "版の番号が読めません。画面を読み込み直してください。", "VALIDATION_ERROR");
+  }
+  const text = await request.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  const r = deleteVersionSchema.safeParse((body as { version?: unknown } | null)?.version);
+  if (!r.success) throw new ApiError(422, "版の番号が読めません。画面を読み込み直してください。", "VALIDATION_ERROR");
+  return r.data;
+}
+
+/**
+ * 中止の取引を消す(管理者だけ・2026-12-11 発注者「実機確認の架空の取引を画面で片付けたい」)。
+ * 消せるのは、状態が中止で、発行した書類(deal_documents)・提出用リンク(deal_doc_links)・この取引に振り分けた添付
+ * (attachments.deal_id・ゴミ箱の分も含む)が1件も無い取引だけ。当事者・段取りは一緒に消える(Cascade)。
+ * - ⚠ロック順は物件の行 → 取引の行(status-link.ts)。書類の発行・リンクの発行も取引の行を押さえてから書くので、
+ *   押さえた後に数えれば増えない。添付の振り分けは取引の行を押さえない(数えた後に振り分けられても FK は SET NULL で
+ *   添付は「共通」に戻るだけ)。DB の RESTRICT に当たったら素の 500 にせず 409 にする。
+ * - 消したあと、物件の契約日・決済予定日を残りの取引からそろえ直す(残りが無ければ物件の値はそのまま)。
+ * - ⚠取引番号は「最大+1」で振るので、一番新しい取引を消すと同じ番号がまた使われる(仕様として受け入れる)。
+ */
+export async function DELETE(request: Request, ctx: Ctx) {
+  try {
+    const session = await requireDealAdmin();
+    const id = await idOf(ctx);
+    const version = await readDeleteVersion(request);
+    // ロックの前に物件を知る(物件の行を先に押さえるため)。押さえた後に読み直して食い違えば 409。
+    const pre = await prisma.deal.findUnique({ where: { id }, select: { propertyId: true } });
+    if (!pre) throw new ApiError(404, "取引が見つかりません", "NOT_FOUND");
+
+    let deleted: { dealNo: string; status: string; propertyId: string | null; partyCount: number; scheduleItemCount: number };
+    try {
+      deleted = await prisma.$transaction(async (tx) => {
+        if (pre.propertyId) await lockPropertyRow(tx, pre.propertyId);
+        await tx.$queryRaw`SELECT "id" FROM "deals" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        const cur = await tx.deal.findUnique({
+          where: { id },
+          select: { dealNo: true, status: true, version: true, propertyId: true, _count: { select: { parties: true, scheduleItems: true } } },
+        });
+        if (!cur) throw new ApiError(404, "取引が見つかりません", "NOT_FOUND");
+        if (cur.version !== version || cur.propertyId !== pre.propertyId) {
+          throw new ApiError(409, DEAL_VERSION_CONFLICT_MESSAGE, "VERSION_CONFLICT");
+        }
+        if (cur.status !== "cancelled") {
+          throw new ApiError(409, "削除できるのは、状態が「中止」の取引だけです", "NOT_CANCELLED");
+        }
+        const [documents, docLinks, attachments] = await Promise.all([
+          tx.dealDocument.count({ where: { dealId: id } }),
+          tx.dealDocLink.count({ where: { dealId: id } }),
+          // ⚠ゴミ箱の添付も数える(戻すと取引の振り分けも戻るため)。
+          tx.attachment.count({ where: { dealId: id } }),
+        ]);
+        if (documents > 0 || docLinks > 0 || attachments > 0) {
+          const parts = [
+            ...(documents > 0 ? [`発行した書類 ${documents} 件`] : []),
+            ...(docLinks > 0 ? [`提出用リンク ${docLinks} 件`] : []),
+            ...(attachments > 0 ? [`この取引に振り分けた添付 ${attachments} 件(ゴミ箱の分も含みます)`] : []),
+          ];
+          throw new ApiError(409, `${parts.join("・")}があるため、削除できません`, "DEAL_HAS_RECORDS");
+        }
+        await tx.deal.delete({ where: { id } });
+        if (cur.propertyId) await syncCaseDatesFromDeals(tx, { propertyId: cur.propertyId, changedBy: session.id });
+        return {
+          dealNo: cur.dealNo, status: cur.status, propertyId: cur.propertyId,
+          partyCount: cur._count.parties, scheduleItemCount: cur._count.scheduleItems,
+        };
+      });
+    } catch (e) {
+      if (isFkViolation(e)) throw new ApiError(409, DEAL_DELETE_BLOCKED_MESSAGE, "DEAL_HAS_RECORDS");
+      throw e;
+    }
+
+    // 取引番号・状態・件数だけ(お客様名・住所・金額は載せない)。
+    await writeAuditLog({
+      userId: session.id, action: "deal_delete", targetTable: "deals", targetId: id,
+      detail: {
+        dealNo: deleted.dealNo, status: deleted.status, propertyId: deleted.propertyId,
+        partyCount: deleted.partyCount, scheduleItemCount: deleted.scheduleItemCount, deletedAt: new Date().toISOString(),
+      },
+    });
+    return NextResponse.json({ deleted: id }, { headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
   }

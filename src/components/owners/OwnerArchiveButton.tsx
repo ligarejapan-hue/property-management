@@ -24,7 +24,7 @@ const BLOCK_REASON_LABELS: Record<string, string> = {
   property_owner_exists: "紐づく物件が存在します",
   note_exists: "備考が入力されています",
   external_link_key_exists: "外部リンクキーが設定されています",
-  import_source_unsafe: "取込元が不明または複数候補があります",
+  import_source_unsafe: "取込元が複数あるか、取り込みに失敗した行があります",
   not_delete_candidate: "削除候補の条件を満たしていません",
   address_missing: "住所が未入力のためアーカイブできません",
   owner_memo_exists: "所有者メモの履歴があります",

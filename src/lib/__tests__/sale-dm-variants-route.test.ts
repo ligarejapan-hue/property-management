@@ -260,7 +260,7 @@ describe("PATCH variant (更新)", () => {
     const where = pm.dmRecipientDraft.count.mock.calls[0][0].where;
     expect(where).toMatchObject({ campaignId: "c1", variantId: "v1", status: { not: "sent" } });
     // 担当外 = 可視条件の否定。未割当(assignedTo=NULL)も取りこぼさないため NOT(OR) を使う。
-    expect(where.property).toEqual({ NOT: { OR: [{ createdBy: "u1" }, { assignedTo: "u1" }] } });
+    expect(where.property).toEqual({ createdBy: { not: "u1" }, OR: [{ assignedTo: null }, { assignedTo: { not: "u1" } }] });
   });
 
   it("field_staff でも担当内のみの型なら options 変更できる(200)", async () => {
@@ -289,7 +289,7 @@ describe("PATCH variant (更新)", () => {
     expect(pm.dmVariant.update).not.toHaveBeenCalled();
     const where = pm.dmRecipientDraft.count.mock.calls[0][0].where;
     expect(where).toMatchObject({ campaignId: "c1", variantId: "v1", status: { not: "sent" } });
-    expect(where.property).toEqual({ NOT: { OR: [{ createdBy: "u1" }, { assignedTo: "u1" }] } });
+    expect(where.property).toEqual({ createdBy: { not: "u1" }, OR: [{ assignedTo: null }, { assignedTo: { not: "u1" } }] });
   });
 
   it("field_staff でも担当内のみの型なら lpUrl 変更できる(200)", async () => {
@@ -369,7 +369,7 @@ describe("PATCH variant (更新)", () => {
     expect(pm.dmVariant.update).not.toHaveBeenCalled();
     const where = pm.dmRecipientDraft.count.mock.calls[0][0].where;
     expect(where).toMatchObject({ campaignId: "c1", variantId: "v1", status: { not: "sent" } });
-    expect(where.property).toEqual({ NOT: { OR: [{ createdBy: "u1" }, { assignedTo: "u1" }] } });
+    expect(where.property).toEqual({ createdBy: { not: "u1" }, OR: [{ assignedTo: null }, { assignedTo: { not: "u1" } }] });
   });
 
   // 件数の問い合わせを内容で振り分ける(1つの mockResolvedValue だと、確定済みと送付済みを

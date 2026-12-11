@@ -105,6 +105,8 @@ export interface DealDocumentView {
 export type RelatedDeal = PropertyDealSummary & { price: number | null };
 export interface DealDetailResponse {
   deal: DealView; canOpenProperty: boolean; canChangeStatus: boolean; canChangeAssignee: boolean; canMoveCaseStatus: boolean;
+  /** 「この取引を削除」を出すか(管理者で・状態が中止のとき・2026-12-11)。 */
+  canDelete?: boolean;
   relatedDeals: RelatedDeal[];
   /** この取引の土地・建物で選べるもの(空=選ぶ欄を出さない)。 */
   parcelOptions?: DealParcelOption[];
@@ -120,6 +122,8 @@ export const dealsApi = {
   /** 数値照合(確認用)。 */
   crosscheck: (id: string) => call<{ crosscheck: CrosscheckResult }>(`/api/deals/${id}/crosscheck`),
   update: (id: string, body: Record<string, unknown>) => call<{ version: number; caseStatusNotChanged?: boolean }>(`/api/deals/${id}`, { method: "PATCH", body }),
+  /** 中止の取引を消す(管理者だけ・書類/リンク/添付があれば 409 の文が返る)。 */
+  remove: (id: string, version: number) => call<{ deleted: string }>(`/api/deals/${id}?version=${version}`, { method: "DELETE" }),
   /** 決済までの段取り。 */
   schedule: (id: string) => call<{ items: ScheduleItemView[]; today: string; settlementDate: string | null; docProgress: DocProgress[]; requestDraftCopies: RequestDraftCopyView[] }>(`/api/deals/${id}/schedule`),
   requestDraft: (id: string, itemId: string, q: { templateId?: string; recipientId?: string }) => {

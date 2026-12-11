@@ -1483,6 +1483,20 @@ export async function updateCustomDocKind(
   });
 }
 
+/** 作った種類ごとの使われている件数(管理者だけ・0件の種類だけ消せる)。 */
+export async function fetchCustomDocKindUsage(): Promise<{ usage: Record<string, { attachments: number; inbox: number }> }> {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { usage: {} };
+  }
+  return apiFetch("/api/admin/doc-kinds");
+}
+
+/** 作った種類を消す(管理者だけ・使われていない種類だけ。使われていれば 409 の文が返る)。 */
+export async function deleteCustomDocKind(id: string): Promise<{ deleted: string }> {
+  return apiFetch(`/api/admin/doc-kinds/${id}`, { method: "DELETE" });
+}
+
 // ---------- Change Logs ----------
 
 export async function fetchChangeLogs(

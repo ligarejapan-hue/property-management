@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, Pencil } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { ModalShell } from "@/components/ui/modal-shell";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DOC_KINDS, DOC_STAGES } from "@/lib/doc-classify/classify";
 import {
   CUSTOM_KIND_NAME_MAX,
@@ -12,7 +13,12 @@ import {
   checkCustomKindName,
   sortCustomKinds,
 } from "@/lib/doc-classify/custom-kinds";
-import { updateCustomDocKind, type CustomDocKindData } from "@/lib/api-client";
+import {
+  deleteCustomDocKind,
+  fetchCustomDocKindUsage,
+  updateCustomDocKind,
+  type CustomDocKindData,
+} from "@/lib/api-client";
 import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { NewDocKindDialog } from "@/components/doc-kinds/doc-kind-select";
 
@@ -21,6 +27,8 @@ import { NewDocKindDialog } from "@/components/doc-kinds/doc-kind-select";
  * - 作った種類の名前・段階・並び順を直す、使わないにする/使うに戻す(管理者だけ・サーバーも断る)。
  * - 段階を直すと、その種類が付いている添付も新しい段階のフォルダへ移る。名前を直すと、そろえた名前の頭も変わる。
  * - 決まった種類(コードの表)は直せない=見せるだけ。
+ * - 1件も使われていない作った種類だけ「削除」を出す(2026-12-11 発注者・実機確認の試しの種類を片付ける)。
+ *   使われているか(ゴミ箱の添付・受け取り箱も数える)はサーバーが数える。消すときもサーバーが数え直す(409)。
  */
 
 const STAGE_OPTIONS = DOC_STAGES.filter((s) => (CUSTOM_KIND_STAGES as readonly string[]).includes(s.code));
@@ -32,6 +40,45 @@ export default function DocKindsAdminPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 種類の id → 使われている件数。読めるまで(または読めなかったら)削除ボタンは出さない。
+  const [usage, setUsage] = useState<Record<string, { attachments: number; inbox: number }> | null>(null);
+  const [deleting, setDeleting] = useState<CustomDocKindData | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // 読み直しの合図(削除に失敗したとき=件数が変わっているかもしれない)。種類の一覧が変わったときも読み直す。
+  const [usageTick, setUsageTick] = useState(0);
+  useEffect(() => {
+    if (!canManage) return;
+    let alive = true;
+    fetchCustomDocKindUsage()
+      .then((r) => { if (alive) setUsage(r.usage); })
+      .catch(() => { if (alive) setUsage(null); });
+    return () => { alive = false; };
+  }, [canManage, kinds, usageTick]);
+  const canDelete = (k: CustomDocKindData) => {
+    const u = usage?.[k.id];
+    return !!u && u.attachments === 0 && u.inbox === 0;
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    const k = deleting;
+    setDeleteBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteCustomDocKind(k.id);
+      await reloadCustomDocKinds();
+      setNotice(`「${k.name}」を削除しました`);
+    } catch (e) {
+      // 使われている(409)などの理由はサーバーの文をそのまま出す。
+      setError(e instanceof Error ? e.message : "削除できませんでした");
+      setUsageTick((t) => t + 1);
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
+    }
+  };
 
   const run = async (k: CustomDocKindData, patch: Parameters<typeof updateCustomDocKind>[1], done: string) => {
     setBusyId(k.id);
@@ -150,6 +197,17 @@ export default function DocKindsAdminPage() {
                         >
                           {k.isActive ? "使わない" : "使うに戻す"}
                         </Button>
+                        {canDelete(k) && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            disabled={busyId !== null || deleteBusy}
+                            onClick={() => setDeleting(k)}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            削除
+                          </Button>
+                        )}
                       </>
                     )}
                   </li>
@@ -169,6 +227,15 @@ export default function DocKindsAdminPage() {
             setError(null);
             setNotice(msg);
           }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`「${deleting.name}」を削除しますか`}
+          message="この種類は、どの添付にも受け取り箱にも使われていません。削除すると選ぶ一覧から消え、元に戻せません(同じ名前でまた作れます)。"
+          busy={deleteBusy}
+          onCancel={() => setDeleting(null)}
+          onConfirm={confirmDelete}
         />
       )}
       {creating && (

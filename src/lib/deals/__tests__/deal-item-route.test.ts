@@ -62,6 +62,18 @@ beforeEach(() => {
 });
 
 describe("GET /api/deals/[id]", () => {
+  it("canDelete(この取引を削除を出すか)は管理者で・状態が中止のときだけ true(2026-12-11)", async () => {
+    pm.property.findUnique.mockResolvedValue({ createdBy: "u-office", assignedTo: null });
+    const admin = [...DEAL_PERMS, { resource: "user_management", action: "write", granted: true }];
+    (getUserPermissions as Fn).mockResolvedValue(admin);
+    pm.deal.findUnique.mockResolvedValue({ ...detailRow, status: "cancelled" });
+    expect((await (await GET(new Request("http://x"), ctx)).json()).canDelete).toBe(true);
+    pm.deal.findUnique.mockResolvedValue({ ...detailRow, status: "contracted" });
+    expect((await (await GET(new Request("http://x"), ctx)).json()).canDelete).toBe(false);
+    (getUserPermissions as Fn).mockResolvedValue(DEAL_PERMS);
+    pm.deal.findUnique.mockResolvedValue({ ...detailRow, status: "cancelled" });
+    expect((await (await GET(new Request("http://x"), ctx)).json()).canDelete).toBe(false);
+  });
   it("金額は数・写しは空で補う・物件を開けるか", async () => {
     pm.property.findUnique.mockResolvedValue({ createdBy: "u-office", assignedTo: null });
     const body = await (await GET(new Request("http://x"), ctx)).json();

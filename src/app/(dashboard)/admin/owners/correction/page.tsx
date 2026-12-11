@@ -187,7 +187,8 @@ const BLOCK_REASON_LABELS: Record<string, string> = {
   version_gt_1: "手動編集あり",
   external_link_key_exists: "外部キーあり",
   note_exists: "メモあり",
-  import_source_unknown: "取込元不明",
+  // 取り込みの行が無い=画面で作った所有者など(アーカイブは止めない・2026-12-11)。
+  import_source_unknown: "取込元なし（画面で作成など）",
   import_source_ambiguous: "取込元が複数（要確認）",
   import_row_not_success: "取込行未解決",
   // Codex P1 (round 3): non-name duplicate （法人番号 / 外部キー一致）に

@@ -267,6 +267,7 @@ const ACTION_LABELS: Record<string, string> = {
   sale_dm_lp_variant_create: "売却DM LP型を作成",
   sale_dm_lp_variant_update: "売却DM LP型を更新",
   sale_dm_lp_variant_delete: "売却DM LP型を削除",
+  sale_dm_campaign_delete: "売却DM 発送を削除",
   sale_dm_lp_prompt_view: "売却DM LP 外部AI用プロンプト表示",
   sale_dm_lp_body_paste: "売却DM LP文面の貼り付け保存",
   sale_dm_lp_image_prompt_view: "売却DM LP 絵のプロンプト表示",
@@ -289,6 +290,7 @@ const ACTION_LABELS: Record<string, string> = {
   // 取引(設計 2026-10-23)。detail は変えた項目の名前だけ。
   deal_create: "取引を作成",
   deal_update: "取引を更新",
+  deal_delete: "中止の取引を削除",
   deal_property_refresh: "取引の物件を取り直し",
   deal_target_parcels: "取引の土地・建物を選択",
   property_parcel_split: "分筆を記録",
@@ -304,6 +306,7 @@ const ACTION_LABELS: Record<string, string> = {
   doc_kind_update: "添付ファイルの種類を変更",
   doc_kind_deactivate: "添付ファイルの種類を使わないに",
   doc_kind_reactivate: "添付ファイルの種類を使うに戻す",
+  doc_kind_delete: "添付ファイルの種類を削除",
   deal_rate_table_create: "取引の税率の表を追加",
   deal_rate_table_update: "取引の税率の表を変更",
   deal_rate_table_delete: "取引の税率の表を削除",

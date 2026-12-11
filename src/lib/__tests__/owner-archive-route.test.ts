@@ -621,6 +621,35 @@ describe("POST /api/admin/owners/[id]/correction/archive", () => {
     expect(body.error.code).toBe("ARCHIVE_BLOCKED");
   });
 
+  // 2026-12-11 発注者: 画面で作った所有者(取り込みの行が0件)もアーカイブできる。
+  it("取り込みの行が0件(画面で作った所有者) → dryRun=false で実行される", async () => {
+    setupEligible();
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    pm._tx.importJobRow.findMany.mockResolvedValue([]);
+    const res = await POST(
+      makeRequest({ version: 1, dryRun: false }),
+      makeParams(),
+    );
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.executed).toBe(true);
+    expect(pm._tx.owner.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("取り込みの行が1件で失敗(status≠success) → 422 + import_source_unsafe・実行されない", async () => {
+    setupEligible();
+    pm.importJobRow.findMany.mockResolvedValue([{ id: "row-1", status: "error" }]);
+    pm._tx.importJobRow.findMany.mockResolvedValue([{ id: "row-1", status: "error" }]);
+    const res = await POST(
+      makeRequest({ version: 1, dryRun: false }),
+      makeParams(),
+    );
+    const body = await res.json();
+    expect(res.status).toBe(422);
+    expect(body.error.blockReasons).toContain("import_source_unsafe");
+    expect(pm._tx.owner.updateMany).not.toHaveBeenCalled();
+  });
+
   it("dryRun=false で複数 ImportJobRow → 422 + import_source_unsafe", async () => {
     pm.owner.findUnique.mockResolvedValue(eligibleOwner);
     pm.changeLog.count.mockResolvedValue(0);

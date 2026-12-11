@@ -48,6 +48,11 @@ export interface CampaignListItem {
   recipients: number;
   /** そのうち送付済み(status=sent)の数。 */
   sent: number;
+  /**
+   * 削除ボタンを出してよいか(送付・確定・反響・申込・送付の記録が無い・2026-12-11)。書き込みの門を通る人にだけ付く。
+   * 目安なので、消すときは API が数え直す。
+   */
+  deletable?: boolean;
 }
 
 interface CampaignRow {
