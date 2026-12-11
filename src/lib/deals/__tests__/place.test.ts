@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { composePlace, parsePlace, placeKindsFor, placeProblem, EMPTY_PLACE } from "../place";
+import { composePlace, parsePlace, placeBlockText, placeBlocks, placeKindsFor, placeProblem, EMPTY_PLACE } from "../place";
 
 describe("契約場所・決済場所の選択肢", () => {
   it("契約は5つ・決済は銀行を足した6つ", () => {
@@ -71,5 +71,36 @@ describe("入れ忘れの確認", () => {
     expect(placeProblem({ ...EMPTY_PLACE, kind: "銀行", bank: "試験銀行" })).toBe(message);
     expect(placeProblem({ ...EMPTY_PLACE, kind: "銀行", branch: "渋谷支店" })).toBe(message);
     expect(placeProblem({ ...EMPTY_PLACE, kind: "銀行", bank: "試験銀行", branch: "渋谷支店" })).toBeNull();
+  });
+});
+
+describe("保存ボタンの近くに出す理由(2026-12-10 実機確認)", () => {
+  const bankOnly = { ...EMPTY_PLACE, kind: "銀行", bank: "試験銀行" };
+  const otherEmpty = { ...EMPTY_PLACE, kind: "その他" };
+  it("足りない欄が無ければ空・文も無い", () => {
+    const blocks = placeBlocks([
+      { label: "契約場所", value: { ...EMPTY_PLACE, kind: "当社事務所" } },
+      { label: "決済場所", value: EMPTY_PLACE },
+    ]);
+    expect(blocks).toEqual([]);
+    expect(placeBlockText(blocks)).toBeNull();
+  });
+  it("決済場所の銀行名・支店名が足りないと、その欄の名前と理由を出す", () => {
+    const blocks = placeBlocks([
+      { label: "契約場所", value: EMPTY_PLACE },
+      { label: "決済場所", value: bankOnly },
+    ]);
+    expect(blocks).toEqual([{ label: "決済場所", problem: "銀行名と支店名を入れてください" }]);
+    expect(placeBlockText(blocks)).toBe("保存できません。決済場所：銀行名と支店名を入れてください");
+  });
+  it("両方足りなければ画面の上からの順に両方を出す", () => {
+    const blocks = placeBlocks([
+      { label: "契約場所", value: otherEmpty },
+      { label: "決済場所", value: bankOnly },
+    ]);
+    expect(blocks.map((b) => b.label)).toEqual(["契約場所", "決済場所"]);
+    expect(placeBlockText(blocks)).toBe(
+      "保存できません。契約場所：場所を入れてください／決済場所：銀行名と支店名を入れてください",
+    );
   });
 });

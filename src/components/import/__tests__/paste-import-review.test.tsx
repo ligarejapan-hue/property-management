@@ -20,6 +20,8 @@ import {
   hasMatchKindWeakened,
   isPlainAddressLabel,
   SAME_CONTENT_PROPERTY_FIELDS,
+  defaultPropertyValues,
+  visibleDraftWarnings,
 } from "../paste-import-review";
 import { buildPasteDraft } from "@/lib/paste-import/build-draft";
 
@@ -1301,5 +1303,31 @@ describe("ボタンで住所を入れたら、その住所で重複の確認を�
   it("住所を変えると「同じ内容の物件」の確認のチェックが外れる(確かめ直しになる)", () => {
     expect(SAME_CONTENT_PROPERTY_FIELDS.has("address")).toBe(true);
     expect(page).toContain("if (SAME_CONTENT_PROPERTY_FIELDS.has(key)) resetSameContentConfirm();");
+  });
+});
+
+describe("住所が入ったら「住所を読み取れませんでした」の帯を外す(2026-12-10 実機確認)", () => {
+  const free = buildPasteDraft("■住所：東京都架空区見本町1-2-3\n■お名前：見本 太郎\n■電話番号：03-0000-0000");
+  const MSG = "住所を読み取れませんでした";
+  const render = (address: string) =>
+    renderToStaticMarkup(createElement(PasteImportReview, {
+      draft: free, rawText: "", propertyValues: { ...defaultPropertyValues(free), address },
+    }));
+
+  it("住所の欄が空なら帯を出す", () => {
+    expect(render("")).toContain(MSG);
+    expect(render("   ")).toContain(MSG);
+  });
+  it("住所の欄に値が入ったら(ボタンでも手入力でも)帯を出さない", () => {
+    expect(render("東京都架空区見本町1-2-3")).not.toContain(MSG);
+  });
+  it("外すのは住所の帯だけ・下書きの warnings そのものは変えない", () => {
+    const other = { code: "lot_number_missing", message: "地番がありません" } as (typeof free.warnings)[number];
+    const warnings = [...free.warnings, other];
+    const shown = visibleDraftWarnings(warnings, { address: "東京都架空区見本町1-2-3" });
+    expect(shown.map((w) => w.code)).not.toContain("address_missing");
+    expect(shown).toContain(other);
+    expect(warnings.map((w) => w.code)).toContain("address_missing");
+    expect(visibleDraftWarnings(warnings, { address: "" })).toEqual(warnings);
   });
 });

@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, SelectBox, inputCls, optionsOf } from "./form-parts";
 import { DealBrokerSearch } from "./deal-broker-search";
-import { DealPlaceField } from "./deal-place-field";
+import { DealPlaceField, DealPlaceSaveNotice, revealPlaceBlock } from "./deal-place-field";
 import { dealsApi, DealApiError, errorText, type UserOption } from "@/lib/deals/client";
 import { applyBrokerPick, basicFormFromDeal, basicPatch, rebaseBasicForm, type BasicForm } from "@/lib/deals/forms";
-import { placeProblem } from "@/lib/deals/place";
+import { placeBlocks } from "@/lib/deals/place";
 import type { DealView } from "@/lib/deals/view";
 import {
   DEAL_BUSINESS_TYPE_LABELS, DEAL_STATUS_LABELS, DEAL_TRADE_SIDE_LABELS, type PropertyKindDef,
@@ -38,10 +38,21 @@ export default function DealBasicPanel({
   const userOptions = users.map((u) => ({ value: u.id, label: u.name }));
   const patch = basicPatch(form, deal);
   const dirty = Object.keys(patch).length > 0;
-  const placeBlocked = placeProblem(form.contractPlace) !== null || placeProblem(form.settlementPlace) !== null;
+  // 足りない欄があるときも保存ボタンは押せるままにする。押したら理由をボタンの横に出し、その欄へ動かす
+  // (押せないボタンは「押しても反応が無い」に見える・2026-12-10 実機確認)。
+  const blocks = placeBlocks([
+    { label: "契約場所", value: form.contractPlace },
+    { label: "決済場所", value: form.settlementPlace },
+  ]);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const save = async () => {
-    if (saving || !dirty) return;
+    if (saving) return;
+    if (blocks.length > 0) {
+      revealPlaceBlock(rootRef.current, blocks[0]);
+      return;
+    }
+    if (!dirty) return;
     setSaving(true);
     setMessage(null);
     try {
@@ -65,7 +76,7 @@ export default function DealBasicPanel({
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" ref={rootRef}>
       {message && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{message.text}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="状態" hint={!canChangeStatus ? "管理者と担当者だけが変えられます" : !deal.propertyId ? undefined : canMoveCaseStatus ? "物件の案件ステータスと連動します" : "物件の編集権限がないため、案件ステータスは変わりません"}>
@@ -124,10 +135,13 @@ export default function DealBasicPanel({
         </Field>
       </div>
 
-      <Button onClick={save} disabled={saving || !dirty || placeBlocked} loading={saving} loadingLabel="保存中">
-        <Save className="h-4 w-4" />
-        保存
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={save} disabled={saving || (!dirty && blocks.length === 0)} loading={saving} loadingLabel="保存中">
+          <Save className="h-4 w-4" />
+          保存
+        </Button>
+        <DealPlaceSaveNotice blocks={blocks} />
+      </div>
     </div>
   );
 }
