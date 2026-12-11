@@ -551,9 +551,16 @@ function OwnerCorrectionPageInner() {
                         )}
                       </td>
                       <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
-                        {c.address ?? (
-                          <span className="text-gray-400 dark:text-gray-500">—</span>
-                        )}
+                        {/* 登記上の住所が空なら現住所を出す(貼り付けて物件化は現住所にだけ入れる・2026-12-11)。 */}
+                        {c.address ??
+                          (c.currentAddress ? (
+                            <>
+                              <span className="text-xs text-gray-400 dark:text-gray-500">現住所: </span>
+                              {c.currentAddress}
+                            </>
+                          ) : (
+                            <span className="text-gray-400 dark:text-gray-500">—</span>
+                          ))}
                       </td>
                       <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
                         {c.zip ?? "—"}

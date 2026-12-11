@@ -134,11 +134,36 @@ describe("DELETE /api/deals/[id]", () => {
     expect(writeAuditLog).not.toHaveBeenCalled();
   });
 
-  it("添付はゴミ箱の分も数える(isDeleted で絞らない)", async () => {
+  it("添付はゴミ箱の分も数える(物件ごと消えた添付だけ除く)", async () => {
     await DELETE(del(), ctx);
-    expect(pm.attachment.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
+    expect(pm.attachment.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID, NOT: { isDeleted: true, propertyId: null } } });
     expect(pm.dealDocument.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
     expect(pm.dealDocLink.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
+  });
+
+  // 2026-12-11 夕方(実機確認): 物件を画面から消すと添付はゴミ箱に入り propertyId は空になる(FK SET NULL)。
+  // 数え方の条件を、実際の行に当てて確かめる(where の中身を写した小さな判定)。
+  describe("物件ごと消えた添付", () => {
+    type Row = { dealId: string; isDeleted: boolean; propertyId: string | null };
+    const countBy = (rows: Row[]) => async (args: { where: { dealId: string; NOT?: { isDeleted: boolean; propertyId: null } } }) =>
+      rows.filter((r) => {
+        if (r.dealId !== args.where.dealId) return false;
+        const not = args.where.NOT;
+        if (not && r.isDeleted === not.isDeleted && r.propertyId === not.propertyId) return false;
+        return true;
+      }).length;
+    it.each([
+      ["ゴミ箱・物件なし(物件ごと消えた) → 消せる", { isDeleted: true, propertyId: null }, 200],
+      ["ゴミ箱・物件あり(戻せる) → 消せない", { isDeleted: true, propertyId: "p-1" }, 409],
+      ["ゴミ箱でない・物件あり → 消せない", { isDeleted: false, propertyId: "p-1" }, 409],
+      ["ゴミ箱でない・物件なし → 消せない", { isDeleted: false, propertyId: null }, 409],
+    ] as const)("%s", async (_l, row, status) => {
+      pm.attachment.count.mockImplementation(countBy([{ dealId: DEAL_ID, ...row }]));
+      const res = await DELETE(del(), ctx);
+      expect(res.status).toBe(status);
+      if (status === 200) expect(pm.deal.delete).toHaveBeenCalled();
+      else expect(pm.deal.delete).not.toHaveBeenCalled();
+    });
   });
 
   it("数えた後に DB の RESTRICT(P2003)に当たっても素の 500 にしない → 409", async () => {

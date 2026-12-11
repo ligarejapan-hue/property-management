@@ -636,6 +636,51 @@ describe("POST /api/admin/owners/[id]/correction/archive", () => {
     expect(pm._tx.owner.updateMany).toHaveBeenCalledTimes(1);
   });
 
+  // 2026-12-11 夕方(実機確認 341): 貼り付けて物件化で作った所有者=取り込みの行0件・登記上の住所は空・現住所あり。
+  it("取り込みの行0件・登記上の住所は空・現住所あり・つながり無し → 実行される", async () => {
+    const pasted = { ...eligibleOwner, address: null, currentAddress: "架空の現住所1-1" };
+    setupEligible();
+    pm.owner.findUnique.mockResolvedValue(pasted);
+    pm._tx.owner.findUnique.mockResolvedValue(pasted);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    pm._tx.importJobRow.findMany.mockResolvedValue([]);
+    const res = await POST(makeRequest({ version: 1, dryRun: false }), makeParams());
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.executed).toBe(true);
+    expect(pm._tx.owner.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("取り込みの行0件・現住所あり・でもメモがある → 422 + owner_memo_exists・実行されない", async () => {
+    const pasted = { ...eligibleOwner, address: null, currentAddress: "架空の現住所1-1" };
+    setupEligible();
+    pm.owner.findUnique.mockResolvedValue(pasted);
+    pm._tx.owner.findUnique.mockResolvedValue(pasted);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    pm._tx.importJobRow.findMany.mockResolvedValue([]);
+    pm.ownerMemo.count.mockResolvedValue(1);
+    pm._tx.ownerMemo.count.mockResolvedValue(1);
+    const res = await POST(makeRequest({ version: 1, dryRun: false }), makeParams());
+    const body = await res.json();
+    expect(res.status).toBe(422);
+    expect(body.error.blockReasons).toContain("owner_memo_exists");
+    expect(pm._tx.owner.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("取り込みの行0件・登記上の住所も現住所も空 → 422 + address_missing", async () => {
+    const empty = { ...eligibleOwner, address: null, currentAddress: null };
+    setupEligible();
+    pm.owner.findUnique.mockResolvedValue(empty);
+    pm._tx.owner.findUnique.mockResolvedValue(empty);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    pm._tx.importJobRow.findMany.mockResolvedValue([]);
+    const res = await POST(makeRequest({ version: 1, dryRun: false }), makeParams());
+    const body = await res.json();
+    expect(res.status).toBe(422);
+    expect(body.error.blockReasons).toContain("address_missing");
+    expect(pm._tx.owner.updateMany).not.toHaveBeenCalled();
+  });
+
   it("取り込みの行が1件で失敗(status≠success) → 422 + import_source_unsafe・実行されない", async () => {
     setupEligible();
     pm.importJobRow.findMany.mockResolvedValue([{ id: "row-1", status: "error" }]);

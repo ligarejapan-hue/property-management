@@ -8,6 +8,7 @@ import {
   buildOwnerCorporateNumberDuplicateKey,
   buildOwnerExternalLinkKeyDuplicateKey,
   isOwnerAddressEffectivelyEmpty,
+  isOwnerAllAddressesEmpty,
 } from "../owner-correction";
 
 // ── Phase 2-B: isOwnerAddressEffectivelyEmpty ───────────────────────────────
@@ -631,5 +632,18 @@ describe("checkOwnerArchiveSafety", () => {
   it("ownerMemoCount=0 → owner_memo_exists は返さない", () => {
     const r = checkOwnerArchiveSafety({ ...baseOk, ownerMemoCount: 0 });
     expect(r).toEqual({ ok: true });
+  });
+});
+
+// 2026-12-11 夕方(実機確認 341): 「住所なし」は登記上の住所も現住所も空のとき。
+describe("isOwnerAllAddressesEmpty", () => {
+  it("どちらかに住所があれば false", () => {
+    expect(isOwnerAllAddressesEmpty(null, "架空の現住所1-1")).toBe(false);
+    expect(isOwnerAllAddressesEmpty("架空の住所1-1", null)).toBe(false);
+  });
+  it("両方 null・空・空白だけなら true", () => {
+    expect(isOwnerAllAddressesEmpty(null, null)).toBe(true);
+    expect(isOwnerAllAddressesEmpty("", "　 ")).toBe(true);
+    expect(isOwnerAllAddressesEmpty(undefined, "\t")).toBe(true);
   });
 });

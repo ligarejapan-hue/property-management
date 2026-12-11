@@ -4350,6 +4350,8 @@ export interface OwnerCorrectionCandidate {
   id: string;
   name: string | null;
   address: string | null;
+  /** 現住所(マスク済み)。登記上の住所が空のとき一覧に出す(2026-12-11)。 */
+  currentAddress?: string | null;
   zip: string | null;
   phone: string | null;
   /**

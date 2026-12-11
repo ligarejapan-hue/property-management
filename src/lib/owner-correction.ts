@@ -35,6 +35,19 @@ export function isOwnerAddressEffectivelyEmpty(
   return addr.trim().length === 0;
 }
 
+/**
+ * 「住所なし」= 登記上の住所(address)も現住所(currentAddress)も空(2026-12-11 発注者・実機確認 341)。
+ * 貼り付けて物件化などは現住所にだけ住所を入れるので、登記上の住所だけを見ると住所があるのに「住所なし」になり、
+ * アーカイブもできなかった。所有者の直しの「住所なし」タブ・削除候補・アーカイブの addressMissing はこれで判定する。
+ * ⚠住所の補完(address-fill)は登記上の住所を埋める処理なので、こちらは今までどおり isOwnerAddressEffectivelyEmpty を使う。
+ */
+export function isOwnerAllAddressesEmpty(
+  address: string | null | undefined,
+  currentAddress: string | null | undefined,
+): boolean {
+  return isOwnerAddressEffectivelyEmpty(address) && isOwnerAddressEffectivelyEmpty(currentAddress);
+}
+
 // ---------------------------------------------------------------------------
 // Phase 2-B: 重複候補グルーピングキー（correction-candidates と merge-preview で共有）
 // ---------------------------------------------------------------------------

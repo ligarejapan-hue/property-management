@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, SelectBox, inputCls, optionsOf } from "@/components/deals/form-parts";
 import { dealsApi, errorText, type DealOptions } from "@/lib/deals/client";
 import { DEAL_BUSINESS_TYPE_LABELS, DEAL_TRADE_SIDE_LABELS } from "@/lib/deals/constants";
-import { searchProperties } from "@/lib/api-client";
+import { fetchPropertyDetail, searchProperties } from "@/lib/api-client";
 import { CASE_STATUS_LABELS, PROPERTY_TYPE_LABELS } from "@/lib/property-types";
 import { businessTypeLabel, initialDealBusinessType, parseBusinessType } from "@/lib/property-business-type";
 
@@ -35,9 +35,35 @@ function NewDealForm() {
   const [source, setSource] = useState<"list" | "manual">("list");
   const [picked, setPicked] = useState<PickedProperty | null>(
     initialPropertyId
-      ? { id: initialPropertyId, label: "物件の画面から選んだ物件", businessType: initialBusinessType }
+      ? { id: initialPropertyId, label: FROM_PROPERTY_PLACEHOLDER, businessType: initialBusinessType }
       : null,
   );
+  // 物件の画面から来たときは、物件の住所・地番・建物名と号室を読み直して出す(2026-12-11 発注者・実機確認)。
+  // 読めない(権限・削除済み・通信)ときは仮の文のまま(作るときはサーバーが物件を確かめる)。
+  useEffect(() => {
+    if (!initialPropertyId) return;
+    let alive = true;
+    fetchPropertyDetail(initialPropertyId)
+      .then((p) => {
+        if (!alive) return;
+        const extra = p as { buildingName?: string | null; roomNo?: string | null };
+        const label = propertyLabel({
+          id: initialPropertyId,
+          address: p.address ?? "",
+          lotNumber: p.lotNumber ?? null,
+          propertyType: "",
+          buildingName: extra.buildingName ?? null,
+          roomNo: extra.roomNo ?? null,
+        });
+        if (!label) return;
+        // ほかの物件を選び直していたら触らない。
+        setPicked((cur) => (cur && cur.id === initialPropertyId && cur.label === FROM_PROPERTY_PLACEHOLDER ? { ...cur, label } : cur));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [initialPropertyId]);
   const propertyId = source === "list" ? picked?.id ?? null : null;
   const [options, setOptions] = useState<DealOptions | null>(null);
   const [businessType, setBusinessType] = useState<string>(() => initialDealBusinessType(initialBusinessType));
@@ -176,6 +202,9 @@ const RESALE_SIDES = [
 ] as const;
 
 type PickedProperty = { id: string; label: string; businessType?: string | null };
+/** 物件の画面から来て、物件をまだ読めていないときの仮の文。 */
+const FROM_PROPERTY_PLACEHOLDER = "物件の画面から選んだ物件";
+
 type PropertyHit = {
   id: string;
   address: string;
