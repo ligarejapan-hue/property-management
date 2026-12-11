@@ -27,7 +27,7 @@ const VERSIONED: Record<string, string> = {
     "(物件行ロック後・編集の鍵があれば書かない)",
   "src/app/api/admin/owners/[id]/correction/address-fill/route.ts:275":
     "owner.address(空欄補完)+version increment",
-  "src/app/api/admin/owners/[id]/correction/archive/route.ts:247":
+  "src/app/api/admin/owners/[id]/correction/archive/route.ts:249":
     "owner.isArchived(アーカイブ)+version increment",
   "src/app/api/admin/owners/[id]/correction/unarchive/route.ts:70":
     "owner.isArchived=false(アーカイブを戻す・2026-11-24)+version increment(所有者行ロック後)",

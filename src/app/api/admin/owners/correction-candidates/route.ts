@@ -15,7 +15,7 @@ import {
   buildOwnerCorporateNumberDuplicateKey,
   buildOwnerCorporateNameDuplicateKey,
   buildOwnerExternalLinkKeyDuplicateKey,
-  isOwnerAddressEffectivelyEmpty,
+  isOwnerAllAddressesEmpty,
 } from "@/lib/owner-correction";
 import { maskCorporateNumber } from "@/lib/display-level";
 import { pickSinglePropertyId } from "@/lib/owner-property-link";
@@ -38,6 +38,8 @@ type Candidate = {
   id: string;
   name: string;
   address: string | null;
+  /** 現住所(登記上の住所が空のとき一覧に出す・2026-12-11)。重複の判定には使わない。 */
+  currentAddress: string | null;
   zip: string | null;
   phone: string | null;
   /**
@@ -161,6 +163,7 @@ export async function GET(request: NextRequest) {
         id: true,
         name: true,
         address: true,
+        currentAddress: true,
         zip: true,
         phone: true,
         note: true,
@@ -286,7 +289,8 @@ export async function GET(request: NextRequest) {
       const isOrphan = propertyOwnerCount === 0;
       // Phase 2-B: 全角空白 / タブ等のみの address も「実質空欄」として扱う。
       // 既存 address_null 判定の意図と整合（trim 後 0 文字 = 空欄）。
-      const isAddressNull = isOwnerAddressEffectivelyEmpty(owner.address);
+      // 現住所も見る(2026-12-11 発注者・貼り付けて物件化は現住所にだけ入れる=登記上の住所だけ見ると「住所なし」に誤って入る)。
+      const isAddressNull = isOwnerAllAddressesEmpty(owner.address, owner.currentAddress);
       // address は DB 上は非 null だが trim 後 0 文字、というケースのみ true。
       // UI バッジで「空白のみ」と「null」を区別するために返す。
       const addressIsWhitespaceOnly =
@@ -342,6 +346,7 @@ export async function GET(request: NextRequest) {
         id: owner.id,
         name: owner.name,
         address: owner.address ?? null,
+        currentAddress: owner.currentAddress ?? null,
         zip: owner.zip ?? null,
         phone: owner.phone ?? null,
         corporateNumberMasked,
@@ -581,6 +586,7 @@ export async function GET(request: NextRequest) {
       ...c,
       name: maskValue(c.name, displayConfig.name),
       address: maskValue(c.address, displayConfig.address),
+      currentAddress: maskValue(c.currentAddress, displayConfig.address),
       zip: maskValue(c.zip, displayConfig.zip),
       phone: maskValue(c.phone, displayConfig.phone),
     }));

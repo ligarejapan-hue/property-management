@@ -11,7 +11,7 @@ import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import {
   checkOwnerArchiveSafety,
-  isOwnerAddressEffectivelyEmpty,
+  isOwnerAllAddressesEmpty,
   type OwnerArchiveBlockReason,
 } from "@/lib/owner-correction";
 import { lockOwnerRow } from "@/lib/edit-lock/row-locks";
@@ -60,6 +60,7 @@ async function loadOwnerArchiveState(ownerId: string) {
       note: true,
       externalLinkKey: true,
       address: true,
+      currentAddress: true,
       _count: { select: { propertyOwners: true } },
     },
   });
@@ -146,7 +147,8 @@ export async function POST(
       version: state.owner.version,
       importRowCount: state.importRowCount,
       importRowSuccess: state.importRowSuccess,
-      addressMissing: isOwnerAddressEffectivelyEmpty(state.owner.address),
+      // 現住所だけの所有者(貼り付けて物件化など)も住所ありとみなす(2026-12-11 発注者)。
+      addressMissing: isOwnerAllAddressesEmpty(state.owner.address, state.owner.currentAddress),
       ownerMemoCount: state.ownerMemoCount,
     });
 
@@ -195,6 +197,7 @@ export async function POST(
             note: true,
             externalLinkKey: true,
             address: true,
+            currentAddress: true,
             _count: { select: { propertyOwners: true } },
           },
         });
@@ -227,8 +230,7 @@ export async function POST(
           importRowSuccess:
             recheckImportRows.length === 1 &&
             recheckImportRows[0].status === "success",
-          addressMissing:
-            !recheck.address || recheck.address.trim().length === 0,
+          addressMissing: isOwnerAllAddressesEmpty(recheck.address, recheck.currentAddress),
           ownerMemoCount: recheckMemoCount,
         });
         if (!recheckSafety.ok) {

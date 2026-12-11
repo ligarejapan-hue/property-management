@@ -201,6 +201,9 @@ async function readDeleteVersion(request: Request): Promise<number> {
  * 中止の取引を消す(管理者だけ・2026-12-11 発注者「実機確認の架空の取引を画面で片付けたい」)。
  * 消せるのは、状態が中止で、発行した書類(deal_documents)・提出用リンク(deal_doc_links)・この取引に振り分けた添付
  * (attachments.deal_id・ゴミ箱の分も含む)が1件も無い取引だけ。当事者・段取りは一緒に消える(Cascade)。
+ * - 物件ごと消えた添付(ゴミ箱にあって物件のつながりが無いもの)は数えない(2026-12-11 夕方 発注者・実機確認)。
+ *   物件の削除で添付はゴミ箱に入り、物件が無いので画面から戻せない。取引を消すと deal_id は SET NULL で外れ、
+ *   添付は今までどおり 90 日でお掃除が消す。
  * - ⚠ロック順は物件の行 → 取引の行(status-link.ts)。書類の発行・リンクの発行も取引の行を押さえてから書くので、
  *   押さえた後に数えれば増えない。添付の振り分けは取引の行を押さえない(数えた後に振り分けられても FK は SET NULL で
  *   添付は「共通」に戻るだけ)。DB の RESTRICT に当たったら素の 500 にせず 409 にする。
@@ -235,8 +238,8 @@ export async function DELETE(request: Request, ctx: Ctx) {
         const [documents, docLinks, attachments] = await Promise.all([
           tx.dealDocument.count({ where: { dealId: id } }),
           tx.dealDocLink.count({ where: { dealId: id } }),
-          // ⚠ゴミ箱の添付も数える(戻すと取引の振り分けも戻るため)。
-          tx.attachment.count({ where: { dealId: id } }),
+          // ⚠ゴミ箱の添付も数える(戻すと取引の振り分けも戻るため)。ただし物件ごと消えた添付(ゴミ箱で物件のつながりが無い=戻せない)は数えない。
+          tx.attachment.count({ where: { dealId: id, NOT: { isDeleted: true, propertyId: null } } }),
         ]);
         if (documents > 0 || docLinks > 0 || attachments > 0) {
           const parts = [

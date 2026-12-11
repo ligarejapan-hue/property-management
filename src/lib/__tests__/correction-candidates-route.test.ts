@@ -109,6 +109,7 @@ function makeOwner(overrides: {
   id: string;
   name: string;
   address?: string | null;
+  currentAddress?: string | null;
   zip?: string | null;
   phone?: string | null;
   propertyOwnerCount?: number;
@@ -191,6 +192,7 @@ function makeOwner(overrides: {
     id: overrides.id,
     name: overrides.name,
     address: overrides.address ?? null,
+    currentAddress: overrides.currentAddress ?? null,
     zip: overrides.zip ?? null,
     phone: overrides.phone ?? null,
     note: overrides.note ?? null,
@@ -2646,6 +2648,43 @@ describe("GET correction-candidates: 取り込みの行の件数と削除候補"
     pm.owner.findMany.mockResolvedValue([makeOwner({ id: OID, name: "架空の所有者", address: null })]);
     pm.importJobRow.findMany.mockResolvedValue([]);
     expect((await pick())?.recommendedAction).not.toBe("delete_candidate");
+  });
+
+  // 2026-12-11 夕方(実機確認 341): 貼り付けて物件化は現住所にだけ住所を入れる=住所ありとみなす。
+  it("0件・登記上の住所は空・現住所あり・孤立 → delete_candidate・住所なしに入らない・一覧に現住所", async () => {
+    pm.owner.findMany.mockResolvedValue([
+      makeOwner({ id: OID, name: "架空の所有者", address: null, currentAddress: "架空の現住所1-1" }),
+    ]);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    const res = await GET(makeRequest("orphan"));
+    const json = await res.json();
+    const c = (json.candidates as { id: string; recommendedAction: string; types: string[]; currentAddress: string | null }[]).find((x) => x.id === OID);
+    expect(c?.recommendedAction).toBe("delete_candidate");
+    expect(c?.types).not.toContain("address_null");
+    expect(c?.currentAddress).toBe("架空の現住所1-1");
+  });
+
+  it("0件・現住所あり・でも物件につながっている → delete_candidate にしない(つながりがあれば消さない)", async () => {
+    pm.owner.findMany.mockResolvedValue([
+      makeOwner({ id: OID, name: "架空の所有者", address: null, currentAddress: "架空の現住所1-1", propertyOwnerCount: 1 }),
+    ]);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    // 孤立タブ(アーカイブのボタンが出る唯一のタブ)に出ない
+    const res = await GET(makeRequest("orphan"));
+    const json = await res.json();
+    expect((json.candidates as { id: string }[]).find((x) => x.id === OID)).toBeUndefined();
+  });
+
+  it("登記上の住所も現住所も空白だけ → 住所なし・delete_candidate にしない", async () => {
+    pm.owner.findMany.mockResolvedValue([
+      makeOwner({ id: OID, name: "架空の所有者", address: null, currentAddress: "　 " }),
+    ]);
+    pm.importJobRow.findMany.mockResolvedValue([]);
+    const res = await GET(makeRequest("orphan"));
+    const json = await res.json();
+    const c = (json.candidates as { id: string; recommendedAction: string; types: string[] }[]).find((x) => x.id === OID);
+    expect(c?.types).toContain("address_null");
+    expect(c?.recommendedAction).not.toBe("delete_candidate");
   });
 
   it("1件で成功 → delete_candidate(今までどおり)", async () => {
