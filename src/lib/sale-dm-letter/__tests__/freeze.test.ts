@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isVariantFrozen } from "../freeze";
+import { isVariantFrozen, lpVariantOptionsLockedReason, LP_VARIANT_OPTIONS_LOCKED_MESSAGE } from "../freeze";
 
 // 型の凍結は**二重判定**（設計 §2.4 @codex R13→R22）:
 //   列 template_frozen_at が立っている **OR** 配下に confirmed/sent の draft がある。
@@ -30,5 +30,34 @@ describe("isVariantFrozen", () => {
     expect(
       isVariantFrozen({ templateFrozenAt: new Date(), settledCount: 3 }),
     ).toBe(true);
+  });
+});
+
+describe("lpVariantOptionsLockedReason(LP型の文体を変えられない理由・2026-12-12 実機確認)", () => {
+  it("確定だけの宛先があれば、確認文の前に理由を返す", () => {
+    expect(
+      lpVariantOptionsLockedReason({ templateFrozenAt: null, recipientStatuses: ["confirmed", "draft"] }),
+    ).toBe(LP_VARIANT_OPTIONS_LOCKED_MESSAGE);
+  });
+
+  it("送付済みの宛先があっても理由を返す", () => {
+    expect(lpVariantOptionsLockedReason({ templateFrozenAt: null, recipientStatuses: ["sent"] })).toBe(
+      LP_VARIANT_OPTIONS_LOCKED_MESSAGE,
+    );
+  });
+
+  it("凍結の印があれば、今の宛先が未確定だけでも理由を返す(サーバーと同じ二重の判定)", () => {
+    expect(
+      lpVariantOptionsLockedReason({ templateFrozenAt: "2026-12-01T00:00:00.000Z", recipientStatuses: ["draft"] }),
+    ).toBe(LP_VARIANT_OPTIONS_LOCKED_MESSAGE);
+  });
+
+  it("未確定の宛先だけ・印なしなら止めない(今までどおり確認文を出す)", () => {
+    expect(lpVariantOptionsLockedReason({ templateFrozenAt: null, recipientStatuses: ["draft", "draft"] })).toBeNull();
+    expect(lpVariantOptionsLockedReason({ templateFrozenAt: null, recipientStatuses: [] })).toBeNull();
+  });
+
+  it("理由の文は「確定」も止める側に数えることが分かる", () => {
+    expect(LP_VARIANT_OPTIONS_LOCKED_MESSAGE).toContain("確定");
   });
 });

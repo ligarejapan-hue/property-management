@@ -16,6 +16,9 @@ export function overflowingTableIds(
   const seen = new Set<string>();
   for (const box of boxes) {
     if (seen.has(box.id)) continue;
+    // 高さ0の箱=画面に描かれていない(隠れている・まだ並べていない)。測れないので判定しない
+    // (見えていないときに測って「入りきっていない」と誤って出さない・2026-12-12 実機確認)。
+    if (box.clientHeight <= 0) continue;
     if (box.scrollHeight > box.clientHeight + tolerancePx) {
       seen.add(box.id);
       out.push(box.id);
@@ -36,4 +39,12 @@ export function liveOverflowTableIds(
 ): string[] {
   const tables = new Set(document.elements.filter((e) => e.type === "table").map((e) => e.id));
   return overflowIds.filter((id) => tables.has(id));
+}
+
+/**
+ * 表の入りきりを今は測らないか。画面が見えていない(タブが裏)ときは測らず、
+ * 見えるようになったら測り直す(2026-12-12 実機確認)。
+ */
+export function shouldSkipTableMeasure(visibilityState: string): boolean {
+  return visibilityState === "hidden";
 }

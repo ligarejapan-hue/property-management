@@ -199,6 +199,10 @@ export function SalesSheetRenderer({ document }: { document: SalesSheetDocument 
     height: mm(doc.page.height),
     background: "#ffffff",
     fontFamily: sanitizeCssValue(doc.theme.fontFamily),
+    // ⚠行の高さは PDF(render-html.ts=指定なし=normal)と同じにする(2026-12-12 実機確認)。
+    //   指定しないとアプリ全体の 1.5(Tailwind の基本の設定)を受け継ぎ、編集画面だけ
+    //   表の行が高くなって、PDF では収まる主要表に「表の文字が入りきっていません」が出た。
+    lineHeight: "normal",
     overflow: "hidden",
   };
   return (

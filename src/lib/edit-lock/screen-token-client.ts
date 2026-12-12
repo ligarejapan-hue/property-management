@@ -138,14 +138,29 @@ function write(token: string): void {
   }
 }
 
-/** 今の合言葉を返す(無ければ採番して保存する)。同期。 */
+/**
+ * 今の合言葉を返す(無ければ採番して保存する)。同期。
+ *
+ * ⚠**この画面(文書)で一度決めた合言葉は、画面が開いている間ずっと使い続ける**
+ *   (2026-12-12 実機確認)。保存場所(sessionStorage)を読むのは最初の1回だけ。
+ *   同じタブの中の iframe は sessionStorage を親の画面と**共有**する(複製タブと違って
+ *   写しではない)。iframe が開くと `ensureUniqueScreenToken()` が親の返事を受けて
+ *   「複製」と判定し、新しい合言葉を共有の保存場所に書く。以前は毎回保存場所を先に
+ *   読んでいたため、親の画面の合言葉までその新しい値にすり替わり、合図・保存・解放が
+ *   すべて「別の画面」扱いで断られた(保存できない・キャンセルしても自分の鍵が残る)。
+ * ⚠保存場所が自分の値と違っていたら、自分の値を書き戻す。iframe が閉じたあとに
+ *   この画面を再読み込みしても、同じ合言葉(=自分の鍵)を引き継げるようにするため。
+ */
 export function getScreenToken(): string {
+  if (memoryToken) {
+    if (read() !== memoryToken) write(memoryToken);
+    return memoryToken;
+  }
   const stored = read();
   if (stored) {
     memoryToken = stored;
     return stored;
   }
-  if (memoryToken) return memoryToken;
   const token = currentEnv.newId();
   memoryToken = token;
   write(token);

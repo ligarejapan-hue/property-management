@@ -158,3 +158,10 @@ describe("SalesSheetRenderer — スキーマ検証で不正ドキュメント�
     expect(() => renderToStaticMarkup(<SalesSheetRenderer document={badDoc as never} />)).toThrow();
   });
 });
+
+describe("行の高さは PDF と同じ(2026-12-12 実機確認)", () => {
+  it("紙の行の高さを normal にする(アプリ全体の 1.5 を受け継がない=PDF で収まる表が編集画面ではみ出さない)", () => {
+    const html = renderToStaticMarkup(<SalesSheetRenderer document={sampleDocument} />);
+    expect(html).toMatch(/data-sales-sheet-page[^>]*line-height:normal/);
+  });
+});
