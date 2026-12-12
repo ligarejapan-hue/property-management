@@ -12,6 +12,10 @@ import {
   resetRegistryCountCacheForTest,
   REGISTRY_COUNT_FAILURE_TTL_MS,
   REGISTRY_COUNT_READ_BUDGET_MS,
+  REGISTRY_SAVE_HEAD_PAGES,
+  REGISTRY_SAVE_READ_TIMEOUT_MS,
+  readRegistryHeadForSave,
+  registryTypeFromText,
   type UntypedRegistryAttachment,
 } from "../registry-count-classify";
 
@@ -224,5 +228,30 @@ describe("守り(走査)", () => {
   it("物件一覧は件数の見分けを使わない(詳しい画面だけ)", () => {
     const list = readFileSync(join(process.cwd(), "src/app/api/properties/route.ts"), "utf8");
     expect(list).not.toMatch(/registry-count-classify/);
+  });
+});
+
+describe("保存するときに種別の列に入れる値(2026-12-12 発注者決定)", () => {
+  const PDF = Buffer.from("%PDF-1.7\n");
+  it("本文が所有者事項・全部事項なら owner / all、どちらでもない・空なら null", () => {
+    expect(registryTypeFromText(OWNER_TEXT)).toBe("owner");
+    expect(registryTypeFromText(FULL_TEXT)).toBe("all");
+    expect(registryTypeFromText(NOT_REGISTRY_TEXT)).toBeNull();
+    expect(registryTypeFromText("  \n ")).toBeNull();
+    expect(registryTypeFromText(null)).toBeNull();
+  });
+  it("保存のときは先頭の数ページだけ読み、上限の時間を付ける", async () => {
+    const extract = vi.fn(async () => OWNER_TEXT);
+    expect(registryTypeFromText(await readRegistryHeadForSave(PDF, { extract }))).toBe("owner");
+    expect(extract).toHaveBeenCalledWith(PDF, { pages: REGISTRY_SAVE_HEAD_PAGES, timeoutMs: REGISTRY_SAVE_READ_TIMEOUT_MS });
+    expect(registryTypeFromText(await readRegistryHeadForSave(PDF, { extract: async () => FULL_TEXT }))).toBe("all");
+  });
+  it("画像だけ(文字が無い)・読めない・時間切れ・PDF でないときは null(保存は止めない)", async () => {
+    expect(registryTypeFromText(await readRegistryHeadForSave(PDF, { extract: async () => "" }))).toBeNull();
+    expect(registryTypeFromText(await readRegistryHeadForSave(PDF, { extract: async () => null }))).toBeNull();
+    expect(await readRegistryHeadForSave(PDF, { extract: async () => { throw new Error("timeout"); } })).toBeNull();
+    const extract = vi.fn(async () => OWNER_TEXT);
+    expect(await readRegistryHeadForSave(Buffer.from("not a pdf"), { extract })).toBeNull();
+    expect(extract).not.toHaveBeenCalled();
   });
 });

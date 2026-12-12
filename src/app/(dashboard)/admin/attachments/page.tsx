@@ -9,7 +9,7 @@ import Link from "next/link";
 import { Loader2, Search, RotateCcw, Trash2 } from "lucide-react";
 import { formatJaDateTime } from "@/lib/format-datetime";
 import {
-  isAutoFetchedRegistry,
+  isAutoFetchedRegistryFile,
   registryDisplayName,
 } from "@/lib/attachments/registry-display-name";
 import { attachmentTargetHref } from "@/lib/attachments/target-link";
@@ -42,7 +42,8 @@ interface AttachmentHit {
  *   この画面はファイル名で探すための画面で、元の名前が手掛かりになるため。
  */
 function hitDisplayName(hit: AttachmentHit): string {
-  if (hit.type === "registry" && isAutoFetchedRegistry(hit.registryCertificateType)) {
+  // ⚠種別があるだけでは自動取得と決めない(手で入れた謄本にも本文から種別を入れるため・2026-12-12)。
+  if (hit.type === "registry" && isAutoFetchedRegistryFile(hit.registryCertificateType, hit.fileName)) {
     return registryDisplayName(hit.registryCertificateType, hit.createdAt);
   }
   return hit.fileName;

@@ -13,6 +13,7 @@
  * 入力 text は呼び出し側（route の multipart→extractTextFromPdf / text 貼り付け）で
  * 抽出済みのものを受け取る。pdfBuffer は multipart のときのみ非 null（Attachment 保存用）。
  */
+import { registryTypeFromText } from "@/lib/attachments/registry-count-classify";
 import { containsVariants } from "@/lib/notation";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -1668,8 +1669,9 @@ export async function processRegistryPdf(
               targetId: targetPropertyId,
               propertyId: targetPropertyId,
               type: "registry",
-              // 有料取得の種別（owner|all）。手動取込(undefined)は null=種別不明のまま。
-              registryCertificateType: args.certificateType ?? null,
+              // 有料取得の種別（owner|all）。手動取込(undefined)は本文から分かったときだけ入れる
+              // (2026-12-12 発注者決定・分からなければ null)。⚠列だけ。所有者の反映の決め方(args.certificateType)は変えない。
+              registryCertificateType: args.certificateType ?? registryTypeFromText(text),
               fileName,
               fileUrl: uploaded.url,
               fileSize: pdfBuffer.length,

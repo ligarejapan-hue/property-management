@@ -159,12 +159,30 @@ describe("添付の自動判別(POST)", () => {
     expect(d.docConfidence).toBeNull();
   });
 
-  it("謄本(registry)は本文を読まず、4列を付けない", async () => {
+  it("謄本(registry)は書類の種類の4列を付けない。先頭を1回だけ読み、謄本の種別だけを見分ける(2026-12-12)", async () => {
     await POST(await req("売買契約書.pdf", "application/pdf", "registry"), params);
     const d = created();
-    expect(extractTextFromPdf).not.toHaveBeenCalled();
+    // 読むのは謄本の種別の見分け(と基本情報への反映)に使う1回だけ。書類の種類は付けない
+    expect(extractTextFromPdf).toHaveBeenCalledTimes(1);
     expect("docKind" in d).toBe(false);
+    // 文字が無い(画像だけ)なら種別は空のまま
+    expect(d.registryCertificateType).toBeNull();
     expect(db.attachment.findMany).not.toHaveBeenCalled();
+  });
+
+  it("謄本の本文が所有者事項・全部事項と分かれば、種別の列に入れる", async () => {
+    extractTextFromPdf.mockResolvedValueOnce("所有者事項 （土地）\n┏━━┓\n┃ 所 有 者 ┃\n┠──┬──┨\n┃ 住 所 │ 氏 名 ┃\n┠──┼──┨\n┃架空県架空市1番1号 │架空太郎 ┃\n┗━━┷━━┛");
+    await POST(await req("謄本.pdf", "application/pdf", "registry"), params);
+    expect(created().registryCertificateType).toBe("owner");
+    db.attachment.create.mockClear();
+    extractTextFromPdf.mockResolvedValueOnce("表 題 部\n権 利 部 （ 甲 区 ）\n1 所有権移転");
+    await POST(await req("謄本.pdf", "application/pdf", "registry"), params);
+    expect(created().registryCertificateType).toBe("all");
+  });
+
+  it("通常の添付には謄本の種別を付けない", async () => {
+    await POST(await req("売買契約書.pdf", "application/pdf"), params);
+    expect("registryCertificateType" in created()).toBe(false);
   });
 
   it("画像は名前だけで判別(本文は読まない)", async () => {

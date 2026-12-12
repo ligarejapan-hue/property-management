@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   registryDisplayName,
   isAutoFetchedRegistry,
+  isAutoFetchedRegistryFile,
   registryContentDisposition,
   REGISTRY_ASCII_FALLBACK_NAME,
 } from "../registry-display-name";
@@ -147,5 +148,21 @@ describe("REGISTRY_STORED_FILE_NAME（保存名は全経路で同じ）", () => 
     expect(REGISTRY_STORED_FILE_NAME).toBe("謄本.pdf");
     // 受付番号など、行ごとに変わる値を名前に混ぜない。
     expect(REGISTRY_STORED_FILE_NAME).not.toMatch(/registry-(auto|recovered)-/);
+  });
+});
+
+describe("isAutoFetchedRegistryFile(管理画面で決まった名前に揃えるか・2026-12-12)", () => {
+  it("種別があり、機械の名前なら自動取得", () => {
+    expect(isAutoFetchedRegistryFile("owner", "謄本.pdf")).toBe(true);
+    expect(isAutoFetchedRegistryFile("all", "registry-auto-2024-000123.pdf")).toBe(true);
+    expect(isAutoFetchedRegistryFile("all", "registry-recovered-2024-000123.pdf")).toBe(true);
+  });
+  it("手で入れた謄本は、種別が入っていても元の名前のまま(自動取得にしない)", () => {
+    expect(isAutoFetchedRegistryFile("owner", "架空市架空町1番1_所有者事項.pdf")).toBe(false);
+    expect(isAutoFetchedRegistryFile("all", "スキャン_20261212.pdf")).toBe(false);
+  });
+  it("種別が無ければ自動取得ではない", () => {
+    expect(isAutoFetchedRegistryFile(null, "謄本.pdf")).toBe(false);
+    expect(isAutoFetchedRegistryFile(undefined, "registry-auto-1.pdf")).toBe(false);
   });
 });

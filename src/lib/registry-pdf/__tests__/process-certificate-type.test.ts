@@ -168,3 +168,19 @@ describe("所有者事項(owner)・種別なしは従来どおり反映する", 
     expect(pm.attachment.create.mock.calls[0][0].data.registryCertificateType).toBeNull();
   });
 });
+
+describe("手で取り込んだ謄本は、本文から種別が分かれば添付の種別の列に入れる(2026-12-12 発注者決定)", () => {
+  const OWNER_TABLE = [
+    "所有者事項 （土地）", "┏━━━━━━━━━━┓", "┃ 所 有 者 ┃", "┠─────┬────┨", "┃ 住 所 │ 氏 名 ┃", "┠─────┼────┨",
+    "┃架空県架空市1番1号 │架空太郎 ┃", "┗━━━━━┷━━━━┛", "", "-- 1 of 1 --",
+  ].join("\n");
+  it("所有者事項の本文なら列は owner。所有者の反映は今までどおり(種別の指定なしの扱い)", async () => {
+    await processRegistryPdf({ session, text: OWNER_TABLE, propertyId: PROP_ID, fileName: "謄本.pdf", edited: undefined, pdfBuffer: PDF });
+    expect(pm.propertyOwner.create).toHaveBeenCalledTimes(1);
+    expect(pm.attachment.create.mock.calls[0][0].data.registryCertificateType).toBe("owner");
+  });
+  it("有料取得の種別の指定は本文より優先する", async () => {
+    await processRegistryPdf({ session, text: OWNER_TABLE, propertyId: PROP_ID, fileName: "謄本.pdf", edited: undefined, pdfBuffer: PDF, certificateType: "all" });
+    expect(pm.attachment.create.mock.calls[0][0].data.registryCertificateType).toBe("all");
+  });
+});

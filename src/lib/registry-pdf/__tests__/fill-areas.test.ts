@@ -189,6 +189,16 @@ describe("PDF を読んで入れる(失敗しても投げない)", () => {
     expect(r.unreadable).toBe(false);
   });
 
+  it("保存のときに読んだ文字を渡されたら、読み直さずにそれを使う(null=読めなかった)", async () => {
+    (parseRegistryText as Mock).mockReturnValue({ landAreaRegistry: "120.50" });
+    const r = await fillBasicInfoFromRegistryPdfBestEffort({ propertyId: "p-1", pdf: Buffer.from("x"), changedBy: "u-1", headText: "あ".repeat(200) });
+    expect(r.filled).toContain("landArea");
+    expect(extractTextFromPdf).not.toHaveBeenCalled();
+    const none = await fillBasicInfoFromRegistryPdfBestEffort({ propertyId: "p-1", pdf: Buffer.from("x"), changedBy: "u-1", headText: null });
+    expect(none).toEqual({ filled: [], skippedByEditLock: false, unreadable: true });
+    expect(extractTextFromPdf).not.toHaveBeenCalled();
+  });
+
   it("★文字がほとんど無い PDF(画像の謄本)・時間切れは「読めない」と返し、何も書かない", async () => {
     for (const text of ["-- 1 of 2 --\n-- 2 of 2 --", "", null]) {
       (extractTextFromPdf as Mock).mockResolvedValue(text);

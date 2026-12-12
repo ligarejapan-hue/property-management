@@ -40,6 +40,7 @@ import { reserveSplitSlot } from "@/lib/pdf-split/slot";
 import { autoMarkRegistryObtainedBestEffort } from "@/lib/registry-status-auto";
 // 謄本が入っている1冊を保存するときの名前(元の名前は所有者名を含み得るので使わない)。画面の「分けずに保存」と同じ。
 import { GENERIC_BUNDLE_NAME } from "@/lib/attachments/unified-drop";
+import { readRegistryHeadForSave, registryTypeFromText } from "@/lib/attachments/registry-count-classify";
 
 const PDF_MIME = "application/pdf";
 
@@ -51,6 +52,9 @@ interface Prepared {
   originalSize: number | null;
   pages: { from: number; to: number } | null;
   fileUrl?: string;
+  /** 謄本の部分の種別(本文から分かったときだけ・2026-12-12 発注者決定)と、読んだ先頭の文字。 */
+  registryType?: "owner" | "all" | null;
+  headText?: string | null;
 }
 
 function assertSavable(size: number) {
@@ -167,7 +171,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const fileName = segmentFileName(baseName, seg);
       if (seg.kind === REGISTRY_KIND) {
         assertSavable(part.length);
-        prepared.push({ type: "registry", kind: null, fileName, buffer: part, originalSize: null, pages: seg });
+        // 種別の見分けと基本情報への反映に、同じ先頭の文字を使う(2026-12-12)。
+        const headText = await readRegistryHeadForSave(part);
+        prepared.push({
+          type: "registry", kind: null, fileName, buffer: part, originalSize: null, pages: seg,
+          headText, registryType: registryTypeFromText(headText),
+        });
       } else {
         const fitted = await fitPdfToLimit(part);
         assertSavable(fitted.buffer.length);
@@ -236,6 +245,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
               targetId: propertyId,
               propertyId,
               type: p.type,
+              ...(p.type === "registry" ? { registryCertificateType: p.registryType ?? null } : {}),
               fileName: p.fileName,
               fileUrl: p.fileUrl!,
               fileSize: p.buffer.length,
@@ -274,7 +284,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     for (const p of prepared) {
       if (p.type === "registry") {
         const notice = registryFillNotice(
-          await fillBasicInfoFromRegistryPdfBestEffort({ propertyId, pdf: p.buffer, changedBy: session.id }),
+          await fillBasicInfoFromRegistryPdfBestEffort({ propertyId, pdf: p.buffer, changedBy: session.id, headText: p.headText }),
         );
         if (notice) registryNotices.add(notice);
       }
