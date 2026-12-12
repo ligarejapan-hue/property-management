@@ -90,7 +90,9 @@ describe("classifyPageText(1ページの種類)", () => {
   it("罫線の表でも、所有者が読めないもの・細い罫線だけのものは謄本にしない", () => {
     // 見出しだけで中身が無い
     expect(classifyPageText(["┏━━━━┓", "┃ 所 有 者 ┃", "┃ 住 所 │ 氏 名 ┃", "┗━━━━┛"].join("\n"))).not.toBe(REGISTRY_KIND);
-    // 申込書などの細い罫線の表(太い縦罫線 ┃ が無い)
+    // 氏名の欄が空の行だけ
+    expect(classifyPageText(["┏━━━━┓", "┃ 所 有 者 ┃", "┃ 住 所 │ 氏 名 ┃", "┃架空県架空市一丁目1番1号 │ ┃", "┗━━━━┛"].join("\n"))).not.toBe(REGISTRY_KIND);
+    // 申込書などの細い罫線の表(太い罫線が無い)
     expect(classifyPageText(["申込書", "│ 住 所 │ 氏 名 │", "│架空県架空市一丁目1番1号 │架空太郎 │"].join("\n"))).not.toBe(REGISTRY_KIND);
     // 罫線の無い本文に「住所」「氏名」「所有者」があるだけ
     expect(classifyPageText("ご案内\n所有者の住所と氏名をご記入ください")).not.toBe(REGISTRY_KIND);
