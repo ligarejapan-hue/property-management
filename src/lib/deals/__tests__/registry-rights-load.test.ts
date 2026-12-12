@@ -142,6 +142,19 @@ describe("取引の画面の登記の現況: 土地のある物件は土地・�
     expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "unreadable" });
   });
 
+  it("土地か建物か決められない全部事項しか無いときは、隠さず unreadable", async () => {
+    findMany.mockResolvedValue([at("u", "all", "2026-12-01T00:00:00Z")]);
+    files.set("u.pdf", Buffer.from("権 利 部 （ 甲 区 ） 権利部(乙区) 抵当権設定"));
+    parseRegistryText.mockReturnValue({ realEstateNumber: null, address: null, lotNumber: null, buildingNumber: null, landAreaRegistry: null, buildingFloorArea: null, owners: [] });
+    expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "unreadable" });
+  });
+
+  it("所有者事項しか無いときは今までどおり none", async () => {
+    findMany.mockResolvedValue([at("o", "owner", "2026-12-01T00:00:00Z")]);
+    files.set("o.pdf", Buffer.from(["所有者事項", "┏━━━━━━━━━━┓", "┃ 所 有 者 ┃", "┠─────┬────┨", "┃ 住 所 │ 氏 名 ┃", "┠─────┼────┨", "┃架空県架空市1番1号 │架空太郎 ┃", "┗━━━━━┷━━━━┛"].join("\n")));
+    expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "none" });
+  });
+
   it("土地の無い種類(区分など)・種類が決まらない取引は、今までどおり全部事項の最新の1件", async () => {
     findMany.mockResolvedValue([at("a1", "all", "2026-10-01T00:00:00Z")]);
     files.set("a1.pdf", Buffer.from(FULL));

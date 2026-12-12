@@ -59,8 +59,11 @@ export async function loadDealRegistryRightsForDeal(
   if (!propertyId) return { status: "none" };
   if (!isLandedKind(kindBase)) return loadDealRegistryRights(propertyId);
   const data = await loadLandedCertificates(propertyId, { kindBase, includeOwners: false, targetParcels });
-  // 全部事項が1通も無い(所有者事項だけなど)ときは今までどおり何も出さない。読めない謄本があれば判定できない。
-  if (!data.certs.length) return data.uncertain === "unreadable" ? { status: "unreadable" } : { status: "none" };
+  // 全部事項が1通も無い(所有者事項だけ)ときは今までどおり何も出さない。
+  // 読めない・土地か建物か決められない・多すぎる謄本があれば、黙って隠さず「判定できない」(抵当権を見落とさない)。
+  if (!data.certs.length) {
+    return data.uncertain && data.uncertain !== "no_full_certificate" ? { status: "unreadable" } : { status: "none" };
+  }
   const parts = [...data.certs]
     .sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side])
     .map((c) => ({
