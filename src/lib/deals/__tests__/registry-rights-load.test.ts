@@ -149,6 +149,14 @@ describe("取引の画面の登記の現況: 土地のある物件は土地・�
     expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "unreadable" });
   });
 
+  it("全部事項がこの取引で選んでいない土地・建物のものだけなら、謄本が無いと出す(書類確認書と同じ)", async () => {
+    findMany.mockResolvedValue([at("b", "all", "2026-12-02T00:00:00Z")]);
+    files.set("b.pdf", Buffer.from(BLDG_TEXT));
+    // 土地だけの種類で建物の謄本しか無い=要らない種類なので数えない
+    const r = await loadDealRegistryRightsForDeal("p1", "land", null);
+    expect(r).toEqual({ status: "parts", parts: [], gap: "土地の謄本がありません" });
+  });
+
   it("所有者事項しか無いときは今までどおり none", async () => {
     findMany.mockResolvedValue([at("o", "owner", "2026-12-01T00:00:00Z")]);
     files.set("o.pdf", Buffer.from(["所有者事項", "┏━━━━━━━━━━┓", "┃ 所 有 者 ┃", "┠─────┬────┨", "┃ 住 所 │ 氏 名 ┃", "┠─────┼────┨", "┃架空県架空市1番1号 │架空太郎 ┃", "┗━━━━━┷━━━━┛"].join("\n")));

@@ -62,7 +62,10 @@ export async function loadDealRegistryRightsForDeal(
   // 全部事項が1通も無い(所有者事項だけ)ときは今までどおり何も出さない。
   // 読めない・土地か建物か決められない・多すぎる謄本があれば、黙って隠さず「判定できない」(抵当権を見落とさない)。
   if (!data.certs.length) {
-    return data.uncertain && data.uncertain !== "no_full_certificate" ? { status: "unreadable" } : { status: "none" };
+    if (data.uncertain && data.uncertain !== "no_full_certificate") return { status: "unreadable" };
+    // 全部事項はあるが、この取引の土地・建物のものが無い=書類確認書と同じく「謄本がありません」を出す。
+    const gap = data.readAny && data.uncertain === null ? registryGapText(data.missing, null, data.missingParcels) : null;
+    return gap ? { status: "parts", parts: [], gap } : { status: "none" };
   }
   const parts = [...data.certs]
     .sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side])
