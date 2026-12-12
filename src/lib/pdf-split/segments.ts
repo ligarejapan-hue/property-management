@@ -10,6 +10,7 @@
  */
 import { DOC_KINDS, HEADING_ZONE, classifyDocument, normalizeForMatch } from "@/lib/doc-classify/classify";
 import { isCustomKindCode } from "@/lib/doc-classify/custom-kinds";
+import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
 
 /** 謄本の部分。保存は謄本(type=registry)として行い、種類の表は使わない。 */
 export const REGISTRY_KIND = "registry";
@@ -30,6 +31,19 @@ export interface Segment {
 
 /** 謄本の見出し(各ページの上に出る)。 */
 const REGISTRY_HEADINGS = ["全部事項証明書", "登記事項証明書", "所有者事項証明書", "現在事項証明書", "表題部"] as const;
+/**
+ * 登記情報提供サービスの所有者事項は「証明書」が付かず、権利部・甲区も無い。
+ * 見出し(「所有者事項（土地）」)も文字としては取り出せない(2026-12-12 本番の所有者事項 20本で
+ * 「事項」の字は0本・「所有者」「住所」「氏名」と罫線は20本すべてにあった)。
+ * そこで、太い罫線の枠(┏━┃┗ など)で囲まれた「所有者」の表を、所有者の反映と同じ読み方で読めたら
+ * 謄本とする(保存のときに種類を「所有者事項」と決めるのと同じ決まり)。
+ * ⚠表が読めても所有者が0人なら決めない。細い罫線だけの表(申込書など)も決めない(別の書類と取り違えない)。
+ */
+const HEAVY_RULE = /[┏┓┗┛┃┠┨┯┷━]/;
+function isOwnerItemsPage(text: string): boolean {
+  if (!HEAVY_RULE.test(text)) return false;
+  return (parseRegistryOwnerTable(text)?.length ?? 0) > 0;
+}
 
 /** 物件概要書の欄の名前。題が画像で読めなくても、欄が並んでいれば概要書。 */
 const SUMMARY_FIELDS = [
@@ -46,7 +60,11 @@ export function classifyPageText(text: string): string | null {
   const c = normalizeForMatch(text);
   if (c === "") return null;
   const head = c.slice(0, HEADING_ZONE);
-  if (REGISTRY_HEADINGS.some((w) => head.includes(w)) || (c.includes("権利部") && c.includes("甲区"))) {
+  if (
+    REGISTRY_HEADINGS.some((w) => head.includes(w)) ||
+    (c.includes("権利部") && c.includes("甲区")) ||
+    isOwnerItemsPage(text)
+  ) {
     return REGISTRY_KIND;
   }
   if (c.slice(0, SUMMARY_START_ZONE).includes("物件名")) {
