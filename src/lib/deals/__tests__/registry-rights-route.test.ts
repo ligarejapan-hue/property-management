@@ -5,7 +5,11 @@ const { writeAuditLog } = vi.hoisted(() => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ writeAuditLog }));
 vi.mock("@/lib/prisma", () => ({ default: { deal: { findUnique: vi.fn() }, property: { findUnique: vi.fn() } } }));
 const { loadDealRegistryRights } = vi.hoisted(() => ({ loadDealRegistryRights: vi.fn() }));
-vi.mock("@/lib/deals/registry-rights-load", () => ({ loadDealRegistryRights }));
+const { loadDealRegistryRightsForDeal } = vi.hoisted(() => ({ loadDealRegistryRightsForDeal: vi.fn() }));
+vi.mock("@/lib/deals/registry-rights-load", () => ({ loadDealRegistryRights, loadDealRegistryRightsForDeal }));
+vi.mock("@/lib/deals/settings-store", () => ({ loadDealSettings: vi.fn(async () => ({})) }));
+const { kindBaseOf } = vi.hoisted(() => ({ kindBaseOf: vi.fn((_s: unknown, k: string | null) => k) }));
+vi.mock("@/lib/deals/constants", async (orig) => ({ ...(await orig<typeof import("@/lib/deals/constants")>()), kindBaseOf }));
 
 import prismaMock from "@/lib/prisma";
 import { getApiSession, getUserPermissions } from "@/lib/api-helpers";
@@ -29,6 +33,8 @@ beforeEach(() => {
   findUnique.mockResolvedValue({ id: DEAL_ID, propertyId: PROP_ID });
   propFind.mockResolvedValue({ createdBy: USER_ID, assignedTo: null });
   loadDealRegistryRights.mockImplementation(async (p: string | null) => (p ? { status: "ok", attachmentCreatedAt: "2026-10-01T00:00:00.000Z", summary: SUMMARY } : { status: "none" }));
+  // 区分などは今までどおり最新の1件(既存のテストはこの経路で見る)
+  loadDealRegistryRightsForDeal.mockImplementation(async (p: string | null) => loadDealRegistryRights(p));
 });
 
 describe("取引の謄本の登記の現況の口(段5c-2)", () => {
@@ -78,6 +84,33 @@ describe("取引の謄本の登記の現況の口(段5c-2)", () => {
     findUnique.mockResolvedValue({ id: DEAL_ID, propertyId: null });
     loadDealRegistryRights.mockResolvedValue({ status: "none" });
     expect((await (await GET(new Request("http://x"), ctx)).json()).rights).toEqual({ status: "none" });
+    expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("土地のある物件は土地・建物ごとに返し、取引の種類と対象の土地・建物を渡す・監査は件数だけ", async () => {
+    findUnique.mockResolvedValue({ id: DEAL_ID, propertyId: PROP_ID, propertyKind: "house", targetParcels: ["land:0"] });
+    loadDealRegistryRightsForDeal.mockResolvedValue({
+      status: "parts", gap: null,
+      parts: [
+        { side: "土地", state: { status: "ok", attachmentCreatedAt: "2026-12-01T00:00:00.000Z", summary: SUMMARY } },
+        { side: "建物", state: { status: "ok", attachmentCreatedAt: "2026-12-02T00:00:00.000Z", summary: { ...SUMMARY, activeRights: [], cautions: [] } } },
+      ],
+    });
+    const body = await (await GET(new Request("http://x"), ctx)).json();
+    expect(loadDealRegistryRightsForDeal).toHaveBeenCalledWith(PROP_ID, "house", ["land:0"]);
+    expect(body.rights.status).toBe("parts");
+    expect(body.rights.parts.map((p: { side: string; view: { activeRights: unknown[] } }) => [p.side, p.view.activeRights.length])).toEqual([["土地", 1], ["建物", 0]]);
+    expect(JSON.stringify(body)).not.toContain("架空");
+    const a = writeAuditLog.mock.calls[0][0];
+    expect(a.detail).toEqual({ status: "parts", activeRights: 1, cautions: 1, certificates: 2, unreadable: 0, gap: false });
+    expect(JSON.stringify(a)).not.toContain("架空");
+  });
+
+  it("物件を見られない人には種類も読まずに none", async () => {
+    findUnique.mockResolvedValue({ id: DEAL_ID, propertyId: PROP_ID, propertyKind: "house", targetParcels: null });
+    (getUserPermissions as Fn).mockResolvedValue(DEAL_PERMS.filter((p) => p.resource !== "registry_pdf"));
+    await GET(new Request("http://x"), ctx);
+    expect(loadDealRegistryRightsForDeal).toHaveBeenCalledWith(null, null, null);
     expect(writeAuditLog).not.toHaveBeenCalled();
   });
 });

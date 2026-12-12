@@ -1,25 +1,15 @@
 import prisma from "@/lib/prisma";
-import { getStorage } from "@/lib/storage";
-import { extractTextFromPdf } from "@/lib/pdf-extract";
 import { isFullCertificateText, summarizeRegistryRights } from "@/lib/registry-strike";
-import type { DealRegistryState } from "./registry-rights";
+import type { BasePropertyKind } from "./constants";
+import { isLandedKind, registryGapText, type RegistrySide } from "./crosscheck";
+import { loadLandedCertificates } from "./crosscheck-load";
+import { readRegistryPdf } from "./registry-pdf-read";
+import type { DealRegistryResult, DealRegistryState } from "./registry-rights";
+
+export { readRegistryPdf };
 
 /** 見る添付の数(全部事項を探して新しい順に)。 */
 const CANDIDATES = 5;
-
-export async function readRegistryPdf(fileUrl: string): Promise<{ body: Buffer; text: string } | null> {
-  try {
-    // 保存場所の鍵が壊れている・読めないときも「読めない」扱い(例外の中身は出さない)。
-    const storage = getStorage();
-    const key = storage.keyFromUrl(fileUrl);
-    const file = key ? await storage.read(key) : null;
-    if (!file) return null;
-    const text = await extractTextFromPdf(file.body);
-    return text.trim() ? { body: file.body, text } : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 取引の物件の謄本のうち、全部事項の最新の1件を読んで判定する(計画 段5c-2 の読み替え 1・2)。
@@ -53,4 +43,37 @@ export async function loadDealRegistryRights(propertyId: string | null): Promise
     return summary ? { status: "ok", attachmentCreatedAt: a.createdAt.toISOString(), summary } : { status: "unreadable" };
   }
   return { status: "none" };
+}
+
+const SIDE_ORDER: Record<RegistrySide, number> = { 土地: 0, 建物: 1 };
+
+/**
+ * 取引の画面の「登記の現況」。土地のある物件(戸建・土地・一棟)は、数値照合と同じ読み方で
+ * 土地・建物(筆・棟)ごとに最新の全部事項を1通ずつ読む(新しい1通だけを読むと、土地の抵当権を見落とす)。
+ * 区分などは今までどおり、全部事項の最新の1件。
+ * ⚠結果には氏名が入る。ログ・監査に出さない(例外の中身も出さない)。
+ */
+export async function loadDealRegistryRightsForDeal(
+  propertyId: string | null, kindBase: BasePropertyKind | null, targetParcels: readonly string[] | null,
+): Promise<DealRegistryResult> {
+  if (!propertyId) return { status: "none" };
+  if (!isLandedKind(kindBase)) return loadDealRegistryRights(propertyId);
+  const data = await loadLandedCertificates(propertyId, { kindBase, includeOwners: false, targetParcels });
+  // 全部事項が1通も無い(所有者事項だけ)ときは今までどおり何も出さない。
+  // 読めない・土地か建物か決められない・多すぎる謄本があれば、黙って隠さず「判定できない」(抵当権を見落とさない)。
+  if (!data.certs.length) {
+    if (data.uncertain && data.uncertain !== "no_full_certificate") return { status: "unreadable" };
+    // 全部事項はあるが、この取引の土地・建物のものが無い=書類確認書と同じく「謄本がありません」を出す。
+    const gap = data.readAny && data.uncertain === null ? registryGapText(data.missing, null, data.missingParcels) : null;
+    return gap ? { status: "parts", parts: [], gap } : { status: "none" };
+  }
+  const parts = [...data.certs]
+    .sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side])
+    .map((c) => ({
+      side: c.side,
+      state: c.summary
+        ? { status: "ok" as const, attachmentCreatedAt: c.createdAt, summary: c.summary }
+        : { status: "unreadable" as const },
+    }));
+  return { status: "parts", parts, gap: registryGapText(data.missing, data.uncertain, data.missingParcels) };
 }

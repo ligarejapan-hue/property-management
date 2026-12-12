@@ -1,4 +1,5 @@
 import type { RegistryRightsSummary } from "@/lib/registry-strike";
+import type { RegistrySide } from "./crosscheck";
 
 /**
  * 取引の物件の謄本(全部事項の最新の1件)から読んだ「登記の現況」(設計 §4.6.1・計画 段5c-2)。
@@ -9,6 +10,15 @@ export type DealRegistryState =
   | { status: "none" }
   | { status: "unreadable" }
   | { status: "ok"; attachmentCreatedAt: string; summary: RegistryRightsSummary };
+
+/** 土地のある物件: 土地・建物(筆・棟)ごとの最新の全部事項。gap=足りない・確かめられない謄本の注意(無ければ null)。 */
+export type DealRegistryResult =
+  | DealRegistryState
+  | { status: "parts"; parts: { side: RegistrySide; state: DealRegistryState }[]; gap: string | null };
+
+export type RegistryRightsResultView =
+  | RegistryRightsView
+  | { status: "parts"; parts: { side: RegistrySide; view: RegistryRightsView }[]; gap: string | null };
 
 export type RegistryRightsView =
   | { status: "none" }
@@ -45,6 +55,12 @@ export function registryRightsView(s: DealRegistryState, o: { showNames: boolean
     cautions: s.summary.cautions.map((c) => ({ section: c.section, rank: c.rank, purpose: o.showNames ? c.purpose : maskPurpose(c.purpose) })),
     notes: o.showNames ? [...s.summary.notes] : genericNotes(s.summary.notes),
   };
+}
+
+/** 画面に出す形(土地・建物ごとのときは、1通ずつ registryRightsView を通す)。 */
+export function registryResultView(s: DealRegistryResult, o: { showNames: boolean }): RegistryRightsResultView {
+  if (s.status !== "parts") return registryRightsView(s, o);
+  return { status: "parts", parts: s.parts.map((p) => ({ side: p.side, view: registryRightsView(p.state, o) })), gap: s.gap };
 }
 
 export const REGISTRY_UNREADABLE_NOTE = "謄本を確認してください(登記の現況を判定できませんでした)";

@@ -10,7 +10,7 @@ import {
 } from "./crosscheck";
 import { expectedParcels, parcelCoverage, placeCertificate, type CertificateParcel, type ExpectedParcel } from "./parcel-coverage";
 import { dealParcelOptions, selectedParcelKeys } from "./target-parcels";
-import { readRegistryPdf } from "./registry-rights-load";
+import { readRegistryPdf } from "./registry-pdf-read";
 
 /** 見る添付の数(新しい順)。全部事項と所有者事項が混ざるので、登記の現況より少し多めに見る。 */
 const CANDIDATES = 8;

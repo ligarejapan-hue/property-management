@@ -185,7 +185,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
       {/* お客様の書類提出。当事者の変更で読み直す。操作したら段取りも読み直す(完了候補・受領の進み具合)。 */}
       <DealDocLinks dealId={deal.id} revision={k([deal.version, deal.parties])} onChanged={() => setDocLinkTick((t) => t + 1)} />
       {/* 物件の謄本の登記の現況(段5c-2)。物件を差し替えたら読み直す。 */}
-      <DealRegistryRights key={deal.propertyId ?? "none"} dealId={deal.id} propertyId={deal.propertyId} />
+      {/* 土地のある物件は取引の種類と「この取引の土地・建物」で読む謄本が変わるので、変わったら読み直す(@codex)。 */}
+      <DealRegistryRights key={k([deal.propertyId, deal.propertyKind, deal.targetParcels ?? null])} dealId={deal.id} propertyId={deal.propertyId} />
       <Tabs tabs={tabs} active={tab} onChange={setSelected} idBase="deal-detail" />
       <div {...tabPanelProps("deal-detail", tab)}>
         <div hidden={tab !== "basic"}>
