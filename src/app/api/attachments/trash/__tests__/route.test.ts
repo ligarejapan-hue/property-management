@@ -78,7 +78,7 @@ describe("GET /api/attachments/trash", () => {
     expect(body.data[0].fileName).toBe(
       registryDisplayName("owner", new Date("2026-08-25T03:00:00.000Z")),
     );
-    expect(body.data[0].fileName).toBe("謄本(所有者事項)_2026-08-25.pdf");
+    expect(body.data[0].fileName).toBe("謄本(所有者事項)_2026-08-25_1200.pdf");
     expect(JSON.stringify(body)).not.toContain("山田太郎");
   });
 
@@ -88,8 +88,32 @@ describe("GET /api/attachments/trash", () => {
     ]);
     const res = await GET(req());
     const body = await res.json();
-    expect(body.data[0].fileName).toBe("謄本_2026-08-25.pdf");
+    expect(body.data[0].fileName).toBe("謄本_2026-08-25_1200.pdf");
     expect(JSON.stringify(body)).not.toContain("弦巻");
+  });
+
+  it("同じ物件・同じ種類・同じ分の謄本は、2件目以降に _2 が付く(一覧と同じ数え方・削除済みも数える)", async () => {
+    const t1 = new Date("2026-12-12T13:58:05.000Z"); // JST 22:58:05
+    const t2 = new Date("2026-12-12T13:58:30.000Z"); // JST 22:58:30
+    const trashed = [
+      { id: "a2", fileName: "謄本.pdf", type: "registry", registryCertificateType: "all", createdAt: t2, deletedAt: new Date(), targetType: "property", targetId: UUID },
+    ];
+    pm.attachment.findMany
+      .mockResolvedValueOnce(trashed)
+      // 兄弟: 先に入った a1 はゴミ箱に無い(有効)が、数には入る
+      .mockResolvedValueOnce([
+        { id: "a1", targetType: "property", targetId: UUID, createdAt: t1, registryCertificateType: "all" },
+        { id: "a2", targetType: "property", targetId: UUID, createdAt: t2, registryCertificateType: "all" },
+      ]);
+    const res = await GET(req());
+    const body = await res.json();
+    expect(body.data[0].fileName).toBe("謄本(全部事項)_2026-12-12_2258_2.pdf");
+    const siblingWhere = pm.attachment.findMany.mock.calls[1][0].where;
+    // 削除済みかどうかで絞らない(ゴミ箱へ入れる・戻すで名前が変わらないように)
+    expect(siblingWhere).not.toHaveProperty("isDeleted");
+    expect(siblingWhere.OR).toEqual([
+      { targetType: "property", targetId: UUID, createdAt: { gte: new Date("2026-12-12T13:58:00.000Z"), lt: new Date("2026-12-12T13:59:00.000Z") } },
+    ]);
   });
 
   it("組み立ての材料（種別）を、そのまま外へ返さない", async () => {

@@ -53,6 +53,7 @@ import {
 // ⚠表示名は共通ヘルパを使う(日本時間で日付を作る)。自前で toISOString すると
 //   深夜0〜9時の添付が添付タブと違う日付になる。
 import { registryDisplayName } from "@/lib/attachments/registry-display-name";
+import { loadRegistryNameSeqById } from "@/lib/attachments/registry-name-seq";
 
 /**
  * 物件を取り出し、権限と担当範囲を確認する。
@@ -133,6 +134,8 @@ export async function GET(
         label: registryDisplayName(
           SUPPORTED_CERTIFICATE_TYPE,
           registry.createdAt,
+          // 添付の一覧・ダウンロードと同じ名前にする(同じ分の2件目以降は `_2`)
+          await loadRegistryNameSeqById(prisma, registry.attachmentId),
         ),
         createdAt: registry.createdAt,
       },

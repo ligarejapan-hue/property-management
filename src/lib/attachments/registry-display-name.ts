@@ -9,7 +9,8 @@
  * 名前の作り方が4か所に別々に書かれていたのが原因なので、ここへ集約する。
  *
  * ⚠**生ファイル名は絶対に使わない**。謄本の元ファイル名には所有者名・地番が入り得るため、
- *   名前は「種別(owner|all)」と「登録日」という**非PIIの材料だけ**から組み立てる。
+ *   名前は「種別(owner|all)」と「登録日時(日本時間の分まで)」と「同じ分の何番目か」という
+ *   **非PIIの材料だけ**から組み立てる。
  * ⚠**種別は名前ではなく記録列(registryCertificateType)から取る**。名前と記録の二重管理にしない。
  */
 
@@ -72,21 +73,118 @@ export function toJstDateString(
   }).format(d);
 }
 
+/** JST は UTC+9 固定(夏時間なし)。分の境目は UTC と同じ位置にある。 */
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+function toValidDate(value?: Date | string | number | null): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * 登録日時を日本時間の「YYYY-MM-DD」と「HHMM」(24時間・ゼロ埋め)にする。
+ * ⚠実行環境のローカル時刻に頼らない(サーバーは UTC のことがある)。
+ * 読めない値・空の値は null。
+ */
+export function toJstDateMinute(
+  value?: Date | string | number | null,
+): { date: string; hhmm: string } | null {
+  const d = toValidDate(value);
+  if (!d) return null;
+  const j = new Date(d.getTime() + JST_OFFSET_MS);
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${String(j.getUTCFullYear()).padStart(4, "0")}-${p2(j.getUTCMonth() + 1)}-${p2(j.getUTCDate())}`,
+    hhmm: `${p2(j.getUTCHours())}${p2(j.getUTCMinutes())}`,
+  };
+}
+
 /**
  * 謄本の表示名・保存名を組み立てる。
- *   registryDisplayName("owner", 2026-08-25) => "謄本(所有者事項)_2026-08-25.pdf"
- *   registryDisplayName(null,    2026-08-25) => "謄本_2026-08-25.pdf"
- *   registryDisplayName("owner")             => "謄本(所有者事項).pdf"
+ *   registryDisplayName("all",   2026-12-12 22:58 JST)    => "謄本(全部事項)_2026-12-12_2258.pdf"
+ *   registryDisplayName("all",   2026-12-12 22:58 JST, 2) => "謄本(全部事項)_2026-12-12_2258_2.pdf"
+ *   registryDisplayName(null,    2026-08-25 12:00 JST)    => "謄本_2026-08-25_1200.pdf"
+ *   registryDisplayName("owner")                          => "謄本(所有者事項).pdf"
+ *
+ * ⚠**時刻(日本時間の時分)は1件だけの日も必ず付ける**(発注者決定 2026-12-13)。
+ *   同じ日に2件目が来たときに1件目の名前が変わらないようにするため。
+ * @param sameMinuteSeq 同じ対象・同じ種類・同じ分の中で何番目か(1始まり)。
+ *   2以上のときだけ `_2` `_3` を付ける。数え方は registryNameSequences が唯一の決まり。
  */
 export function registryDisplayName(
   certType?: string | null,
   createdAt?: Date | string | number | null,
+  sameMinuteSeq?: number | null,
 ): string {
   const label = isAutoFetchedRegistry(certType)
     ? CERTIFICATE_LABELS[certType as RegistryCertificateType]
     : "";
-  const date = toJstDateString(createdAt);
-  return `謄本${label}${date ? `_${date}` : ""}.pdf`;
+  const dm = toJstDateMinute(createdAt);
+  if (!dm) return `謄本${label}.pdf`;
+  const seq =
+    typeof sameMinuteSeq === "number" && Number.isInteger(sameMinuteSeq) && sameMinuteSeq >= 2
+      ? `_${sameMinuteSeq}`
+      : "";
+  return `謄本${label}_${dm.date}_${dm.hhmm}${seq}.pdf`;
+}
+
+/** 同じ分の何番目かを数えるための1行(非PIIの材料だけ)。 */
+export interface RegistryNameSeqRow {
+  id: string;
+  targetType: string;
+  targetId: string;
+  createdAt: Date | string | number;
+  registryCertificateType?: string | null;
+}
+
+/** 名前の種類のまとまり。名前のラベルと同じ決まり(owner/all 以外は全部「種類なし」)。 */
+function certGroupKey(certType?: string | null): string {
+  return isAutoFetchedRegistry(certType) ? (certType as string) : "";
+}
+
+/** 同じ分の日本時間の境目 = UTC の分の境目(UTC+9 固定のため)。 */
+export function minuteWindowUtc(value: Date | string | number): { gte: Date; lt: Date } | null {
+  const d = toValidDate(value);
+  if (!d) return null;
+  const start = Math.floor(d.getTime() / MINUTE_MS) * MINUTE_MS;
+  return { gte: new Date(start), lt: new Date(start + MINUTE_MS) };
+}
+
+/**
+ * 「同じ分に2件以上あるとき何番目か」を数える**唯一の決まり**(1始まり)。
+ *
+ * まとまり = 同じ対象(targetType+targetId)・同じ名前の種類(全部事項/所有者事項/種類なし)・
+ *   日本時間の同じ分。並びは登録日時(ミリ秒まで)の古い順、同じなら id の順。
+ * ⚠**削除済み(ゴミ箱)の行も数に入れて渡す**こと。兄弟をゴミ箱へ入れる・戻すたびに
+ *   残った謄本の名前が変わると、画面・ダウンロード・ゴミ箱で名前が食い違うため。
+ * 登録日時が読めない行は数えない(名前に日付も付かないので番号も要らない)。
+ */
+export function registryNameSequences(
+  rows: ReadonlyArray<RegistryNameSeqRow>,
+): Map<string, number> {
+  const groups = new Map<string, { id: string; ms: number }[]>();
+  for (const r of rows) {
+    const d = toValidDate(r.createdAt);
+    if (!d) continue;
+    const ms = d.getTime();
+    const key = [
+      r.targetType,
+      r.targetId,
+      certGroupKey(r.registryCertificateType),
+      Math.floor(ms / MINUTE_MS),
+    ].join("\u0000");
+    const list = groups.get(key) ?? [];
+    if (!list.some((x) => x.id === r.id)) list.push({ id: r.id, ms });
+    groups.set(key, list);
+  }
+  const out = new Map<string, number>();
+  for (const list of groups.values()) {
+    list.sort((a, b) => a.ms - b.ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    list.forEach((x, i) => out.set(x.id, i + 1));
+  }
+  return out;
 }
 
 /**
@@ -103,9 +201,11 @@ export function registryContentDisposition(args: {
   downloadIntent: boolean;
   certType?: string | null;
   createdAt?: Date | string | number | null;
+  /** 同じ分の何番目か(registryNameSequences の値)。一覧と同じ名前にするため必ず渡す。 */
+  sameMinuteSeq?: number | null;
 }): string {
   if (!args.downloadIntent) return "inline";
-  const name = registryDisplayName(args.certType, args.createdAt);
+  const name = registryDisplayName(args.certType, args.createdAt, args.sameMinuteSeq);
   return [
     "attachment",
     `filename="${REGISTRY_ASCII_FALLBACK_NAME}"`,

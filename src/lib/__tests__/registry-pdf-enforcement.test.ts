@@ -129,7 +129,8 @@ describe("S1b-registry-preview: client 表示名の PII 限定（17-A Phase 1）
     // registry 以外は displayTitle(att)=そろえた名前(docTitle)があればそれ、無ければ att.fileName
     // (書類の自動整理 2026-10-23)。registry の分岐は不変。
     expect(attachSrc).toMatch(
-      /const displayName = isRegistry\s*\?\s*registryDisplayName\(\s*att\.registryCertificateType,\s*att\.createdAt,?\s*\)\s*:\s*displayTitle\(att\)/,
+      // 3つ目=同じ分の何番目か(サーバーが数えた非PIIの番号・2026-12-13)。
+      /const displayName = isRegistry\s*\?\s*registryDisplayName\(\s*att\.registryCertificateType,\s*att\.createdAt,\s*att\.registryNameSeq,?\s*\)\s*:\s*displayTitle\(att\)/,
     );
     // ラベルの文字列そのものは共通モジュールにしか無い（画面側で手書きしない）。
     expect(attachSrc).not.toMatch(/謄本\(/);

@@ -47,7 +47,8 @@ vi.mock("@/lib/registry-pdf/process", () => ({
 vi.mock("@/lib/prisma", () => ({
   default: {
     property: { findUnique: vi.fn() },
-    attachment: { findFirst: vi.fn() },
+    // findMany は謄本の名前の「同じ分の何番目か」を数える問い合わせ(既定=兄弟なし)。
+    attachment: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -144,7 +145,7 @@ describe("GET（下見）", () => {
     const body = await res.json();
     expect(JSON.stringify(body)).not.toContain("山田太郎_謄本");
     expect(body.attachment.fileName).toBeUndefined();
-    expect(body.attachment.label).toBe("謄本(所有者事項)_2026-09-15.pdf");
+    expect(body.attachment.label).toBe("謄本(所有者事項)_2026-09-15_0900.pdf");
   });
 
   it("⚠下見も閲覧の記録に残す（氏名・住所・ファイル名は載せない）", async () => {

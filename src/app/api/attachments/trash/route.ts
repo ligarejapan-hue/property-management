@@ -10,6 +10,7 @@ import {
 import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { registryDisplayName } from "@/lib/attachments/registry-display-name";
+import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
 
 /**
  * GET /api/attachments/trash — 削除済み（soft-delete）添付の一覧（ゴミ箱・admin オーバーサイト）。
@@ -55,11 +56,20 @@ export async function GET(_request: Request) {
 
     // registry は fileName に PII を含み得るため生の名前を返さない（attachment-tab と同方針）。
     // 名前は種別＋登録日から組み立てる共通関数に一本化する（画面ごとに違う名前を出さない）。
+    // 「同じ分の何番目か」は一覧・ダウンロードと同じ数え方(削除済みも数える)。
+    const registryNameSeqs = await loadRegistryNameSeqs(
+      prisma,
+      rows.filter((r) => r.type === "registry"),
+    );
     const data = rows.map(({ registryCertificateType, ...r }) =>
       r.type === "registry"
         ? {
             ...r,
-            fileName: registryDisplayName(registryCertificateType, r.createdAt),
+            fileName: registryDisplayName(
+              registryCertificateType,
+              r.createdAt,
+              registryNameSeqs.get(r.id),
+            ),
           }
         : r,
     );

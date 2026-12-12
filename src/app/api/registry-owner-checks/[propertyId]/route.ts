@@ -27,6 +27,7 @@ import {
   SUPPORTED_CERTIFICATE_TYPE,
 } from "@/lib/registry-owner-apply/apply";
 import { registryDisplayName } from "@/lib/attachments/registry-display-name";
+import { loadRegistryNameSeqById } from "@/lib/attachments/registry-name-seq";
 import { findMissingRegistryOwnerReviewPerm } from "@/lib/registry-owner-check/permissions";
 import { planOwnerReplacement } from "@/lib/registry-owner-check/compare";
 
@@ -93,7 +94,12 @@ export async function GET(
       attachment: {
         id: registry.attachmentId,
         // ⚠生ファイル名は返さない(氏名を含みうる)
-        label: registryDisplayName(SUPPORTED_CERTIFICATE_TYPE, registry.createdAt),
+        label: registryDisplayName(
+          SUPPORTED_CERTIFICATE_TYPE,
+          registry.createdAt,
+          // 添付の一覧・ダウンロードと同じ名前にする(同じ分の2件目以降は `_2`)
+          await loadRegistryNameSeqById(prisma, registry.attachmentId),
+        ),
       },
       systemOwners: property.propertyOwners.map((l) => ({
         ownerId: l.ownerId,
