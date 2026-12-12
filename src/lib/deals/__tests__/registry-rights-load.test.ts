@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ default: { attachment: { findMany: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ default: { attachment: { findMany: vi.fn() }, property: { findUnique: vi.fn() } } }));
 vi.mock("@/lib/storage", () => {
   const files = new Map<string, Buffer>();
   return {
@@ -17,13 +17,18 @@ vi.mock("@/lib/registry-strike", async (orig) => ({
   summarizeRegistryRights: vi.fn(),
 }));
 
+const { parseRegistryText } = vi.hoisted(() => ({ parseRegistryText: vi.fn() }));
+vi.mock("@/lib/pdf-registry-parser", () => ({ parseRegistryText }));
+
 import prismaMock from "@/lib/prisma";
 import * as storageMod from "@/lib/storage";
 import { summarizeRegistryRights } from "@/lib/registry-strike";
-import { loadDealRegistryRights } from "../registry-rights-load";
+import { loadDealRegistryRights, loadDealRegistryRightsForDeal } from "../registry-rights-load";
+import { registryResultView } from "../registry-rights";
 
 type Fn = ReturnType<typeof vi.fn>;
 const findMany = (prismaMock as never as { attachment: { findMany: Fn } }).attachment.findMany;
+const findProperty = (prismaMock as never as { property: { findUnique: Fn } }).property.findUnique;
 const files = (storageMod as unknown as { __files: Map<string, Buffer> }).__files;
 const FULL = "表題部 権 利 部 （ 甲 区 ） 所有権 権利部(乙区)";
 const OWNER = "所有者事項証明書 所有者 架空";
@@ -86,5 +91,68 @@ describe("取引の物件の謄本を読む(段5c-2)", () => {
     findMany.mockResolvedValue([att("a2", null), att("a1", "all")]);
     files.set("a1.pdf", Buffer.from(FULL));
     expect((await loadDealRegistryRights("p1")).status).toBe("ok");
+  });
+});
+
+describe("取引の画面の登記の現況: 土地のある物件は土地・建物ごとに読む", () => {
+  const LAND_TEXT = "表題部 土地の表示 ①地番 ②地目 ③地積\n権 利 部 （ 甲 区 ）\n権利部(乙区) 抵当権設定";
+  const BLDG_TEXT = "表題部 主である建物の表示 家屋番号 1番1\n権 利 部 （ 甲 区 ）";
+  const LAND = { realEstateNumber: "L1", address: "架空市", lotNumber: "1番", buildingNumber: null, landAreaRegistry: "120.50", buildingFloorArea: null, owners: [] };
+  const BLDG = { realEstateNumber: "B1", address: "架空市", lotNumber: null, buildingNumber: "1番1", landAreaRegistry: null, buildingFloorArea: "91.05", owners: [] };
+  const MORTGAGE = { rank: "1", purpose: "抵当権設定", amount: "金1,000万円", holder: "架空銀行", debtor: "架空 一郎", activeAnnotations: 0 };
+  const sum = (active: object[]) => ({ hasKouku: true, ownersConfirmed: true, activeRights: active, cautions: [], notes: [], currentOwners: [] });
+  const at = (id: string, cert: string | null, iso: string) => ({ id, fileUrl: `/uploads/${id}.pdf`, registryCertificateType: cert, createdAt: new Date(iso) });
+
+  beforeEach(() => {
+    findProperty.mockResolvedValue({ address: "架空市", lotNumber: "1番", buildingNumber: "1番1", extraParcels: [] });
+    parseRegistryText.mockImplementation((t: string) => (t.includes("家屋番号") ? BLDG : LAND));
+    (summarizeRegistryRights as Fn).mockImplementation(async ({ text }: { text: string }) => (text.includes("家屋番号") ? sum([]) : sum([MORTGAGE])));
+  });
+
+  it("土地(乙区に抵当権)→建物(乙区なし)の順に入れても、土地の抵当権を残っているとして出す", async () => {
+    // 新しい順=建物が先。いちばん新しい1通だけを読むと「残っていません」になっていた。
+    findMany.mockResolvedValue([at("b", null, "2026-12-02T00:00:00Z"), at("l", null, "2026-12-01T00:00:00Z")]);
+    files.set("b.pdf", Buffer.from(BLDG_TEXT));
+    files.set("l.pdf", Buffer.from(LAND_TEXT));
+    const r = await loadDealRegistryRightsForDeal("p1", "house", null);
+    expect(r.status).toBe("parts");
+    if (r.status !== "parts") return;
+    expect(r.gap).toBeNull();
+    expect(r.parts.map((p) => p.side)).toEqual(["土地", "建物"]);
+    const v = registryResultView(r, { showNames: false });
+    if (v.status !== "parts") throw new Error("parts");
+    const [land, bldg] = v.parts.map((p) => p.view);
+    expect(land).toMatchObject({ status: "ok", attachmentCreatedAt: "2026-12-01T00:00:00.000Z", activeRights: [{ rank: "1", purpose: "抵当権設定", holder: null }] });
+    expect(bldg).toMatchObject({ status: "ok", attachmentCreatedAt: "2026-12-02T00:00:00.000Z", activeRights: [] });
+    // 名前は画面の形に出さない(所有者の閲覧が無い人)
+    expect(JSON.stringify(v)).not.toContain("架空");
+  });
+
+  it("建物の謄本が無ければ、土地の現況に添えて「建物の謄本がありません」を出す", async () => {
+    findMany.mockResolvedValue([at("l", "all", "2026-12-01T00:00:00Z")]);
+    files.set("l.pdf", Buffer.from(LAND_TEXT));
+    const r = await loadDealRegistryRightsForDeal("p1", "house", null);
+    expect(r).toMatchObject({ status: "parts", gap: "建物の謄本がありません", parts: [{ side: "土地" }] });
+  });
+
+  it("全部事項が1通も無ければ今までどおり none・読めない謄本だけなら unreadable", async () => {
+    findMany.mockResolvedValue([]);
+    expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "none" });
+    findMany.mockResolvedValue([at("x", "all", "2026-12-01T00:00:00Z")]);
+    expect(await loadDealRegistryRightsForDeal("p1", "house", null)).toEqual({ status: "unreadable" });
+  });
+
+  it("土地の無い種類(区分など)・種類が決まらない取引は、今までどおり全部事項の最新の1件", async () => {
+    findMany.mockResolvedValue([at("a1", "all", "2026-10-01T00:00:00Z")]);
+    files.set("a1.pdf", Buffer.from(FULL));
+    (summarizeRegistryRights as Fn).mockResolvedValue(SUMMARY);
+    expect(await loadDealRegistryRightsForDeal("p1", "unit", null)).toEqual({ status: "ok", attachmentCreatedAt: "2026-10-01T00:00:00.000Z", summary: SUMMARY });
+    expect(await loadDealRegistryRightsForDeal("p1", null, null)).toMatchObject({ status: "ok" });
+    expect(findProperty).not.toHaveBeenCalled();
+  });
+
+  it("物件が無ければ何も読まない", async () => {
+    expect(await loadDealRegistryRightsForDeal(null, "house", null)).toEqual({ status: "none" });
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

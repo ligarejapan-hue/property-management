@@ -10,7 +10,7 @@ import type { DealImageKind } from "./branding";
 import type { BusinessInputs } from "./business-schema";
 import type { BusinessPlanCalc } from "./calc/business-plan";
 import type { BusinessSectionKey } from "./business-sections";
-import type { RegistryRightsView } from "./registry-rights";
+import type { RegistryRightsResultView } from "./registry-rights";
 import type { CrosscheckResult } from "./crosscheck";
 import type { ScheduleItemView } from "./schedule-sync";
 import type { DocLinksResponse, DocProgress } from "./doc-links/staff-store";
@@ -118,7 +118,7 @@ export const dealsApi = {
   create: (body: Record<string, unknown>) => call<{ id: string; dealNo: string }>("/api/deals", { method: "POST", body }),
   get: (id: string) => call<DealDetailResponse>(`/api/deals/${id}`),
   /** 物件の謄本(全部事項)の登記の現況(確認用・段5c-2)。 */
-  registryRights: (id: string) => call<{ rights: RegistryRightsView }>(`/api/deals/${id}/registry-rights`),
+  registryRights: (id: string) => call<{ rights: RegistryRightsResultView }>(`/api/deals/${id}/registry-rights`),
   /** 数値照合(確認用)。 */
   crosscheck: (id: string) => call<{ crosscheck: CrosscheckResult }>(`/api/deals/${id}/crosscheck`),
   update: (id: string, body: Record<string, unknown>) => call<{ version: number; caseStatusNotChanged?: boolean }>(`/api/deals/${id}`, { method: "PATCH", body }),
