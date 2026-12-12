@@ -15,7 +15,8 @@ const CLIENT = read("src/lib/api-client.ts");
 
 describe("出力ボタンの2段階化", () => {
   it("handleExportDm は createDmBatch → batchId の CSV URL へ遷移する", () => {
-    expect(PAGE).toMatch(/createDmBatch\(buildFilterParams\(\)\)/);
+    // 数える条件と出力の条件は同じ1つの値(filters=buildFilterParams())から。
+    expect(PAGE).toMatch(/const filters = buildFilterParams\(\);[\s\S]{0,800}?createDmBatch\(filters\)/);
     expect(PAGE).toMatch(
       /window\.location\.href = `\/api\/properties\/dm-batches\/\$\{res\.batchId\}\/csv`/,
     );
@@ -34,6 +35,35 @@ describe("出力ボタンの2段階化", () => {
     expect(PAGE).toMatch(/送付の確定/);
     expect(PAGE).toMatch(/setDmConfirmOpen\(true\)/);
     expect(PAGE).toMatch(/<DmBatchConfirmModal open=\{dmConfirmOpen\}/);
+  });
+});
+
+describe("チェックがあるときの確かめ(2026-12-13 発注者決定)", () => {
+  const handler = PAGE.slice(
+    PAGE.indexOf("const handleExportDm = async"),
+    PAGE.indexOf('"DM差込CSVの出力に失敗しました"') + 1,
+  );
+
+  it("控えを作る前に、チェックの数・同じ検索条件・一覧APIの総数・window.confirm で確かめる", () => {
+    expect(handler).toMatch(
+      /confirmDmCsvTargetIfSelected\(\{\s*selectedCount: selectedIds\.size,\s*filters,\s*countSendable: async \(params\) => readListTotal\(await apiFetchProperties\(params\)\),\s*confirm: \(message\) => window\.confirm\(message\),\s*\}\);\s*if \(!proceed\) return;\s*const res = await createDmBatch\(filters\);/,
+    );
+  });
+
+  it("数えるのに失敗したら try の中で投げる=エラー表示に落ち、控えは作らない", () => {
+    expect(handler.indexOf("try {")).toBeLessThan(handler.indexOf("confirmDmCsvTargetIfSelected({"));
+    expect(handler).toMatch(/\} catch \(err\) \{\s*setError\(err instanceof Error \? err\.message : "$/);
+  });
+
+  it("出力ボタンの説明に「チェックした物件だけではありません」", () => {
+    expect(PAGE).toContain("今の検索条件で送付可の物件をすべてDM差込CSV出力(チェックした物件だけではありません。");
+  });
+
+  it("使い方ガイドとマニュアルにも同じ説明", () => {
+    for (const f of ["public/docs/guide.html", "public/docs/manual.html"]) {
+      const html = read(f);
+      expect(html).toContain("チェックした物件だけではありません");
+    }
   });
 });
 

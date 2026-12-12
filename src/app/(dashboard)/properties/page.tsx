@@ -49,6 +49,7 @@ import { ownerColumnDisplay } from "@/lib/inquirer-name";
 import { LEAD_EXCLUSION_FILTER_OPTIONS, jstTodayDateOnly } from "@/lib/lead-exclusion";
 import { displayHalfWidth } from "@/lib/notation";
 import { dmExclusionCountsText, dmSecondLetterDemotedText } from "@/lib/dm-batch/exclusion-notice";
+import { confirmDmCsvTargetIfSelected, readListTotal } from "@/lib/dm-batch/selection-confirm";
 
 // v2: バッジ色は共通レシピ(status-badge.tsx)の intent に集約。
 // scheduled は yellow → amber(warning)に統一。
@@ -627,7 +628,18 @@ function PropertiesPageInner() {
     setExportingDm(true);
     setError(null);
     try {
-      const res = await createDmBatch(buildFilterParams());
+      // 数える条件と出力の条件は同じ1つの値から(途中で検索条件が変わってもずれない)。
+      const filters = buildFilterParams();
+      // チェックした物件ではなく、今の検索条件の送付可 物件が出る(2026-12-13 発注者決定)。
+      // チェックがあるときだけ件数を数えて確かめる。やめたら控えも作らない・数えられなければ出さない。
+      const proceed = await confirmDmCsvTargetIfSelected({
+        selectedCount: selectedIds.size,
+        filters,
+        countSendable: async (params) => readListTotal(await apiFetchProperties(params)),
+        confirm: (message) => window.confirm(message),
+      });
+      if (!proceed) return;
+      const res = await createDmBatch(filters);
       // 自動で外した宛先(拒否・宛先不明/所有者が業者と同じ名前)を理由ごとに1文で。
       const excluded = dmExclusionCountsText(
         res.excludedTerminalCount,
@@ -1132,7 +1144,7 @@ function PropertiesPageInner() {
                     disabled: exportingDm || searchPending,
                     title: searchPending
                       ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
-                      : "現在の検索条件で送付可の物件をDM差込CSV出力(控えが作られ、投函後に送付を確定できます)。最後の列に1通ごとの配信停止URLが入ります(QRの作り方は使い方ガイド)",
+                      : "今の検索条件で送付可の物件をすべてDM差込CSV出力(チェックした物件だけではありません。控えが作られ、投函後に送付を確定できます)。最後の列に1通ごとの配信停止URLが入ります(QRの作り方は使い方ガイド)",
                     onSelect: () => void handleExportDm(),
                   }]
                 : []),
