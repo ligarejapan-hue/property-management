@@ -28,6 +28,8 @@ interface AttachmentHit {
   type: string;
   /** 謄本の請求種別（owner|all）。記録がある＝自動取得で入った分・非PII。 */
   registryCertificateType?: string | null;
+  /** 謄本の名前の「同じ分の何番目か」(サーバーが削除済みも含めて数えた値)。 */
+  registryNameSeq?: number | null;
   createdAt: string;
   targetType: string;
   targetId: string;
@@ -44,7 +46,7 @@ interface AttachmentHit {
 function hitDisplayName(hit: AttachmentHit): string {
   // ⚠種別があるだけでは自動取得と決めない(手で入れた謄本にも本文から種別を入れるため・2026-12-12)。
   if (hit.type === "registry" && isAutoFetchedRegistryFile(hit.registryCertificateType, hit.fileName)) {
-    return registryDisplayName(hit.registryCertificateType, hit.createdAt);
+    return registryDisplayName(hit.registryCertificateType, hit.createdAt, hit.registryNameSeq);
   }
   return hit.fileName;
 }

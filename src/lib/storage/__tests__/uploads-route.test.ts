@@ -28,7 +28,11 @@ import {
 } from "@/lib/uploads-authorization";
 import { buildUploadsEtag } from "@/lib/uploads-etag";
 import { writeAuditLog } from "@/lib/audit";
-import { registryContentDisposition } from "@/lib/attachments/registry-display-name";
+import {
+  registryContentDisposition,
+  registryDisplayName,
+  registryNameSequences,
+} from "@/lib/attachments/registry-display-name";
 import { referralContentDisposition } from "@/lib/attachments/referral-display-name";
 
 vi.mock("@/lib/api-helpers", () => {
@@ -69,6 +73,12 @@ vi.mock("@/lib/uploads-authorization", () => ({
 // （実体 writeAuditLog は内部 try/catch の fail-open。route は registryMeta が
 //   null の既存テストでは一切呼ばない）
 vi.mock("@/lib/audit", () => ({ writeAuditLog: vi.fn() }));
+
+// 謄本の保存名の「同じ分の何番目か」を数える問い合わせだけを差し替える(既定=兄弟なし)。
+vi.mock("@/lib/prisma", () => ({
+  default: { attachment: { findMany: vi.fn(async () => []) } },
+}));
+import prismaMock from "@/lib/prisma";
 
 const s3Mock = mockClient(S3Client);
 const ORIGINAL_ENV = { ...process.env };
@@ -434,11 +444,57 @@ describe("F11: registry 配信ヘッダ/監査 + 配信現状ロック", () => {
     const ext = (res.headers.get("Content-Disposition") ?? "").split(
       "filename*=UTF-8''",
     )[1];
-    expect(decodeURIComponent(ext)).toBe("謄本(所有者事項)_2026-08-25.pdf");
+    expect(decodeURIComponent(ext)).toBe("謄本(所有者事項)_2026-08-25_1200.pdf");
 
     expect(writeAuditLog).toHaveBeenCalledTimes(1);
     const audit = vi.mocked(writeAuditLog).mock.calls[0][0];
     expect(audit.action).toBe("registry_pdf_download");
+  });
+
+  it("registry download: 同じ物件・同じ種類・同じ分の2件目は `_2` が付き、一覧の名前と同じになる", async () => {
+    const parts = await writeRegistryPdf();
+    vi.mocked(resolveProtectedServeMeta).mockResolvedValueOnce({
+      ...REGISTRY_META,
+      attachmentId: "att-2",
+      createdAt: new Date("2026-08-25T03:00:40.000Z"),
+    });
+    const fm = (prismaMock as unknown as { attachment: { findMany: ReturnType<typeof vi.fn> } })
+      .attachment.findMany;
+    fm.mockClear();
+    const rows = [
+      { id: "att-1", targetType: "property", targetId: "prop-1", createdAt: new Date("2026-08-25T03:00:10.000Z"), registryCertificateType: "owner" },
+      { id: "att-2", targetType: "property", targetId: "prop-1", createdAt: new Date("2026-08-25T03:00:40.000Z"), registryCertificateType: "owner" },
+    ];
+    fm.mockResolvedValueOnce([rows[1]]).mockResolvedValueOnce(rows);
+
+    const res = await callGet(parts, { query: "?download=1" });
+    const ext = (res.headers.get("Content-Disposition") ?? "").split("filename*=UTF-8''")[1];
+    const downloaded = decodeURIComponent(ext);
+    expect(downloaded).toBe("謄本(所有者事項)_2026-08-25_1200_2.pdf");
+    // 一覧(添付タブ)は同じ数え方の値をサーバーから受け取り、同じ関数で名前を作る。
+    const seqs = registryNameSequences(rows);
+    expect(registryDisplayName("owner", rows[1].createdAt, seqs.get("att-2"))).toBe(downloaded);
+    // 兄弟を数える問い合わせは、この謄本と同じ対象・同じ分の中だけ。
+    const siblingWhere = fm.mock.calls[1][0].where;
+    expect(siblingWhere.type).toBe("registry");
+    expect(siblingWhere.OR).toEqual([
+      {
+        targetType: "property",
+        targetId: "prop-1",
+        createdAt: { gte: new Date("2026-08-25T03:00:00.000Z"), lt: new Date("2026-08-25T03:01:00.000Z") },
+      },
+    ]);
+  });
+
+  it("registry preview(inline)では兄弟を数えない(名前を付けないので問い合わせも要らない)", async () => {
+    const parts = await writeRegistryPdf();
+    vi.mocked(resolveProtectedServeMeta).mockResolvedValueOnce(REGISTRY_META);
+    const fm = (prismaMock as unknown as { attachment: { findMany: ReturnType<typeof vi.fn> } })
+      .attachment.findMany;
+    fm.mockClear();
+    const res = await callGet(parts);
+    expect(res.headers.get("Content-Disposition")).toBe("inline");
+    expect(fm).not.toHaveBeenCalled();
   });
 
   it("registry download: 種別が記録されていない謄本でも、元ファイル名は保存名に出さない", async () => {
@@ -451,7 +507,7 @@ describe("F11: registry 配信ヘッダ/監査 + 配信現状ロック", () => {
     const res = await callGet(parts, { query: "?download=1" });
     const disposition = res.headers.get("Content-Disposition") ?? "";
     const ext = disposition.split("filename*=UTF-8''")[1];
-    expect(decodeURIComponent(ext)).toBe("謄本_2026-08-25.pdf");
+    expect(decodeURIComponent(ext)).toBe("謄本_2026-08-25_1200.pdf");
     // ヘッダは ASCII のみ（生の日本語・改行を混ぜないことを、符号で直接確かめる）。
     const codes = [...disposition].map((c) => c.charCodeAt(0));
     expect(codes.includes(13)).toBe(false);

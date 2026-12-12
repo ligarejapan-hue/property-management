@@ -83,6 +83,8 @@ interface AttachmentData {
   type?: AttachmentType;
   /** 謄本の請求種別（owner|all）。type="registry" のときだけ意味を持つ・非PII。 */
   registryCertificateType?: string | null;
+  /** 謄本の名前の「同じ分の何番目か」(サーバーが削除済みも含めて数えた値)。2以上で `_2` を付ける。 */
+  registryNameSeq?: number | null;
   fileName: string;
   fileUrl: string;
   fileSize: number;
@@ -973,7 +975,7 @@ function AttachmentRow({
   // registry は表示名・保存名ともに generic（att.fileName の PII を client 表示にも出さない）。
   // 通常添付は、そろえた名前(docTitle)があればそれを出し、元の名前は小さく添える。
   const displayName = isRegistry
-    ? registryDisplayName(att.registryCertificateType, att.createdAt)
+    ? registryDisplayName(att.registryCertificateType, att.createdAt, att.registryNameSeq)
     : displayTitle(att);
   // 元の名前を添えるのは通常添付だけ(registry の生ファイル名は出さない)。
   const originalName = !isRegistry && displayName !== att.fileName ? att.fileName : null;
@@ -1150,7 +1152,7 @@ function PreviewModal({
   const downloadHref = sendsDownloadIntent(att) ? withDownloadIntent(safeUrl) : safeUrl;
   // registry は表示名・保存名ともに generic（att.fileName の PII を client 表示にも出さない）。
   const displayName = isRegistry
-    ? registryDisplayName(att.registryCertificateType, att.createdAt)
+    ? registryDisplayName(att.registryCertificateType, att.createdAt, att.registryNameSeq)
     : displayTitle(att);
   return (
     <div

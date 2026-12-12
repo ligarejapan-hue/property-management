@@ -23,7 +23,7 @@ const hit = (over: Record<string, unknown> = {}) => ({
 describe("添付ファイル検索のファイル名セル", () => {
   it("自動取得の謄本は、機械の名前ではなく揃えた名前で出す", () => {
     const html = renderToStaticMarkup(<AttachmentNameCell hit={hit()} />);
-    expect(html).toContain("謄本(所有者事項)_2026-08-25.pdf");
+    expect(html).toContain("謄本(所有者事項)_2026-08-25_1200.pdf");
     expect(html).not.toContain("registry-auto-");
   });
 
@@ -69,7 +69,7 @@ describe("添付ファイル検索のファイル名セル", () => {
       <AttachmentNameCell hit={hit({ targetType: "comment" })} />,
     );
     expect(html).not.toContain("<a");
-    expect(html).toContain("謄本(所有者事項)_2026-08-25.pdf");
+    expect(html).toContain("謄本(所有者事項)_2026-08-25_1200.pdf");
   });
 
   it("宛先が空のときもリンクにしない", () => {

@@ -13,7 +13,9 @@ import { writeAuditLog } from "@/lib/audit";
 import {
   planRegistryNameSearch,
   jstDayRangeUtc,
+  jstMinuteRangeUtc,
 } from "@/lib/attachments/registry-name-search";
+import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
 
 /**
  * GET /api/attachments/search — 添付の横断検索（管理者限定）。
@@ -124,7 +126,12 @@ export async function GET(request: Request) {
       ];
       const plan = planRegistryNameSearch(q.fileName);
       if (plan) {
-        const range = plan.jstDate ? jstDayRangeUtc(plan.jstDate) : null;
+        // 名前の時分まで貼り付けたときは、その1分に絞る(無ければその日)。
+        const range = plan.jstDate
+          ? plan.jstTime
+            ? jstMinuteRangeUtc(plan.jstDate, plan.jstTime)
+            : jstDayRangeUtc(plan.jstDate)
+          : null;
         orConditions.push({
           type: "registry",
           registryCertificateType: { in: plan.certificateTypes },
@@ -184,7 +191,16 @@ export async function GET(request: Request) {
       },
     });
 
-    return apiResponse({ data: results, count: results.length, limit: RESULT_LIMIT });
+    // 謄本の名前の「同じ分の何番目か」(`_2`)。一覧・ダウンロードと同じ数え方(削除済みも数える)。
+    const registryNameSeqs = await loadRegistryNameSeqs(
+      prisma,
+      results.filter((r) => r.type === "registry"),
+    );
+    const data = results.map((r) =>
+      r.type === "registry" ? { ...r, registryNameSeq: registryNameSeqs.get(r.id) ?? 1 } : r,
+    );
+
+    return apiResponse({ data, count: data.length, limit: RESULT_LIMIT });
   } catch (error) {
     return handleApiError(error);
   }

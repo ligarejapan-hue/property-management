@@ -3,6 +3,7 @@ import { readRegistryHeadForSave, registryTypeFromText } from "@/lib/attachments
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
 import { fillBasicInfoFromRegistryPdfBestEffort } from "@/lib/registry-pdf/fill-areas";
 import { registryFillNotice } from "@/lib/registry-basic-info";
 import { lockPropertyRow } from "@/lib/property-record-guard";
@@ -108,8 +109,21 @@ export async function GET(
       orderBy: { createdAt: "desc" },
     });
 
+    // 謄本の名前の「同じ分の何番目か」(`_2`)。ダウンロード・ゴミ箱と同じ数え方(削除済みも数える)。
+    const registryNameSeqs = await loadRegistryNameSeqs(
+      prisma,
+      attachments.filter((a) => a.type === "registry"),
+    );
+
     // 過去保存の絶対URL（http://host:3000/uploads/...）を相対パスに正規化
-    return apiResponse({ data: attachments.map(normalizeFileUrlsInRecord) });
+    return apiResponse({
+      data: attachments.map((a) => {
+        const row = normalizeFileUrlsInRecord(a);
+        return a.type === "registry"
+          ? { ...row, registryNameSeq: registryNameSeqs.get(a.id) ?? 1 }
+          : row;
+      }),
+    });
   } catch (error) {
     return handleApiError(error);
   }

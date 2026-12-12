@@ -8,6 +8,8 @@ import {
 import { buildUploadsEtag, ifNoneMatchMatches } from "@/lib/uploads-etag";
 import { writeAuditLog } from "@/lib/audit";
 import { registryContentDisposition } from "@/lib/attachments/registry-display-name";
+import { loadRegistryNameSeqById } from "@/lib/attachments/registry-name-seq";
+import prisma from "@/lib/prisma";
 import { referralContentDisposition } from "@/lib/attachments/referral-display-name";
 import { reportContentDisposition } from "@/lib/attachments/report-display-name";
 import { identityContentDisposition } from "@/lib/attachments/identity-display-name";
@@ -156,6 +158,13 @@ export async function GET(
     headers["ETag"] = etag;
   }
 
+  // 謄本を保存するときだけ、名前の「同じ分の何番目か」(`_2`)を数える(一覧と同じ名前にするため)。
+  // ⚠この行は authorizeUploadAccess を通った謄本そのもの。数えるのは同じ対象の中だけで、返すのは番号だけ。
+  const registryNameSeq =
+    registryMeta && downloadIntent
+      ? await loadRegistryNameSeqById(prisma, registryMeta.attachmentId)
+      : null;
+
   if (serveMeta) {
     // 権限剥奪を即時反映するため、保護対象（registry / referral）はキャッシュさせない。
     headers["Cache-Control"] = "no-store";
@@ -170,6 +179,7 @@ export async function GET(
             downloadIntent,
             certType: serveMeta.certificateType,
             createdAt: serveMeta.createdAt,
+            sameMinuteSeq: registryNameSeq,
           })
         : serveMeta.kind === "report"
           ? reportContentDisposition({
