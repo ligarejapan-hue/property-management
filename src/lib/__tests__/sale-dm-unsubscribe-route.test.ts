@@ -48,8 +48,20 @@ vi.mock("@/lib/prisma", () => {
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     propertyDmLog: {
-      findMany: vi.fn(async () => state.logs),
-      update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => args),
+      // 実DBと同じく「読むたびに今の行の写し」を返す(route が手元の行を書き換えても state は変わらない)。
+      findMany: vi.fn(async () => state.logs.map((r) => structuredClone(r))),
+      // 実DBと同じく update は行に書き込む(2回目の読取で書いた値が見える=二度押しの冪等を確かめられる)。
+      // Prisma.DbNull は列の null として保存される。
+      update: vi.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+        const { Prisma } = await import("@/generated/prisma");
+        const row = state.logs.find((r) => r.id === args.where.id);
+        if (row) {
+          for (const [k, v] of Object.entries(args.data)) {
+            (row as Record<string, unknown>)[k] = v === Prisma.DbNull ? null : v;
+          }
+        }
+        return args;
+      }),
       create: vi.fn(async (args: { data: Record<string, unknown> }) => args),
     },
     propertyDmLogOwner: {
@@ -373,6 +385,46 @@ describe("POST /u/[token](停止の記録)", () => {
     const data = client.propertyDmLog.update.mock.calls[0][0].data;
     expect(data.reactionStatus).toBe("refused");
     expect(data.reactionSource).toBe("manual");
+  });
+
+  it("問い合わせで付いた「連絡あり(自動)」の上にQRの停止を記録し、反響メモに残す。同じURLの二度押しでメモは重ならない", async () => {
+    // 問い合わせからの自動同期で付く反響: 連絡あり・出所 sale_dm_sync・反響メモなし
+    state.logs = [
+      baseLog({
+        reactionStatus: "replied",
+        reactionSource: "sale_dm_sync",
+        reactedAt: new Date("2026-12-01T00:00:00Z"),
+        reactionNote: null,
+      }),
+    ];
+    const tk = freshValid();
+
+    const first = await POST(req("POST", tk), ctx(tk));
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain("受け付けました");
+    const afterFirst = state.logs[0];
+    expect(afterFirst.reactionStatus).toBe("refused");
+    expect(afterFirst.reactionSource).toBe("manual");
+    expect(afterFirst.reactionNote).toContain("QRコードからの配信停止申込");
+    expect(writeAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ result: "recorded" }) }),
+    );
+
+    // 同じ手紙のURLをもう一度押す(同じトークン)
+    vi.clearAllMocks();
+    const second = await POST(req("POST", tk), ctx(tk));
+    expect(second.status).toBe(200);
+    expect(await second.text()).toContain("受け付けました");
+    const client = prisma as unknown as {
+      propertyDmLog: { update: ReturnType<typeof vi.fn> };
+    };
+    expect(client.propertyDmLog.update).not.toHaveBeenCalled();
+    expect(writeAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ result: "already" }) }),
+    );
+    const afterSecond = state.logs[0];
+    expect(afterSecond.reactionStatus).toBe("refused");
+    expect(afterSecond.reactionNote?.split("QRコードからの配信停止申込").length).toBe(2); // 1回だけ
   });
 
   it("退避(shadow)に拒否を持つ行はそのまま(見た目undeliverableでも二重に書かない)", async () => {

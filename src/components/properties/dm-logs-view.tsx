@@ -41,6 +41,22 @@ interface DmLog {
   createdAt: string;
 }
 
+/**
+ * 「メモ」列に出す文: 送付時のメモ(note)と反響のメモ(reactionNote)を " / " でつなぐ。
+ * 反響のメモ(例: QRコードからの配信停止申込)が反響バッジの吹き出しにしか出ず、
+ * 見落とされていた(2026-12-13 発注者決定=メモ列にも出す)。
+ * 値は API がマスク済みで返したものをそのまま使う(ここで外さない)。どちらも空なら null。
+ */
+export function dmLogMemoText(log: {
+  note: string | null;
+  reactionNote: string | null;
+}): string | null {
+  const parts = [log.note, log.reactionNote]
+    .map((v) => (v ?? "").trim())
+    .filter((v) => v !== "");
+  return parts.length > 0 ? parts.join(" / ") : null;
+}
+
 const REACTION_BADGE_COLORS: Record<string, string> = {
   replied: "bg-green-100 text-green-800 dark:bg-green-500/10 dark:text-green-300",
   refused: "bg-red-100 text-red-800 dark:bg-red-500/10 dark:text-red-300",
@@ -678,7 +694,7 @@ export default function DmLogsView({ propertyId }: { propertyId: string }) {
                       )}
                     </td>
                     <td className="px-3 py-2 text-gray-700 dark:text-gray-200">
-                      {log.note ?? <span className="text-gray-300 dark:text-gray-600">-</span>}
+                      {dmLogMemoText(log) ?? <span className="text-gray-300 dark:text-gray-600">-</span>}
                     </td>
                     {canWrite && (
                       <td className="px-2 py-2">
