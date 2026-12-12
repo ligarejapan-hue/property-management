@@ -20,7 +20,7 @@ import { AiTextSteps } from "@/components/sale-dm/ai-text-steps";
 import ScenarioEditLink from "@/components/sale-dm/scenario-edit-link";
 import { guideTargetIds } from "@/lib/sale-dm-letter/step-guide";
 import { isScenarioCampaignView } from "@/lib/sale-dm-letter/scenario-campaign-ui";
-import { lpVariantOptionsLockedReason } from "@/lib/sale-dm-letter/freeze";
+import { lpVariantEditLockedReason } from "@/lib/sale-dm-letter/freeze";
 
 const DEFAULT_OPTIONS: SaleDmLpVariantOptions = { tone: "formal", length: "medium", appeal: "price", strength: "low" };
 type FormState = { label: string; options: SaleDmLpVariantOptions };
@@ -75,11 +75,13 @@ export default function SaleDmLpVariantManager({ campaign, onChanged }: { campai
     if (!editing) return;
     const prev = campaign.lpVariants.find((v) => v.id === editing);
     const optionChanged = !!prev && (["tone", "length", "appeal", "strength"] as const).some((k) => prev[k] !== form.options[k]);
-    // 確定・送付済みの宛先があるLP型は、続けてもサーバーが止める。確認文より先に理由を出す(2026-12-12 実機確認)。
-    const lockedReason = optionChanged && prev
-      ? lpVariantOptionsLockedReason({
+    // 続けてもサーバーが止める変更は、確認文より先に理由を出す(2026-12-12 実機確認)。
+    // 送付済みの宛先があればラベルだけでも止める・確定済みだけなら文体の設定を変えるときだけ止める(サーバーと同じ順)。
+    const lockedReason = prev
+      ? lpVariantEditLockedReason({
           templateFrozenAt: prev.templateFrozenAt,
           recipientStatuses: campaign.recipients.filter((r) => r.lpVariantId === prev.id).map((r) => r.status),
+          optionChanged,
         })
       : null;
     if (lockedReason) {
