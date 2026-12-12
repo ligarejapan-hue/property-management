@@ -654,8 +654,15 @@ function OwnerCorrectionPageInner() {
                         {c.id.slice(0, 8)}…
                       </td>
                       <td className="px-3 py-2">
-                        {/* ほかの3つのタブと同じ「物件を開く」(2026-11-16)。件数の数字のリンクも残す。 */}
-                        <div className="mb-1 empty:hidden">
+                        {/* ほかの3つのタブと同じ「物件を開く」(2026-11-16)。件数の数字のリンクも残す。
+                            「所有者詳細を開く」も、ほかのタブ(氏名・連絡先チェックなど)と同じく行から開ける(2026-12-12 実機確認)。 */}
+                        <div className="mb-1 flex flex-wrap items-center gap-1">
+                          <Link
+                            href={`/admin/owners/${c.id}`}
+                            className="whitespace-nowrap rounded-md border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800"
+                          >
+                            所有者詳細を開く
+                          </Link>
                           <OwnerPropertyOpenLink
                             ownerId={c.id}
                             link={{

@@ -29,6 +29,29 @@ export function isVariantFrozen(state: VariantFreezeState): boolean {
   return state.templateFrozenAt != null || state.settledCount > 0;
 }
 
+/** LP型の文体の設定(トーン・長さ・訴求・押しの強さ)を変えられない理由。画面とサーバーで同じ文を使う。 */
+export const LP_VARIANT_OPTIONS_LOCKED_MESSAGE =
+  "確定・送付済みの宛先があるLP型は、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられません。ラベルは変えられます。文面を変えるときは新しいLP型を追加してください";
+
+/**
+ * 画面用: LP型の文体の設定を変えようとしたときに止める理由(止めないときは null)。
+ * サーバー(lp-variants/[lpId] の PATCH)と同じ判定=凍結印があるか、配下に確定・送付済みの宛先があるか。
+ * 確認文(「保存済みの文章は消えます。続けますか？」)より先に出す(続けてもサーバーが止めるため・2026-12-12 実機確認)。
+ */
+export function lpVariantOptionsLockedReason(input: {
+  templateFrozenAt: string | Date | null;
+  recipientStatuses: readonly string[];
+}): string | null {
+  const settledCount = input.recipientStatuses.filter((s) =>
+    (SETTLED_DRAFT_STATUSES as readonly string[]).includes(s),
+  ).length;
+  const frozen = isVariantFrozen({
+    templateFrozenAt: input.templateFrozenAt == null ? null : new Date(input.templateFrozenAt),
+    settledCount,
+  });
+  return frozen ? LP_VARIANT_OPTIONS_LOCKED_MESSAGE : null;
+}
+
 /**
  * 凍結印を立てる（未設定のときだけ・一度立てたら解除しない）。
  *

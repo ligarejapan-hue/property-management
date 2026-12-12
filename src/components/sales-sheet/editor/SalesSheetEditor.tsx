@@ -47,7 +47,7 @@ import { PhotoGalleryPanel } from "./PhotoGalleryPanel";
 import { TransactionInfoDialog } from "./TransactionInfoDialog";
 import { readFooterData } from "@/lib/sales-sheet/footer-band";
 import { safeRandomId } from "@/lib/random-id";
-import { overflowingTableIds, liveOverflowTableIds } from "./table-overflow";
+import { overflowingTableIds, liveOverflowTableIds, shouldSkipTableMeasure } from "./table-overflow";
 import { WritebackNotice } from "./WritebackNotice";
 
 // ---------------------------------------------------------------------------
@@ -449,7 +449,9 @@ export function SalesSheetEditor({ initial }: SalesSheetEditorProps) {
     // 自分の大きさは変わらないため ResizeObserver は発火しない。中身の
     // <table>(自然な高さで伸びる)を観測し、コールバックで外枠の
     // scrollHeight/clientHeight を読む。
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
+      // 見えていない(タブが裏)ときは測らない。見えるようになったら測り直す(下の visibilitychange)。
+      if (shouldSkipTableMeasure(document.visibilityState)) return;
       const boxes = wrappers.map((w) => ({
         id: w.getAttribute("data-sheet-table") ?? "",
         scrollHeight: w.scrollHeight,
@@ -457,12 +459,17 @@ export function SalesSheetEditor({ initial }: SalesSheetEditorProps) {
       }));
       const ids = overflowingTableIds(boxes);
       setOverflowTableIds((prev) => (prev.join(",") === ids.join(",") ? prev : ids));
-    });
+    };
+    const observer = new ResizeObserver(measure);
     for (const wrapper of wrappers) {
       const table = wrapper.querySelector("table");
       if (table) observer.observe(table);
     }
-    return () => observer.disconnect();
+    document.addEventListener("visibilitychange", measure);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", measure);
+    };
   }, [editorState.document]);
   // ⚠今の図面に実在する表だけで数える。表を全部消すと測る処理は何もせずに抜け、
   //   最後に測った記録が残る=警告が消えなかった(実機確認 132 の既知の残り)。

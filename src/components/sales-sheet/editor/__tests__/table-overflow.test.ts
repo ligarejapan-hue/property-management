@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { overflowingTableIds, liveOverflowTableIds } from "../table-overflow";
+import { overflowingTableIds, liveOverflowTableIds, shouldSkipTableMeasure } from "../table-overflow";
 
 describe("overflowingTableIds", () => {
   it("ぴったり収まっていれば入りきっていない表なし", () => {
@@ -68,5 +68,33 @@ describe("配線: 編集画面は今の図面に実在する表だけで警告�
     const { resolve } = await import("path");
     const src = readFileSync(resolve(process.cwd(), "src/components/sales-sheet/editor/SalesSheetEditor.tsx"), "utf8");
     expect(src).toContain("const tableOverflowCount = liveOverflowTableIds(overflowTableIds, editorState.document).length;");
+  });
+});
+
+describe("見えていないときに測っても警告を出さない(2026-12-12 実機確認)", () => {
+  it("高さ0の箱(画面に描かれていない)は、中身があっても入りきっていない表に数えない", () => {
+    expect(overflowingTableIds([{ id: "overview", scrollHeight: 265, clientHeight: 0 }])).toEqual([]);
+  });
+
+  it("見えている箱は今までどおり判定する(高さ0の箱だけを外す)", () => {
+    const boxes = [
+      { id: "hidden", scrollHeight: 40, clientHeight: 0 },
+      { id: "overview", scrollHeight: 265, clientHeight: 245 },
+    ];
+    expect(overflowingTableIds(boxes)).toEqual(["overview"]);
+  });
+
+  it("タブが裏(hidden)のときは測らず、見えているときは測る", () => {
+    expect(shouldSkipTableMeasure("hidden")).toBe(true);
+    expect(shouldSkipTableMeasure("visible")).toBe(false);
+  });
+
+  it("編集画面は見えていないときは測らず、見えるようになったら測り直す", async () => {
+    const { readFileSync } = await import("fs");
+    const { resolve } = await import("path");
+    const src = readFileSync(resolve(process.cwd(), "src/components/sales-sheet/editor/SalesSheetEditor.tsx"), "utf8");
+    expect(src).toContain("if (shouldSkipTableMeasure(document.visibilityState)) return;");
+    expect(src).toContain('document.addEventListener("visibilitychange", measure);');
+    expect(src).toContain('document.removeEventListener("visibilitychange", measure);');
   });
 });

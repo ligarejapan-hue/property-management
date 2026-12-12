@@ -6,7 +6,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmWriteAccess, assertSaleDmCampaignOwned } from "@/lib/sale-dm-letter/route-guard";
 import { outOfScopePropertyWhere } from "@/lib/sale-dm-letter/out-of-scope";
 import { saleDmLpVariantUpdateSchema } from "@/lib/validators-sale-dm";
-import { SETTLED_DRAFT_STATUSES, isVariantFrozen } from "@/lib/sale-dm-letter/freeze";
+import { SETTLED_DRAFT_STATUSES, isVariantFrozen, LP_VARIANT_OPTIONS_LOCKED_MESSAGE } from "@/lib/sale-dm-letter/freeze";
 import { assertNotScenarioCampaign, assertNotScenarioVariant } from "@/lib/sale-dm-letter/scenario-campaign-guard";
 
 const OPTION_KEYS = ["tone", "length", "appeal", "strength"] as const;
@@ -109,7 +109,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         if (isVariantFrozen({ templateFrozenAt: existing.templateFrozenAt, settledCount })) {
           throw new ApiError(
             409,
-            "送付実績のあるLP型の文面の設定(トーン・長さ・訴求・押しの強さ)は変更できません。文面を変えるときは新しいLP型を追加してください",
+            LP_VARIANT_OPTIONS_LOCKED_MESSAGE,
             "VARIANT_LOCKED",
           );
         }
