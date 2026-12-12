@@ -70,7 +70,7 @@ describe("チェックがあるとき", () => {
       limit: "1",
     });
     expect(withChecks.confirm).toHaveBeenCalledWith(
-      "今の検索条件の送付可 物件128件を出力します（チェックした物件だけではありません）",
+      "今の検索条件の送付可 物件128件が対象です（チェックした物件だけではありません。宛先の無い物件などは出力のときに自動で外します）。出力しますか？",
     );
     // 控えの対象はチェックに関係なく同じ(検索条件そのまま・dmStatus はサーバーが send に固定)。
     expect(withChecks.createDmBatch).toHaveBeenCalledWith(FILTERS);
@@ -106,7 +106,7 @@ describe("チェックが無いとき", () => {
 describe("部品", () => {
   it("確かめの文は物件の件数", () => {
     expect(dmCsvSelectionConfirmText(0)).toBe(
-      "今の検索条件の送付可 物件0件を出力します（チェックした物件だけではありません）",
+      "今の検索条件の送付可 物件0件が対象です（チェックした物件だけではありません。宛先の無い物件などは出力のときに自動で外します）。出力しますか？",
     );
   });
 
