@@ -2,14 +2,15 @@
  * 物件の基本情報の「謄本 ○件」で、種別の列が空の謄本(手で取り込んだもの)を本文で見分ける(2026-11-09 発注者依頼)。
  * 見分け方は取引の画面(登記の現況・数値照合)と同じ: 権利部の甲区がある=全部事項、所有者の表が読める=所有者事項。
  *
- * ⚠種別の列は書き換えない(列を見るほかの画面=基本情報への反映・所有者の自動登録・名義の確認・照合の動きを変えない)。
+ * ⚠数えるときは種別の列を書き換えない(開いただけで、列を見るほかの画面=所有者の反映・名義の確認・照合の動きが変わらないように)。
+ *   列に入れるのは保存するとき(registryTypeFromText・2026-12-12 発注者決定)と、人が種類を付けたときだけ。
  * ⚠見分けた結果は添付ごとにこのサーバーの中に覚える(ファイルが変わらない限り読み直さない)。再起動で忘れる。
  *   時間切れ・読み取りの失敗は「その他」で覚えるが、10分で忘れる(一時的な失敗で長く「その他」にしない)。
  * ⚠画像だけの謄本・時間切れ・読めない=「その他」。画面を遅らせないよう、1回の表示で読む時間に上限がある。
  * ⚠監査ログは書かない(謄本を開いた記録を増やさない)。覚えるのは種別だけ(氏名・本文は残さない)。
  */
 import { getStorage } from "@/lib/storage";
-import { extractTextFromPdf, isPdfBuffer } from "@/lib/pdf-extract";
+import { extractHeadTextFromPdf, extractTextFromPdf, isPdfBuffer } from "@/lib/pdf-extract";
 import { PDF_READ_TIMEOUT } from "@/lib/pdf-read-timeout";
 import { isFullCertificateText } from "@/lib/registry-strike";
 import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
@@ -56,6 +57,37 @@ export function classifyRegistryText(text: string): RegistryCountKind {
   if (isFullCertificateText(text)) return "all";
   if (parseRegistryOwnerTable(text)?.length) return "owner";
   return "other";
+}
+
+/** 保存するときに読むページ数・時間の上限(基本情報への反映と同じ=1回読んだ文字を両方に使う)。 */
+export const REGISTRY_SAVE_HEAD_PAGES = 5;
+export const REGISTRY_SAVE_READ_TIMEOUT_MS = 15_000;
+
+/**
+ * 謄本を保存するとき、先頭の数ページの文字を読む(種別の見分けと基本情報への反映に使う)。
+ * 読めない・時間切れ・PDF でない=null。例外は投げない(保存は止めない)。⚠文字はログに出さない。
+ */
+export async function readRegistryHeadForSave(
+  pdf: Buffer,
+  deps: { extract?: (pdf: Buffer, o: { pages: number; timeoutMs: number }) => Promise<string | null> } = {},
+): Promise<string | null> {
+  try {
+    if (!isPdfBuffer(pdf)) return null;
+    const extract = deps.extract ?? extractHeadTextFromPdf;
+    return await extract(pdf, { pages: REGISTRY_SAVE_HEAD_PAGES, timeoutMs: REGISTRY_SAVE_READ_TIMEOUT_MS });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 種別の列に入れる値(2026-12-12 発注者決定)。本文から全部事項か所有者事項かが分かったときだけ "all" / "owner"、
+ * 分からなければ null(=空のまま・人があとで種類を付けられる)。見分け方は基本情報の件数と同じ(classifyRegistryText)。
+ */
+export function registryTypeFromText(text: string | null | undefined): "owner" | "all" | null {
+  if (!text || !text.trim()) return null;
+  const kind = classifyRegistryText(text);
+  return kind === "other" ? null : kind;
 }
 
 export type ReadPdfText = (fileUrl: string, timeoutMs: number) => Promise<string | null>;

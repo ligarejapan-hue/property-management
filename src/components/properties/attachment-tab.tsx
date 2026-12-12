@@ -29,6 +29,7 @@ import {
   saveSplitPdf,
   updateAttachmentDealScope,
   updateAttachmentKind,
+  setRegistryAttachmentType,
   uploadFile,
   applyRegistryBasicInfo,
   type BundleAnalysisResult,
@@ -230,6 +231,7 @@ export default function AttachmentTab({
   const [previewTarget, setPreviewTarget] = useState<AttachmentData | null>(null);
   // 種類を直している最中の添付(二重送信を防ぐ)。
   const [kindSavingId, setKindSavingId] = useState<string | null>(null);
+  const [registryTypeSavingId, setRegistryTypeSavingId] = useState<string | null>(null);
   // 書類を撮ったあとの知らせ。「写真タブへ移す」のために、撮った元の写真と入れた添付を控える。
   const [scanNotice, setScanNotice] = useState<ScanNotice | null>(null);
   const scanMoveRef = useRef<{ attachmentId: string; originals: readonly Blob[]; uploaded: number } | null>(null);
@@ -549,6 +551,22 @@ export default function AttachmentTab({
     }
   };
 
+  /** 種類が空の謄本に種類を付ける(全部事項・所有者事項)。基本情報の件数も変わるので親にも伝える。 */
+  const handleRegistryTypeSet = async (id: string, type: "owner" | "all") => {
+    if (registryTypeSavingId !== null) return;
+    setRegistryTypeSavingId(id);
+    try {
+      await setRegistryAttachmentType(propertyId, id, type);
+      await fetchAttachmentsData({ silent: true });
+      onRegistryMutated?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "謄本の種類を付けられませんでした");
+      await fetchAttachmentsData({ silent: true });
+    } finally {
+      setRegistryTypeSavingId(null);
+    }
+  };
+
   /** どの取引の書類かを決める(1件・まとめて)。一覧を静かに読み直す。 */
   const saveScopes = async (items: Array<{ attachmentId: string; scope: string | null }>) => {
     if (scopeSaving || items.length === 0) return;
@@ -863,6 +881,8 @@ export default function AttachmentTab({
                 onDeleteClick={() => setDeleteTargetId(att.id)}
                 onApplyRegistry={canApplyRegistry ? () => void handleApplyRegistry(att.id) : undefined}
                 applyingRegistry={applyingRegistryId === att.id}
+                onRegistryTypeSet={canApplyRegistry ? (type) => void handleRegistryTypeSet(att.id, type) : undefined}
+                registryTypeSaving={registryTypeSavingId === att.id}
                 scopeControl={scopeControl(att)}
               />
             ))}
@@ -925,6 +945,8 @@ function AttachmentRow({
   kindSaving = false,
   onApplyRegistry,
   applyingRegistry = false,
+  onRegistryTypeSet,
+  registryTypeSaving = false,
   scopeControl,
 }: {
   /** どの取引の書類かの欄(取引で分ける物件だけ)。 */
@@ -938,8 +960,12 @@ function AttachmentRow({
   /** 謄本の行だけ: 「この謄本から基本情報に反映」。 */
   onApplyRegistry?: () => void;
   applyingRegistry?: boolean;
+  /** 謄本の行だけ: 種類が空のときに種類を付ける(全部事項・所有者事項)。 */
+  onRegistryTypeSet?: (type: "owner" | "all") => void;
+  registryTypeSaving?: boolean;
 }) {
   const Icon = getFileIcon(att.mimeType);
+  const [registryTypeChoice, setRegistryTypeChoice] = useState<"" | "owner" | "all">("");
   const previewable = getPreviewKind(att) !== null;
   const isRegistry = att.type === "registry";
   const normalizedUrl = normalizeFileUrl(att.fileUrl);
@@ -1000,6 +1026,39 @@ function AttachmentRow({
           >
             この謄本から基本情報に反映
           </Button>
+        )}
+        {/* 画像だけの PDF など、本文から種類を見分けられなかった謄本だけ、人が種類を付けられる(2026-12-12)。 */}
+        {isRegistry && att.registryCertificateType == null && onRegistryTypeSet && (
+          <label className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+            <span>種類を付ける:</span>
+            <select
+              aria-label="謄本の種類"
+              value={registryTypeChoice}
+              disabled={registryTypeSaving}
+              onChange={(e) => {
+                const v = e.target.value;
+                setRegistryTypeChoice(v === "owner" || v === "all" ? v : "");
+              }}
+              className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-700 dark:bg-gray-900"
+            >
+              <option value="">選んでください</option>
+              <option value="all">全部事項</option>
+              <option value="owner">所有者事項</option>
+            </select>
+            {/* 付けた種類はこの画面では直せないので、選んでから押して確かめる。 */}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={registryTypeChoice === "" || registryTypeSaving}
+              loading={registryTypeSaving}
+              loadingLabel="保存中…"
+              onClick={() => { if (registryTypeChoice !== "") onRegistryTypeSet(registryTypeChoice); }}
+              title="付けた種類は、あとからこの画面では直せません"
+              className="h-6 px-2 text-xs text-indigo-600 dark:text-indigo-400"
+            >
+              付ける
+            </Button>
+          </label>
         )}
         {canEditKind && onKindChange && (
           <label className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">

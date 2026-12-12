@@ -177,6 +177,9 @@ describe("split(分けて保存)", () => {
     expect(JSON.stringify(rows())).not.toContain("藤和氷川台コープ710.pdf");
     // 謄本の部分は面積を読む・縮めない。
     expect(fillAreas).toHaveBeenCalledTimes(1);
+    // 種別は先頭の文字から見分ける(読めなければ空のまま)。読んだ文字は面積の読み取りにも渡す(2回読まない)。
+    expect(registry.registryCertificateType).toBeNull();
+    expect((fillAreas.mock.calls[0] as unknown[])[0]).toHaveProperty("headText");
     expect(fitPdfToLimit).toHaveBeenCalledTimes(3);
     // 謄本が入っている1冊は、どの行の監査にもファイル名を出さない。
     for (const c of writeAuditLog.mock.calls) expect(c[0].detail).toEqual({ propertyId: "p-1" });

@@ -211,13 +211,19 @@ export async function fillBasicInfoFromRegistryPdfBestEffort(args: {
   propertyId: string;
   pdf: Buffer;
   changedBy: string;
+  /** 保存のときに先頭の数ページを読み済みなら、その文字(null=読めなかった)。省略=ここで読む。 */
+  headText?: string | null;
 }): Promise<RegistryFillOutcome> {
   let text: string | null;
-  try {
-    text = await extractHeadTextFromPdf(args.pdf, { pages: HEAD_PAGES, timeoutMs: READ_TIMEOUT_MS });
-  } catch (e) {
-    console.error("registry basic info read failed:", safeErrorSummary(e));
-    return { ...NOTHING, unreadable: true };
+  if (args.headText !== undefined) {
+    text = args.headText;
+  } else {
+    try {
+      text = await extractHeadTextFromPdf(args.pdf, { pages: HEAD_PAGES, timeoutMs: READ_TIMEOUT_MS });
+    } catch (e) {
+      console.error("registry basic info read failed:", safeErrorSummary(e));
+      return { ...NOTHING, unreadable: true };
+    }
   }
   if (text == null || text.replace(/\s/g, "").length < MIN_READABLE_CHARS) {
     return { ...NOTHING, unreadable: true };

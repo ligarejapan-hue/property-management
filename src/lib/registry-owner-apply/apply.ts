@@ -64,6 +64,10 @@ export function findLatestOwnerRegistryAttachment(
   });
 }
 
+/** 所有者事項と分かっている謄本が無く、種類が空の謄本だけがあるとき。 */
+export const UNTYPED_REGISTRY_MESSAGE =
+  "種類が決まっていない謄本があります。添付の一覧でその謄本の「種類を付ける」から「所有者事項」を選ぶと、反映できます";
+
 export const attachmentChangedError = () =>
   new ApiError(
     409,
@@ -87,9 +91,18 @@ export async function loadLatestRegistryText(
 ): Promise<LoadedRegistry> {
   const attachment = await findLatestOwnerRegistryAttachment(prisma, propertyId);
   if (!attachment) {
+    // 種類が空の謄本(本文から見分けられなかったもの)があれば、そう伝える(「添付されていない」と食い違わないように)。
+    let untyped = 0;
+    try {
+      untyped = await prisma.attachment.count({
+        where: { propertyId, type: "registry", isDeleted: false, registryCertificateType: null },
+      });
+    } catch {
+      // 数えられなくても、元の文言で断る
+    }
     throw new ApiError(
       404,
-      "この物件には所有者事項の謄本が添付されていません",
+      untyped > 0 ? UNTYPED_REGISTRY_MESSAGE : "この物件には所有者事項の謄本が添付されていません",
       "REGISTRY_NOT_FOUND",
     );
   }

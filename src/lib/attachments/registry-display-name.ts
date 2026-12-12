@@ -29,13 +29,25 @@ const CERTIFICATE_LABELS: Readonly<Record<RegistryCertificateType, string>> = {
 export const REGISTRY_ASCII_FALLBACK_NAME = "registry.pdf";
 
 /**
- * 自動取得(有料取得)で入った謄本かどうか。
+ * 種別(owner|all)が記録されている謄本か。名前の種別のラベルを付けるかに使う。
  * 有料取得は必ず種別を owner|all のどちらかに確定させて保存する(auto-fetch の
- * `args.certificateType ?? DEFAULT_CERTIFICATE_TYPE`)。手動取込は undefined を渡すため
- * null のまま残る。よって**種別が記録されていること**が自動取得の印になる。
+ * `args.certificateType ?? DEFAULT_CERTIFICATE_TYPE`)。
+ * ⚠2026-12-12 から、手で入れた謄本も本文から種別が分かれば記録する(人が付けることもある)。
+ *   **種別があること=自動取得の印ではない**。自動取得かは isAutoFetchedRegistryFile で見る。
  */
 export function isAutoFetchedRegistry(certType?: string | null): boolean {
   return certType === "owner" || certType === "all";
+}
+
+/** 自動取得が保存するときの機械の名前(今の決まった名前と昔の名前)。人が付けた名前ではない。 */
+const MACHINE_REGISTRY_FILE_NAME = /^(?:謄本\.pdf|registry\.pdf|registry-(?:auto|recovered)-[^/\\]*\.pdf)$/;
+
+/**
+ * 自動取得(有料取得)で入った謄本か: 種別が記録されていて、ファイル名が機械の名前。
+ * 手で入れた謄本は種別があっても元の名前を持つので、ここでは自動取得にしない(管理画面で元の名前を出すため)。
+ */
+export function isAutoFetchedRegistryFile(certType: string | null | undefined, fileName: string): boolean {
+  return isAutoFetchedRegistry(certType) && MACHINE_REGISTRY_FILE_NAME.test(fileName);
 }
 
 /**

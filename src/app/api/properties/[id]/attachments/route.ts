@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readRegistryHeadForSave, registryTypeFromText } from "@/lib/attachments/registry-count-classify";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -155,6 +156,8 @@ export async function POST(
     let classificationText: string | null = null;
     // 謄本PDFの中身(面積を読む・2026-10-25)。ファイルを受け取った謄本のときだけ。
     let registryBuffer: Buffer | null = null;
+    let registryType: "owner" | "all" | null = null;
+    let registryHeadText: string | null = null;
     // どの取引の書類か(未指定=未区分)。取引はこの物件のものかをロックの中で確かめる。
     let dealScope: { dealId: string | null; dealCommon: boolean } | null = null;
 
@@ -254,6 +257,10 @@ export async function POST(
         classificationText = await textForClassification(buffer, mimeType);
       } else {
         registryBuffer = buffer;
+        // 本文から全部事項か所有者事項かが分かれば、種別の列に入れる(2026-12-12 発注者決定・分からなければ空のまま)。
+        //   読んだ文字は基本情報への反映にも使う(同じ PDF を2回読まない)。
+        registryHeadText = await readRegistryHeadForSave(buffer);
+        registryType = registryTypeFromText(registryHeadText);
       }
 
       const ext = fileName.split(".").pop() ?? "bin";
@@ -329,6 +336,7 @@ export async function POST(
           targetId: propertyId,
           propertyId,
           type: attachmentType,
+          ...(attachmentType === "registry" ? { registryCertificateType: registryType } : {}),
           fileName,
           fileUrl,
           fileSize,
@@ -373,7 +381,7 @@ export async function POST(
     let registryNotice: string | null = null;
     if (registryBuffer) {
       registryNotice = registryFillNotice(
-        await fillBasicInfoFromRegistryPdfBestEffort({ propertyId, pdf: registryBuffer, changedBy: session.id }),
+        await fillBasicInfoFromRegistryPdfBestEffort({ propertyId, pdf: registryBuffer, changedBy: session.id, headText: registryHeadText }),
       );
     }
 

@@ -1425,6 +1425,23 @@ export async function deleteAttachment(propertyId: string, attachmentId: string)
   });
 }
 
+/** 種類が空の謄本に種類(全部事項・所有者事項)を付ける(2026-12-12)。付いている種類は直せない(409)。 */
+export async function setRegistryAttachmentType(
+  propertyId: string,
+  attachmentId: string,
+  registryCertificateType: "owner" | "all",
+) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { data: { id: attachmentId, registryCertificateType } };
+  }
+  return apiFetch(`/api/properties/${propertyId}/attachments/${attachmentId}/registry-type`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ registryCertificateType }),
+  });
+}
+
 /** 書類の種類を人が決め直す(null=その他)。段階とそろえた名前はサーバーが種類から作り直す。 */
 export async function updateAttachmentKind(
   propertyId: string,
