@@ -6,7 +6,7 @@ import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmWriteAccess, assertSaleDmCampaignOwned } from "@/lib/sale-dm-letter/route-guard";
 import { outOfScopePropertyWhere } from "@/lib/sale-dm-letter/out-of-scope";
 import { saleDmLpVariantUpdateSchema } from "@/lib/validators-sale-dm";
-import { SETTLED_DRAFT_STATUSES, isVariantFrozen, LP_VARIANT_OPTIONS_LOCKED_MESSAGE } from "@/lib/sale-dm-letter/freeze";
+import { SETTLED_DRAFT_STATUSES, isVariantFrozen, LP_VARIANT_OPTIONS_LOCKED_MESSAGE, LP_VARIANT_SENT_LOCKED_MESSAGE } from "@/lib/sale-dm-letter/freeze";
 import { assertNotScenarioCampaign, assertNotScenarioVariant } from "@/lib/sale-dm-letter/scenario-campaign-guard";
 
 const OPTION_KEYS = ["tone", "length", "appeal", "strength"] as const;
@@ -97,7 +97,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (sentBefore > 0) {
         throw new ApiError(
           409,
-          "送付済みの宛先があるLP型は設定を変更できません(A/B履歴の整合のため)",
+          LP_VARIANT_SENT_LOCKED_MESSAGE,
           "VARIANT_LOCKED",
         );
       }
@@ -133,7 +133,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (sentAfter > 0) {
         throw new ApiError(
           409,
-          "送付済みの宛先があるLP型は設定を変更できません(A/B履歴の整合のため)",
+          LP_VARIANT_SENT_LOCKED_MESSAGE,
           "VARIANT_LOCKED",
         );
       }

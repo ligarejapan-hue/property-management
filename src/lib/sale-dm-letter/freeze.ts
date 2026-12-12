@@ -29,19 +29,34 @@ export function isVariantFrozen(state: VariantFreezeState): boolean {
   return state.templateFrozenAt != null || state.settledCount > 0;
 }
 
-/** LP型の文体の設定(トーン・長さ・訴求・押しの強さ)を変えられない理由。画面とサーバーで同じ文を使う。 */
+/**
+ * 確定済みの宛先(送付済みは無い)があるLP型で、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられない理由。
+ * サーバー(lp-variants/[lpId] の PATCH)は送付済みの判定を先にするので、この文が出るときは送付済みが無い=ラベルは変えられる。
+ */
 export const LP_VARIANT_OPTIONS_LOCKED_MESSAGE =
-  "確定・送付済みの宛先があるLP型は、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられません。ラベルは変えられます。文面を変えるときは新しいLP型を追加してください";
+  "確定済みの宛先があるLP型は、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられません。ラベルは変えられます。文面を変えるときは新しいLP型を追加してください";
 
 /**
- * 画面用: LP型の文体の設定を変えようとしたときに止める理由(止めないときは null)。
- * サーバー(lp-variants/[lpId] の PATCH)と同じ判定=凍結印があるか、配下に確定・送付済みの宛先があるか。
+ * 送付済みの宛先があるLP型は、ラベルも含めて変えられない理由(ラベルは A/B の集計と送付の記録に載るため)。
+ * 画面とサーバーで同じ文を使う(2026-12-12 @codex: 送付済みにも「ラベルは変えられます」と出ていた)。
+ */
+export const LP_VARIANT_SENT_LOCKED_MESSAGE =
+  "送付済みの宛先があるLP型は、ラベルも含めて変えられません(A/B の集計と送付の記録をそろえるため)。文面を変えるときは新しいLP型を追加してください";
+
+/**
+ * 画面用: LP型の編集を保存しようとしたときに止める理由(止めないときは null)。
+ * サーバー(lp-variants/[lpId] の PATCH)と同じ順で判定する:
+ *   ①送付済みの宛先がある → ラベルだけの変更でも止める(LP_VARIANT_SENT_LOCKED_MESSAGE)
+ *   ②文体の設定を変える かつ 凍結印があるか確定・送付済みの宛先がある → 止める(LP_VARIANT_OPTIONS_LOCKED_MESSAGE)
  * 確認文(「保存済みの文章は消えます。続けますか？」)より先に出す(続けてもサーバーが止めるため・2026-12-12 実機確認)。
  */
-export function lpVariantOptionsLockedReason(input: {
+export function lpVariantEditLockedReason(input: {
   templateFrozenAt: string | Date | null;
   recipientStatuses: readonly string[];
+  optionChanged: boolean;
 }): string | null {
+  if (input.recipientStatuses.includes("sent")) return LP_VARIANT_SENT_LOCKED_MESSAGE;
+  if (!input.optionChanged) return null;
   const settledCount = input.recipientStatuses.filter((s) =>
     (SETTLED_DRAFT_STATUSES as readonly string[]).includes(s),
   ).length;
