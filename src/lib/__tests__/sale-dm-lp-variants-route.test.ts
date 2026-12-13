@@ -202,7 +202,25 @@ describe("DELETE lp-variants/[lpId]", () => {
     pm.dmRecipientDraft.count.mockResolvedValue(2);
     const res = await DELETE(req("DELETE"), ctxLp);
     expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("VARIANT_FROZEN");
+    // 確定だけの型でも出る文なので「送付実績」とは言わない(2026-12-13 発注者決定)。
+    expect(body.error.message).toBe("確定・送付済みの宛先があるLP型は削除できません");
+  });
+  it("確定だけの宛先(送付済みなし)でも削除は 409・同じ文", async () => {
+    pm.dmRecipientDraft.count.mockResolvedValue(1);
+    const res = await DELETE(req("DELETE"), ctxLp);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("確定・送付済みの宛先があるLP型は削除できません");
+    expect(pm.dmLpVariant.deleteMany).not.toHaveBeenCalled();
+  });
+  it("凍結印だけ立っている型(宛先は外れた)も削除は 409", async () => {
+    pm.dmLpVariant.findFirst.mockResolvedValue({ templateFrozenAt: new Date("2026-12-01T00:00:00Z"), campaign: { defaultScenarioId: null } });
+    pm.dmRecipientDraft.count.mockResolvedValue(0);
+    const res = await DELETE(req("DELETE"), ctxLp);
+    expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe("VARIANT_FROZEN");
+    expect(pm.dmLpVariant.deleteMany).not.toHaveBeenCalled();
   });
   it("割当済みなら 409 VARIANT_IN_USE", async () => {
     pm.dmLpVariant.deleteMany.mockResolvedValue({ count: 0 });
