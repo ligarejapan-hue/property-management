@@ -172,7 +172,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
         where: { campaignId: id, lpVariantId: lpId, status: { in: [...SETTLED_DRAFT_STATUSES] } },
       });
       if (isVariantFrozen({ templateFrozenAt: row.templateFrozenAt, settledCount })) {
-        throw new ApiError(409, "送付実績のあるLP型は削除できません", "VARIANT_FROZEN");
+        // 確定だけ(送付済みなし)の型や、一度確定して凍結印が立った型もここで止まるので「送付実績」とは言わない(2026-12-13 発注者決定)。
+        throw new ApiError(409, "確定・送付済みの宛先があるLP型は削除できません", "VARIANT_FROZEN");
       }
       // ⚠field_staff の担当範囲を、**下の detach で割当を外す前に**確かめる(@codex R6 P1・
       //   PATCH の同種チェックと同じ形)。この型を可視の(自分が担当する)宛先から削除しても、
