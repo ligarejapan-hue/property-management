@@ -196,6 +196,7 @@ const ACTION_LABELS: Record<string, string> = {
   lp_inquiry_bot_suspect: "広告用ページ 申込(入力操作なし)",
   sale_dm_inquiry_view: "売却DM 申込一覧の閲覧",
   sale_dm_inquiry_status_update: "売却DM 申込の対応状況変更",
+  sale_dm_inquiry_review_mark: "広告ページの申込の要確認の切り替え",
   mail_settings_update: "メール送信設定更新",
   lead_followup_settings_update: "追客メールの設定更新",
   lead_followup_unsubscribe: "追客メールの配信停止",

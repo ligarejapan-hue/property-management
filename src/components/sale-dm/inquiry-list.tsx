@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { Loader2, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InquiryFollowupLine } from "@/components/lead-followup/followup-status";
+import { InquiryReviewLine } from "@/components/sale-dm/inquiry-review-line";
 import {
   USE_MOCK,
   fetchSaleDmInquiries,
@@ -34,7 +35,7 @@ function fixLinkFor(code: string | null | undefined): { href: string; label: str
 
 // 一覧の1行の形。campaign モード(SaleDmInquiry)・all モード(SaleDmInquiryAcrossCampaigns)の
 // どちらの応答もそのまま items に積めるよう、横断項目は任意にしておく。
-type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl">>;
+type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "review">>;
 
 function formatJst(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -384,6 +385,10 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
           {/* 追客メールの様子と「追客を止める」(メールを見られない人には followup=null=何も出さない)。
               読み直しで様子(状態・送った数)が変わったら作り直す(key)。 */}
           <InquiryFollowupLine key={`${i.id}:${i.followup?.state ?? "-"}:${i.followup?.sends.length ?? 0}`} inquiryId={i.id} initial={i.followup} />
+          {/* 営業よけ(広告用の公開ページの申込だけ・2026-12-14): 要確認の理由・点数・未確認の印と切り替え。 */}
+          {mode === "all" && i.source === "public" && i.review ? (
+            <InquiryReviewLine inquiryId={i.id} review={i.review} onChanged={load} />
+          ) : null}
           {i.contactHidden ? (
             <div className="mt-1 text-xs text-gray-700 dark:text-gray-300">
               <p className="text-gray-500">連絡先を表示する権限がありません</p>

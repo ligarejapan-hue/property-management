@@ -29,8 +29,11 @@ describe("recordPublicInquiry(広告用の公開ページの申込を記録)", (
       name: "山田", phone: "090-1234-5678", email: null, contactPref: null, contactTime: null, message: "相談したい",
       propertyAddress: "世田谷区経堂1-2-3",
       utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1",
+      // 営業よけ(2026-12-14)の判定を渡さない呼び出し=要確認ではない・点数なし・未確認の印なし(自動返信の状態は既定のまま)。
+      spamSuspect: false, spamReason: null, recaptchaScore: null, recaptchaUnverified: null,
     });
     expect("draftId" in data).toBe(false);
+    expect("autoReplyStatus" in data).toBe(false);
   });
   it("ロック下で 削除済み/「使わない」/公開名が変わった/行が無い なら unavailable(何も入れない)=削除との競合を決着させる(@codex #535 R4)", async () => {
     for (const locked of [

@@ -1687,6 +1687,14 @@ model DmInquiry {
   // 申込者への受付メール(自動返信)の状態。none | sending | sent | failed | skipped。
   // 送るのは申込の直後の1回だけ(none → sending の取り合いに勝った1回)。送り直しはしない。
   autoReplyStatus   String    @default("none") @map("auto_reply_status")
+  /// 営業よけ(公開ページ・2026-12-14): reCAPTCHA の点数が低い等で「要確認」。一覧で通常に戻す/要確認にするを切り替えられる。
+  spamSuspect       Boolean   @default(false) @map("spam_suspect")
+  /// 要確認の理由(決まった値だけ: recaptcha_low | manual)。通常に戻しても消さない(戻した履歴が分かるように)。
+  spamReason        String?   @map("spam_reason")
+  /// reCAPTCHA v3 の点数(0〜1)。確かめられたときだけ。
+  recaptchaScore    Float?    @map("recaptcha_score")
+  /// reCAPTCHA で確かめられなかった理由(決まった値だけ: no_key | no_token | bad_token | network | google_error | wrong_action | no_score)。
+  recaptchaUnverified String? @map("recaptcha_unverified")
   createdAt         DateTime  @default(now()) @map("created_at")
 
   draft     DmRecipientDraft? @relation(fields: [draftId], references: [id], onDelete: Restrict)

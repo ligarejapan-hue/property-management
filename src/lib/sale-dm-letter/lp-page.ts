@@ -9,6 +9,14 @@
  */
 import { GOOGLE_ADS_SEND_TO_RE, googleConversionTarget } from "./google-conversion";
 import { lpStampHiddenFields } from "./lp-form-stamp";
+import {
+  LP_RECAPTCHA_ACTION,
+  LP_RECAPTCHA_TOKEN_FIELD,
+  lpRecaptchaCreditHtml,
+  lpRecaptchaFormAttr,
+  lpRecaptchaHeadHtml,
+  lpSalesNoticeHtml,
+} from "./lp-recaptcha-shared";
 import { escapeHtml } from "./templates/index";
 import { renderFigureHtml, type FigureOptions } from "./lp-figures";
 import { jaHeadingHtml, jaWrapHtml } from "./ja-line-break";
@@ -655,8 +663,16 @@ const INQUIRY_FORM_SETUP = [
   // 送れないときは preventDefault せず通常送信(JS なしと同じ)。二重送信防止だけ残す。
   'if(body===null){var b0=btn();if(b0){setTimeout(function(){b0.disabled=true},0)}return}',
   "e.preventDefault();sending=true;var b=btn();if(b){b.disabled=true}var x=box();if(x){x.hidden=true}",
-  'fetch(f.action,{method:"POST",headers:{"accept":"application/json","content-type":"application/x-www-form-urlencoded;charset=UTF-8"},body:body,credentials:"same-origin"})',
-  ".then(function(r){return r.json()}).then(handle,function(){show([M.fail]);enable()})",
+  'function send(bd){fetch(f.action,{method:"POST",headers:{"accept":"application/json","content-type":"application/x-www-form-urlencoded;charset=UTF-8"},body:bd,credentials:"same-origin"})' +
+    ".then(function(r){return r.json()}).then(handle,function(){show([M.fail]);enable()})}",
+  // reCAPTCHA v3(公開ページでキーがあるときだけ=form の data-rc-sitekey・lp-recaptcha-shared.ts): 送る直前に券を取って欄に足す。
+  // 読み込みを最大3秒待ち、全体で4秒たっても券が返らなければ券なしで送る(受け口は「未確認」=通常の扱い・取りこぼさない)。
+  'var rk=f.getAttribute("data-rc-sitekey");if(!rk){send(body);return}',
+  `var fin=false;function go(t){if(fin)return;fin=true;send(typeof t==="string"&&t!==""?body+(body?"&":"")+"${LP_RECAPTCHA_TOKEN_FIELD}="+encodeURIComponent(t):body)}`,
+  'setTimeout(function(){go("")},4000);',
+  "var w0=Date.now();(function wait(){var g=window.grecaptcha;" +
+    `if(g&&g.ready&&g.execute){try{g.ready(function(){try{g.execute(rk,{action:"${LP_RECAPTCHA_ACTION}"}).then(go,function(){go("")})}catch(_){go("")}})}catch(_){go("")}return}` +
+    'if(Date.now()-w0>3000){go("");return}setTimeout(wait,100)})();',
   "});",
   'window.addEventListener("pageshow",function(){var b=btn();if(b){b.disabled=false}sending=false});',
   "}",
@@ -715,7 +731,7 @@ function formSection(form: LpFormInput, telHref: string | null, phone: string | 
     ? `<p class="inq-tel">お電話でも承ります(${escapeHtml(LP_BRAND.phoneHours)}) <a href="${telHref}" data-phone-tap="1">${escapeHtml(formatTel(phone))}</a></p>`
     : "";
   return `<section class="inquiry" id="${INQUIRY_SECTION_ID}"><h2>${escapeHtml(LP_CTA_LABEL)}</h2>${lead}${tel}` +
-    `<form method="post" action="${escapeHtml(form.action)}" data-inquiry="1">` +
+    `<form method="post" action="${escapeHtml(form.action)}" data-inquiry="1"${pub && !form.disabled ? lpRecaptchaFormAttr(pub.recaptchaSiteKey) : ""}>` +
     // 送付前は欄がすべて入力できない。上部の帯だけでは気づかれない(2026-09-26 実機テスト)ので、フォームの中にも理由を書く。
     (form.disabled ? `<p class="inq-note">この宛先はまだ送付前のため、入力とお申し込みはできません(社内確認用の表示です。「送付済み」にすると入力できます)。</p>` : "") +
     `<fieldset${form.disabled ? " disabled" : ""}>` +
@@ -733,6 +749,8 @@ function formSection(form: LpFormInput, telHref: string | null, phone: string | 
     `<br />詳しくは当社の<a href="${escapeHtml(LP_BRAND.privacyPolicyUrl)}" target="_blank" rel="noopener">プライバシーポリシー</a>をご覧ください。</div></details>` +
     `<label class="consent"><input type="checkbox" name="consent" value="yes" required />個人情報の取り扱いに同意する</label>${fieldError("consent")}` +
     `<div class="inq-msg" role="alert" aria-live="assertive" hidden></div>` +
+    // 送信ボタンの直前のお断り文(公開ページだけ・2026-12-14 発注者)。
+    (pub ? lpSalesNoticeHtml("light") : "") +
     `<button type="submit" class="cta">${escapeHtml(LP_CTA_LABEL)}</button>` +
     `</fieldset></form></section>`;
 }
@@ -908,6 +926,8 @@ export function renderLpPage(input: LpRenderInput): string {
   // DM 用は今までどおり noindex・外部読み込みなし。
   const search = pub?.search ?? null;
   const robots = search ? "index,follow" : "noindex,nofollow";
+  // reCAPTCHA(公開ページで申込フォームが使えて、キーがあるときだけ): 読み込み+右下のマークを隠す・会社情報の枠のすぐ下(枠の外)に規約の一文。
+  const rcKey = pub && input.form && !input.form.disabled ? (pub.recaptchaSiteKey ?? null) : null;
   const ogMeta = pub ? ogMetaTags(input, pub) : "";
   const googleTag = pub?.google ? googleTagScripts(pub.google, pub.safeQuery) : "";
   const canonical = search?.canonicalUrl ? `<link rel="canonical" href="${escapeHtml(search.canonicalUrl)}" />` : "";
@@ -915,11 +935,11 @@ export function renderLpPage(input: LpRenderInput): string {
     ? `<section class="lp-more" aria-label="ほかの物件のご相談"><h2>ほかの物件のご相談</h2><ul>` +
       search.related.map((l) => `<li><a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a></li>`).join("") + `</ul></section>`
     : "";
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}<style>${CSS}</style>${related ? `<style>${LP_RELATED_CSS}</style>` : ""}${googleTag}</head><body>${band}${header}<main>` +
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}<style>${CSS}</style>${related ? `<style>${LP_RELATED_CSS}</style>` : ""}${googleTag}${lpRecaptchaHeadHtml(rcKey)}</head><body>${band}${header}<main>` +
     // 写真は枠(.hero-zoom)の中でゆっくり寄る(発注者承認 2026-10-29)。枠の外にははみ出さない。
     (input.hero ? `<div class="hero-zoom">${img(input.hero, "hero", "", true)}</div>` : "") +
     `<div class="wrap">${heroCopy}` +
-    introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + unsub +
+    introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + lpRecaptchaCreditHtml(rcKey, "light") + unsub +
     `</div></main>${bar}<script data-lp-bar="1">${BAR_SCRIPT}</script>${script}${submitGuard}${checklistScript}<script>${MOTION_SCRIPT}${sections.includes('<div class="cases">') ? CASES_SCRIPT : ""}</script></body></html>`;
 }
 

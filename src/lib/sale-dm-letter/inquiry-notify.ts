@@ -48,6 +48,9 @@ async function loadFacts(inquiryId: string) {
       utmSource: true,
       utmMedium: true,
       utmCampaign: true,
+      spamSuspect: true,
+      spamReason: true,
+      recaptchaScore: true,
       scenario: { select: { name: true } },
       draft: {
         select: {
@@ -255,6 +258,7 @@ export async function notifyInquiry(inquiryId: string, opts: { now?: () => Date 
       source: isPublic ? "public" : "dm",
       propertyAddress: isPublic ? (row.propertyAddress ?? null) : null,
       ad: isPublic ? { utmSource: row.utmSource ?? null, utmMedium: row.utmMedium ?? null, utmCampaign: row.utmCampaign ?? null } : null,
+      review: isPublic ? { spamSuspect: row.spamSuspect, spamReason: row.spamReason ?? null, recaptchaScore: row.recaptchaScore ?? null } : null,
     };
     const propertyId: string | null = draft ? draft.propertyId : null;
 

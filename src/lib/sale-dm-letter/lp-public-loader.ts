@@ -14,6 +14,7 @@ import { renderLpPage } from "./lp-page";
 import { lpCompareVariantForSlug, lpDesignForSlug, renderLpDesignPage } from "./lp-design-pages";
 import { DEFAULT_PRIVACY_TEXT } from "./privacy-text";
 import { deriveLpFormStampKey, issueLpFormStamp } from "./lp-form-stamp";
+import { lpRecaptchaSiteKey } from "./lp-recaptcha";
 import { normalizePublicSlug, readAdParams, buildPublicLpHeaders, publicLpPath, publicLpUrl, safeAdQuery } from "./lp-public";
 import { listPublishedSearchLps, relatedLpLinks, searchLinkLabelOf, type SearchIndexClientLike } from "./lp-search-index";
 
@@ -98,6 +99,8 @@ export async function loadPublicLpPage(
         og: { url: `${base}${path}`, imageUrl: heroImage ? `${base}/lp-assets/${heroImage.publicId}` : null },
         // ボット対策の印(表示の時刻と署名)。鍵(NEXTAUTH_SECRET)が無ければ null=隠し欄を出さず、受け口は「署名なし」で受け付ける。
         formStamp: issueLpFormStamp(slug, Date.now(), deriveLpFormStampKey()),
+        // reCAPTCHA v3(env のキーが両方あるときだけ・無ければ null=お断り文だけ出る)。
+        recaptchaSiteKey: lpRecaptchaSiteKey(),
         // 検索に載せる種類(リンクの名前あり)だけ。リンクは公開の条件を満たすものだけ(自分は上で確かめ済み)。
         search: searchLinkLabelOf(s.searchLinkLabel)
           ? { canonicalUrl: publicLpUrl(slug, cfg.trackingBaseUrl), related: relatedLpLinks(slug, await listPublishedSearchLps(client)) }
@@ -107,5 +110,5 @@ export async function loadPublicLpPage(
   );
   const design = lpDesignForSlug(slug);
   const html = design ? renderLpDesignPage(design, input, lpCompareVariantForSlug(slug)) : renderLpPage(input);
-  return { kind: "page", html, headers: buildPublicLpHeaders(cfg.google), scenarioId: s.id, scenarioName: s.name };
+  return { kind: "page", html, headers: buildPublicLpHeaders(cfg.google, input.public?.recaptchaSiteKey ?? null), scenarioId: s.id, scenarioName: s.name };
 }

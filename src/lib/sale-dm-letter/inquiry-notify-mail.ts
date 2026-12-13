@@ -1,5 +1,6 @@
 import { NAME_CONTACT_LIKE_RE } from "./inquiry-input";
 import { HIDDEN_NAME_PLACEHOLDER } from "./inquiry-list";
+import { lpSpamReasonLabel } from "./lp-recaptcha-shared";
 
 export interface InquiryNotifyFacts {
   inquiryId: string;
@@ -21,6 +22,8 @@ export interface InquiryNotifyFacts {
   propertyAddress?: string | null;
   /** どの広告から来たか(utm)。full のときだけ出す。 */
   ad?: { utmSource: string | null; utmMedium: string | null; utmCampaign: string | null } | null;
+  /** 営業よけ(公開ページ・2026-12-14)の「要確認」。件名の頭に【要確認】・本文に理由(決まった文だけ)。 */
+  review?: { spamSuspect: boolean; spamReason: string | null; recaptchaScore: number | null } | null;
 }
 
 const PREF_LABEL: Record<string, string> = { phone: "電話", email: "メール", either: "どちらでも" };
@@ -47,7 +50,8 @@ export function buildInquiryNotifyMail(
   const kind = oneLine(f.propertyTypeLabel ?? "物件");
   // 広告ページからの申込は物件が無い=件名は出どころだけ(「所在地不明の物件」とは書かない)。
   const subjectBody = isPublic ? oneLine(f.campaignName) : `${place}の${kind}(${oneLine(f.campaignName)})`;
-  const subject = [...`【査定申込】${subjectBody}`].slice(0, SUBJECT_MAX).join("");
+  const suspect = f.review?.spamSuspect === true;
+  const subject = [...`${suspect ? "【要確認】" : ""}【査定申込】${subjectBody}`].slice(0, SUBJECT_MAX).join("");
   const full = opts.detail === "full";
   const name = !full && NAME_CONTACT_LIKE_RE.test(f.name.normalize("NFKC")) ? HIDDEN_NAME_PLACEHOLDER : oneLine(f.name);
 
@@ -56,6 +60,9 @@ export function buildInquiryNotifyMail(
     "",
     `受付日時: ${formatJst(f.submittedAt)}`,
   ];
+  if (suspect) {
+    lines.splice(1, 0, `※要確認：迷惑送信の疑いがあります（${lpSpamReasonLabel(f.review?.spamReason, f.review?.recaptchaScore)}）。申込者への受付メールは送っていません。`);
+  }
   if (isPublic) {
     lines.push(`出どころ: ${oneLine(f.campaignName)}`);
     // 所在地は本人の自由記述=PII と同じ扱い(minimal では有無だけ)。

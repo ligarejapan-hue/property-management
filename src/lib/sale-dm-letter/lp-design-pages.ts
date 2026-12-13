@@ -19,6 +19,7 @@
  */
 import { escapeHtml } from "./templates/index";
 import { lpStampHiddenFields } from "./lp-form-stamp";
+import { lpRecaptchaCreditHtml, lpRecaptchaFormAttr, lpRecaptchaHeadHtml, lpSalesNoticeHtml } from "./lp-recaptcha-shared";
 import { formatPhoneJp } from "../phone-format-jp";
 import { LP_BRAND } from "./lp-brand";
 import { HONEYPOT_FIELD, INQUIRY_LIMITS } from "./inquiry-input";
@@ -238,7 +239,7 @@ function contactFields(idp: string): string {
 }
 
 function formOpen(ctx: Ctx, form: LpFormInput, cls: string, style = "", id = ""): string {
-  return `<form class="${cls}"${id ? ` id="${id}"` : ""} method="post" action="${escapeHtml(form.action)}" data-inquiry="1"${ctx.contact ? ` data-either-email="1"` : ""} novalidate${style ? ` style="${style}"` : ""}>`;
+  return `<form class="${cls}"${id ? ` id="${id}"` : ""} method="post" action="${escapeHtml(form.action)}" data-inquiry="1"${ctx.contact ? ` data-either-email="1"` : ""}${lpRecaptchaFormAttr(ctx.pub?.recaptchaSiteKey)} novalidate${style ? ` style="${style}"` : ""}>`;
 }
 
 /** 「お電話で直接ご相談: 番号(受付時間)」(question 案の各段・番号と受付時間が両方あるときだけ)。 */
@@ -247,7 +248,9 @@ function qtel(ctx: Ctx, extra = ""): string {
   return t ? `<p class="qtel${extra}">お電話で直接ご相談: <a href="${t.href}">${escapeHtml(t.text)}</a>（${escapeHtml(t.hours)}）</p>` : "";
 }
 const Q_SAFE = `<p class="note qsafe">連絡先を入れるまで、当社からご連絡することはありません。</p>`;
-const submit = (style: string) => `<button class="cta" type="submit" style="${style}"><span>${escapeHtml(LP_CTA_LABEL)}</span>${arrow}</button>`;
+// 送信ボタンの直前にお断り文(公開ページだけ・2026-12-14 発注者)。tone=暗い地の上のフォーム(冒頭)は dark。
+const submit = (ctx: Ctx, style: string, tone: "light" | "dark") =>
+  (ctx.pub ? lpSalesNoticeHtml(tone) : "") + `<button class="cta" type="submit" style="${style}"><span>${escapeHtml(LP_CTA_LABEL)}</span>${arrow}</button>`;
 
 // ── 冒頭(案ごと) ──
 
@@ -260,7 +263,7 @@ function heroBase(): string {
 
 function heroForm(ctx: Ctx): string {
   const form = ctx.form
-    ? formOpen(ctx, ctx.form, "form f d3", "margin-top:28px;gap:22px") + formFields(ctx, "h", ctx.form) + submit("margin-top:4px") +
+    ? formOpen(ctx, ctx.form, "form f d3", "margin-top:28px;gap:22px") + formFields(ctx, "h", ctx.form) + submit(ctx, "margin-top:4px", "dark") +
       `<p class="note" style="margin-top:-8px">入力はこの2つだけです。しつこい電話はしません。</p></form>`
     : "";
   return `<section class="hero dark" id="hero" style="justify-content:flex-start;padding-top:calc(64px + min(25svh,210px) + 30px)">${SKY}<div class="wrap" data-rv>${KICKER}` +
@@ -286,7 +289,7 @@ function heroQuestion(ctx: Ctx): string {
       `<div class="form" style="margin-top:22px;gap:22px">` +
       formFields(ctx, "w", ctx.form) +
       `<input type="hidden" name="message" value=""><input type="hidden" name="propertyAddress" value="">` +
-      `</div>${submit("")}<p class="note">査定書は2〜3営業日でお届けします。しつこい電話はしません。</p></div>`
+      `</div>${submit(ctx, "", "dark")}<p class="note">査定書は2〜3営業日でお届けします。しつこい電話はしません。</p></div>`
     : "";
   const body = `<div class="stp on"><h1 class="qh">売却を考えているのは、<br><span class="nb">どのような不動産ですか？</span></h1><div class="tiles">` +
     tile("data-qk", "戸建て", "土地つきの家") + tile("data-qk", "マンション", "1室・区分") + tile("data-qk", "土地", "更地・駐車場など") + tile("data-qk", "そのほか", "アパート・ビルなど") +
@@ -586,7 +589,7 @@ function compareKaitori(c: Ctx, copy: CompareCopy): string[] {
 }
 
 function apply(ctx: Ctx, beforeForm = ""): string {
-  const form = ctx.form ? beforeForm + formOpen(ctx, ctx.form, "form", "", "form") + formFields(ctx, "", ctx.form) + submit("margin-top:6px") + `</form>` : "";
+  const form = ctx.form ? beforeForm + formOpen(ctx, ctx.form, "form", "", "form") + formFields(ctx, "", ctx.form) + submit(ctx, "margin-top:6px", "light") + `</form>` : "";
   const tel = ctx.tel
     ? `<div style="margin-top:56px;text-align:center" data-rv class="f"><p style="font-family:var(--mincho);letter-spacing:.2em;font-size:14px">お電話でのご相談</p>` +
       `<a class="telbig" href="${ctx.tel.href}">${escapeHtml(ctx.tel.text)}</a><p class="note" style="margin-top:6px">${escapeHtml(LP_BRAND.phoneHours)}</p></div>`
@@ -688,7 +691,9 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
   const header = `<header class="top" id="top"><div class="wrap">${logo()}${ctx.tel ? `<a class="toptel" href="${ctx.tel.href}">${escapeHtml(ctx.tel.text)}</a>` : ""}</div></header>`;
   const footer = `<footer class="foot dark"><div class="wrap">${logo("height:26px;margin-bottom:14px")}` +
     (input.company.name ? `${escapeHtml(input.company.name)}<br>` : "") +
-    `${escapeHtml(LP_BRAND.address)}<br>${escapeHtml(LP_BRAND.license)}</div></footer>`;
+    `${escapeHtml(LP_BRAND.address)}<br>${escapeHtml(LP_BRAND.license)}` +
+    // reCAPTCHA の規約の一文(キーがあるときだけ・住所・免許番号のすぐ下=案ア・2026-12-14 発注者)。
+    lpRecaptchaCreditHtml(ctx.form ? ctx.pub?.recaptchaSiteKey : null, "dark") + `</div></footer>`;
   const bar = `<div class="bar" id="bar"><div${ctx.tel ? "" : ` class="one"`}><a class="p" href="#apply">${escapeHtml(LP_CTA_LABEL)}</a>` +
     // 「電話」ボタンに番号も出す(5案共通・2026-11-25 発注者)。
     (ctx.tel ? `<a class="s" href="${ctx.tel.href}"><small>電話</small>${escapeHtml(ctx.tel.text)}</a>` : "") + `</div></div>`;
@@ -713,6 +718,6 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
     `<meta name="robots" content="${robots}"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}` +
     `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>` +
-    `<script>${RV_HEAD_SCRIPT}</script>${googleTag}</head><body data-lp-design="${design}">` +
+    `<script>${RV_HEAD_SCRIPT}</script>${googleTag}${lpRecaptchaHeadHtml(ctx.form ? ctx.pub?.recaptchaSiteKey : null)}</head><body data-lp-design="${design}">` +
     header + (kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx)).join("") + related + footer + bar + scripts + `</body></html>`;
 }
