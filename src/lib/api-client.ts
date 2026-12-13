@@ -1027,6 +1027,20 @@ export async function confirmSaleDmDrafts(ids: string[]) {
   });
 }
 
+// 確定済み(confirmed)の宛先を確定前(draft)に戻す(間違えて確定したとき・2026-12-13)。
+// 本文は残す。送付済みが1通でも混ざっていればサーバーが全体を断る(409)。型の凍結印は残る。
+export async function unconfirmSaleDmDrafts(ids: string[]) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { count: ids.length };
+  }
+  return apiFetch<{ count: number }>("/api/properties/sale-dm/drafts/unconfirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+}
+
 // 確定済み(confirmed)の下書きを送付済み(sent)にする(配達結果/反響の入力が解禁)。
 export async function markSaleDmDraftSent(id: string) {
   if (USE_MOCK) {

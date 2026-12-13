@@ -308,6 +308,8 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
     "appliedAt",
   ]),
   sale_dm_drafts_confirm: new Set(["confirmedAt"]),
+  // 確定を取り消す(2026-12-13)。件数と日時だけ。
+  sale_dm_drafts_unconfirm: new Set(["unconfirmedAt"]),
   sale_dm_draft_update: new Set(["updatedAt"]),
   sale_dm_draft_regenerate: new Set(["regeneratedAt"]),
   sale_dm_draft_mark_sent: new Set(["sentAt", "legacyGroup"]),

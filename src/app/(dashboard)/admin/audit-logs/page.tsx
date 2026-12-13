@@ -182,6 +182,7 @@ const ACTION_LABELS: Record<string, string> = {
   sale_dm_draft_update: "売却DM下書き更新",
   sale_dm_draft_regenerate: "売却DM文面再生成",
   sale_dm_drafts_confirm: "売却DM下書き確定",
+  sale_dm_drafts_unconfirm: "売却DM確定の取り消し",
   sale_dm_draft_mark_sent: "売却DM送付済みに設定",
   sale_dm_draft_outcome_update: "売却DM反応の記録",
   sale_dm_undeliverable_clear: "売却DM宛先不明の解除",

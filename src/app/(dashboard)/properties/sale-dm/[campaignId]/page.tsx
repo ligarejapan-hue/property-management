@@ -7,6 +7,7 @@ import {
   fetchSaleDmCampaign,
   fetchSaleDmAggregate,
   confirmSaleDmDrafts,
+  unconfirmSaleDmDrafts,
   markSaleDmDraftSent,
   apiErrorCode,
   saleDmPrintUrl,
@@ -28,6 +29,7 @@ import { CreationExclusionBanner } from "@/components/sale-dm/creation-exclusion
 import { computeSaleDmGuideStep } from "@/lib/sale-dm-letter/step-guide";
 import { isScenarioCampaignView, scenarioCampaignNotices } from "@/lib/sale-dm-letter/scenario-campaign-ui";
 import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
+import { unconfirmConfirmText } from "@/lib/sale-dm-letter/unconfirm-text";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 
@@ -177,6 +179,11 @@ export default function SaleDmWorkspacePage() {
     [campaign, printedFor, confirmedSig, skipLp, scenario],
   );
 
+  // 「確定分を未確定に戻す」の対象=確定済みの宛先すべて(拒否・宛先不明の宛先も戻せる・送付済みは入らない)。
+  const unconfirmIds = useMemo(
+    () => (campaign?.recipients ?? []).filter((r) => r.status === "confirmed").map((r) => r.id),
+    [campaign],
+  );
   // 操作を実行 → 再取得(状態を最新化)。失敗はエラー表示。
   const runAction = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -346,6 +353,19 @@ export default function SaleDmWorkspacePage() {
           >
             <Send className="h-4 w-4" />
             確定分を送付済みに({confirmedIds.length})
+          </Button>
+        )}
+        {unconfirmIds.length > 0 && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (!window.confirm(unconfirmConfirmText(unconfirmIds.length))) return;
+              void runAction(() => unconfirmSaleDmDrafts(unconfirmIds));
+            }}
+            disabled={actionBusy}
+            title="間違えて確定したときに、確定済みの宛先を未確定に戻します(本文は残ります・送付済みは戻せません)"
+          >
+            確定分を未確定に戻す({unconfirmIds.length})
           </Button>
         )}
         {(actionBusy || loading) && <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />}

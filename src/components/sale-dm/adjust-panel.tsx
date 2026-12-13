@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import type { SaleDmCampaign, SaleDmDraft, SaleDmScenarioOption } from "@/lib/api-client";
 import {
   patchSaleDmDraft,
+  unconfirmSaleDmDrafts,
   changeSaleDmPropertyScenario,
   fetchSaleDmScenarioOptions,
   apiErrorCode,
@@ -18,6 +19,7 @@ import {
   scenarioChangeConfirmText,
   scenarioFixLinkFor,
 } from "@/lib/sale-dm-letter/scenario-campaign-ui";
+import { unconfirmConfirmText } from "@/lib/sale-dm-letter/unconfirm-text";
 import {
   resolveAdjustTarget,
   buildDraftPatch,
@@ -92,6 +94,22 @@ export default function SaleDmAdjustPanel({
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 間違えて確定したときに、この1通の確定だけを外す(本文は残す・送付済みは対象外・2026-12-13)。
+  const unconfirmOne = async () => {
+    if (!selected || selected.status !== "confirmed") return;
+    if (!window.confirm(unconfirmConfirmText(1))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unconfirmSaleDmDrafts([selected.id]);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "確定を取り消せませんでした");
     } finally {
       setBusy(false);
     }
@@ -262,6 +280,18 @@ export default function SaleDmAdjustPanel({
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               この通を保存
             </Button>
+            {selected.status === "confirmed" && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={unconfirmOne}
+                disabled={busy}
+                title="間違えて確定したときに、この1通を未確定に戻します(本文は残ります)"
+              >
+                確定を取り消す
+              </Button>
+            )}
             <span className="text-[11px] text-gray-500">
               文面を作り直すときは、型の管理から「文面」を開いてください
             </span>
