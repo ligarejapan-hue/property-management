@@ -75,7 +75,7 @@ describe("型の管理パネル: 外部AI方式の導線", () => {
 
   it("凍結済み**かつ原本がある**型は貼り付けの導線を出さない", () => {
     expect(src).toContain("letter.frozen && letter.bodyTemplate ? (");
-    expect(src).toMatch(/送付の実績があるため/);
+    expect(src).toMatch(/確定・送付済みの宛先があるため/);
   });
 
   it("凍結済みでも原本が無ければ入力欄を出す（初期化・@codex #376 R3）", () => {

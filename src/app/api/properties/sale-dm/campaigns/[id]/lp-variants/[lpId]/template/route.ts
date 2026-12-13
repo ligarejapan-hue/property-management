@@ -40,7 +40,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const frozen = isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount });
       const isInitialization = !v.rawTemplate || v.rawTemplate.trim().length === 0;
       if (frozen && !isInitialization) {
-        throw new ApiError(409, "送付実績のあるLP型の文章は変更できません。文章を変えるときは新しいLP型を追加してください", "VARIANT_FROZEN");
+        throw new ApiError(409, "確定・送付済みの宛先があるLP型の文章は変更できません。文章を変えるときは新しいLP型を追加してください", "VARIANT_FROZEN");
       }
       const prompt = buildLpExternalPrompt(v);
       if (promptDigest(prompt) !== parsed.promptDigest) {
