@@ -330,15 +330,15 @@ export default function SaleDmVariantManager({
           {letter.frozen && letter.bodyTemplate ? (
             <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
               {scenario
-                ? <>この種類の手紙はすでに送付の実績があるため、文面は変更できません。文面を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></>
-                : "この型はすでに送付の実績があるため、文面は変更できません。文面を変えるときは新しい型を追加してください。"}
+                ? <>この種類の手紙には確定・送付済みの宛先があるため、文面は変更できません。文面を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></>
+                : "この型には確定・送付済みの宛先があるため、文面は変更できません。文面を変えるときは新しい型を追加してください。"}
               なお、保存済みの文面を「まだ本文が入っていない宛先」へ入れ直すことはできます（下のボタン）。
             </p>
           ) : (
             <>
               {letter.frozen && (
                 <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
-                  この型には送付の実績がありますが、文面がまだ保存されていません。最初の1回だけ登録できます（登録済みの宛先の文面は変わりません）。
+                  この型には確定・送付済みの宛先がありますが、文面がまだ保存されていません。最初の1回だけ登録できます（登録済みの宛先の文面は変わりません）。
                 </p>
               )}
               <AiTextSteps saveLabel="本文を保存" />

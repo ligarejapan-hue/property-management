@@ -77,7 +77,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       }
       const settledCount = await tx.dmRecipientDraft.count({ where: { campaignId: id, lpVariantId: lpId, status: { in: [...SETTLED_DRAFT_STATUSES] } } });
       if (isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount })) {
-        throw new ApiError(409, "送付実績のあるLP型の写真や図は変更できません。変えるときは新しいLP型を追加してください", "VARIANT_FROZEN");
+        throw new ApiError(409, "確定・送付済みの宛先があるLP型の写真や図は変更できません。変えるときは新しいLP型を追加してください", "VARIANT_FROZEN");
       }
       // 同じ小見出しが本文に2回あると節が2件になり枠の保存が壊れるため、重複は1件にまとめる。
       const headings = [...new Set(lpBodyHeadings(v.bodyText))];

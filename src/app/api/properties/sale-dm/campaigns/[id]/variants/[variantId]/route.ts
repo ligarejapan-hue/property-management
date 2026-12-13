@@ -166,7 +166,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       ) {
         throw new ApiError(
           409,
-          "送付実績のある型の文面の設定(トーン・長さ・訴求・押しの強さ)は変更できません。文面を変えるときは新しい型を追加してください",
+          "確定・送付済みの宛先がある型の文面の設定(トーン・長さ・訴求・押しの強さ)は変更できません。文面を変えるときは新しい型を追加してください",
           "VARIANT_LOCKED",
         );
       }
@@ -264,7 +264,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
           settledCount,
         })
       ) {
-        throw new ApiError(409, "送付実績のある型は削除できません", "VARIANT_FROZEN");
+        throw new ApiError(409, "確定・送付済みの宛先がある型は削除できません", "VARIANT_FROZEN");
       }
       return tx.dmVariant.deleteMany({
         where: { id: variantId, campaignId: id, recipients: { none: {} } },
