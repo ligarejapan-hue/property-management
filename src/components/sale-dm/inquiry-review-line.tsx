@@ -54,8 +54,11 @@ export function InquiryReviewLine({ inquiryId, review, onChanged }: {
       <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void mark(review.spamSuspect ? "normal" : "suspect")}>
         {review.spamSuspect ? "通常に戻す" : "要確認にする"}
       </Button>
-      {review.spamSuspect ? (
-        <span className="text-xs text-gray-500">受付メールは送っていません(通常に戻しても、あとから送りません)</span>
+      {/* 受付メールを止めたのは「点数が低くて要確認で記録した」申込だけ(記録の時点で skipped・lp-public-record.ts)。
+          あとから手で要確認にした申込は、受付メールを送ったあとのことがある=この一言は出さない(@codex #843 P2)。
+          送ったかどうかは受付メールの札(inquiry-list.tsx)が実際の状態で出す。 */}
+      {review.spamReason === "recaptcha_low" ? (
+        <span className="text-xs text-gray-500">点数が低かったため受付メールは送っていません(通常に戻しても、あとから送りません)</span>
       ) : null}
       {error ? <p className="w-full text-xs text-red-600" role="alert">{error}</p> : null}
     </div>
