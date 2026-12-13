@@ -46,7 +46,9 @@ const SAMPLE_ONLY = new Set([
   "（本番では、今のLPと同じ個人情報の取り扱いの文面がここに入ります）",
 ]);
 /** 本番だけの文言(今の LP と同じ個人情報の取り扱いの文面・プライバシーポリシーへの案内)。 */
-const PROD_ONLY = new Set([PRIVACY, "詳しくは当社の", "プライバシーポリシー", "をご覧ください。"]);
+const PROD_ONLY = new Set([PRIVACY, "詳しくは当社の", "プライバシーポリシー", "をご覧ください。",
+  // 送信ボタンの直前のお断り文(2026-12-14 発注者・HP の査定フォームと同じ文言・5案すべて)。
+  "営業・売り込みを目的としたお問い合わせは、お断りしております。"]);
 /** 2026-11-25 発注者の依頼で足した文言(compare・question だけ。ほかの案は見本のまま)。 */
 const CONTACT_TEXTS = [
   "ご希望の連絡方法", "電話", "メール", "どちらでも", "メールアドレス（メールをご希望の方）",
@@ -686,9 +688,11 @@ it("買取の版の文言・CSS は、もとの compare とほかの案には出
   expect(renderLpDesignPage("question", input(), "kubun")).toBe(renderLpDesignPage("question", input()));
 });
 
+// 2026-12-14: 営業よけで、送信ボタンの直前のお断り文と送信スクリプト(reCAPTCHA の券を取る部分)の分だけ変わった
+// (キーなしの出力を main と比べ、違いはこの2つだけと確かめてからハッシュを更新)。
 it("もとの compare(/lp/baikyaku-compare)の出力は変えない(main の出力のハッシュ)", () => {
   const sha = (h: string) => createHash("sha256").update(h).digest("hex");
-  expect(sha(renderLpDesignPage("compare", input()))).toBe("74b52da1c36759c18682c9d4794d59a537afdfd4a0464de974343916df7d8baa");
+  expect(sha(renderLpDesignPage("compare", input()))).toBe("fa164932cb1c834c076708b9e79017dc5c5f9615e087f41aa620ba428a4f4423");
 });
 
 describe("loadPublicLpPage と見た目の対応表", () => {

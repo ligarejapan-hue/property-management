@@ -22,6 +22,8 @@ import {
   LP_STAMP_TIME_FIELD,
   type LpBotReason,
 } from "@/lib/sale-dm-letter/lp-form-stamp";
+import { lpInquiryReviewOf, readLpRecaptchaKeys, verifyLpRecaptcha } from "@/lib/sale-dm-letter/lp-recaptcha";
+import { LP_RECAPTCHA_TOKEN_FIELD } from "@/lib/sale-dm-letter/lp-recaptcha-shared";
 
 /**
  * 広告用の公開ページの査定申込の受け口(設計 2026-10-20 §2)。認証不要(proxy.ts の PUBLIC_PATHS "/lp/")。
@@ -41,7 +43,10 @@ import {
  *  8. 端末IPの1時間の上限(5/時)・公開名ごとの上限(200/時)・全体の上限(120/時・DM 用とは別の枠) — 存在確認を通った
  *     要求だけが消費する。⚠公開名は秘密ではない(/t/<token> と違う)ので、1つの端末が公開名の枠を使い切って正規の
  *     訪問者を締め出せないよう、端末ごとの1時間の上限を先に置く(内部レビュー 2026-10-20 P2)。
- *  9. 記録(recordPublicInquiry)→ 通知メール・受付メールの起動。監査は scenarioId と非PII のみ。
+ *  9. reCAPTCHA v3(lp-recaptcha.ts・2026-12-14) — 回数制限を通った要求だけ Google に確かめる(無料枠を守る)。
+ *     点数 0.5 未満=「要確認」で記録・「受け付けました」(silent=成果に数えない)・通知の件名に【要確認】・受付メールは送らない。
+ *     確かめられない(キーなし・券なし・通信エラー等)=通常の扱い+「未確認」の印と理由。0.5 以上=今までどおり。
+ * 10. 記録(recordPublicInquiry)→ 通知メール・受付メールの起動。監査は scenarioId と非PII のみ。
  */
 const ipLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 }, { onOverflow: "deny" });
 const ipHourLimiter = createRateLimiter({ limit: 5, windowMs: 3_600_000 });
@@ -158,9 +163,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   slugLimiter.hit(slugKey, rateNow);
   globalLimiter.hit("global", rateNow);
 
+  const recaptcha = await verifyLpRecaptcha({ token: get(LP_RECAPTCHA_TOKEN_FIELD), keys: readLpRecaptchaKeys() });
+  const review = lpInquiryReviewOf(recaptcha);
+
   let recorded: Awaited<ReturnType<typeof recordPublicInquiry>>;
   try {
-    recorded = await recordPublicInquiry(prisma, { id: scenario.id, slug }, parsed.value, ad);
+    recorded = await recordPublicInquiry(prisma, { id: scenario.id, slug }, parsed.value, ad, new Date(), review);
   } catch (err) {
     console.error("[lp_public_inquiry] record failed", { name: err instanceof Error ? err.name : "Unknown" });
     return reply("busy", 503);
@@ -173,7 +181,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     action: "lp_public_inquiry_submit",
     targetTable: "dm_scenarios",
     targetId: scenario.id,
-    detail: { slug, at: new Date().toISOString() },
+    // reCAPTCHA の結果は決まった値だけ(ok | low | unverified)。点数・券・Google の返事は書かない。
+    detail: { slug, at: new Date().toISOString(), recaptcha: recaptcha.state },
   });
   // 入力操作の印が無い・署名が無い/不正 = 受け付けたうえで、ボット記録にだけ「入力操作なし」として残す。
   if (verdict.kind === "suspect") await writeBotAudit("lp_inquiry_bot_suspect", slug, verdict.reasons, ad);
@@ -182,6 +191,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   } catch {
     // 通知の起動失敗は受付の成否に影響させない(本体は記録済み)。
   }
+  // 要確認の申込: 受付メールは送らない(記録の時点で skipped)・完了の合図(成果)も出さない(HP の 1.0.5 と同じ)。
+  if (review.spamSuspect) return reply("done", 200, [], { silent: true });
   try {
     startInquiryAutoReply(inquiryId);
   } catch {

@@ -182,13 +182,27 @@ function widenCsp(base: string, google: GoogleTagConfig | null): string {
   return csp;
 }
 
+/** reCAPTCHA v3 の読み込み・券の発行に要る通信先(キーがあるときだけ足す・2026-12-14)。パスまで絞る。 */
+const RECAPTCHA_SCRIPT_SRC = ["https://www.google.com/recaptcha/", "https://www.gstatic.com/recaptcha/"];
+const RECAPTCHA_FRAME_SRC = ["https://www.google.com/recaptcha/"];
+const RECAPTCHA_CONNECT_SRC = ["https://www.google.com/recaptcha/"];
+
+function widenCspForRecaptcha(base: string): string {
+  let csp = addToDirective(base, "script-src", RECAPTCHA_SCRIPT_SRC);
+  csp = addToDirective(csp, "frame-src", RECAPTCHA_FRAME_SRC);
+  csp = addToDirective(csp, "connect-src", RECAPTCHA_CONNECT_SRC);
+  return csp;
+}
+
 /**
  * 広告用の公開ページの応答ヘッダ。DM 用(LP_PAGE_HEADERS)と同じ守りを基本にし、
  * Google のタグが設定されているときだけ、その通信先を許す。検索よけ(X-Robots-Tag)は付けない。
+ * recaptchaSiteKey があるとき(=ページに reCAPTCHA を読み込むとき)だけ reCAPTCHA の通信先も許す。
  */
-export function buildPublicLpHeaders(google: GoogleTagConfig | null): Record<string, string> {
+export function buildPublicLpHeaders(google: GoogleTagConfig | null, recaptchaSiteKey: string | null = null): Record<string, string> {
   const headers: Record<string, string> = { ...LP_PAGE_HEADERS };
   delete headers["X-Robots-Tag"];
-  headers["Content-Security-Policy"] = widenCsp(LP_PAGE_HEADERS["Content-Security-Policy"], google);
+  const csp = widenCsp(LP_PAGE_HEADERS["Content-Security-Policy"], google);
+  headers["Content-Security-Policy"] = recaptchaSiteKey ? widenCspForRecaptcha(csp) : csp;
   return headers;
 }

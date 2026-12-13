@@ -78,6 +78,8 @@
 |--------|------|-----------|
 | `NTA_ROSENKA_API_URL` | 路線価 API（将来実装） | 未設定 |
 | `ROAD_LEDGER_API_URL` | 道路台帳 API（将来実装） | 未設定 |
+| `RECAPTCHA_SITE_KEY` | 広告用の公開ページ(/lp/<公開名>)の申込フォームの reCAPTCHA v3 サイトキー(HP と同じキー・2026-12-14) | 未設定(お断り文だけ出る) |
+| `RECAPTCHA_SECRET_KEY` | 同じく秘密キー。2つそろったときだけ reCAPTCHA を使う | 未設定(確認せず通常の扱い+「キーなし」の印) |
 
 ### 開発専用（本番では設定不要）
 
@@ -111,6 +113,8 @@
 | `STORAGE_SERVER_URL` | 🟢 設定値 | ストレージの公開エンドポイント |
 | `STORAGE_SERVER_BUCKET` | 🟢 設定値 | バケット名 |
 | `KSJ_API_URL` | 🟢 設定値 | 内部 GeoServer URL |
+| `RECAPTCHA_SECRET_KEY` | 🔴 シークレット | reCAPTCHA の秘密キー(ログ・画面・監査に出さない) |
+| `RECAPTCHA_SITE_KEY` | 🟢 設定値 | reCAPTCHA のサイトキー(仕組み上ページの HTML に出る) |
 
 > 設定値も秘匿不要ではあるが、git 管理を増やすメリットより  
 > **「env はすべてサーバー上」で統一する方が運用ミスが少ない**。
@@ -980,6 +984,11 @@ npx tsx scripts/reconcile-sale-dm-template-freeze.ts --apply   # 実書込
 **⚠公開の書き込み口(配信停止 `/u/`・電話タップ `/t/<token>/phone-tap`・査定申込 `/t/<token>/inquiry`)の送信元判定は Host ヘッダ基準**(`src/lib/public-origin.ts`)。nginx は `proxy_set_header Host $host;` を必ず渡す(外すとアプリが自分自身からの送信を「よそ」と判定して拒否する=配信停止ボタン・申込フォームが 403、電話タップが数えられない)。**あわせて公開ホストの vhost の `/t/` `/u/` `/lp-assets/` の location には `proxy_set_header X-Real-IP $remote_addr;` と `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` も必須**: 公開の口の端末IPごとの回数制限はこの2つをキーにする(`src/lib/public-rate-limit.ts` の `clientRateKey`)。無いと全訪問者が同じキー(`unknown`)を共有し、外部の1人が連投するだけで全員の申込フォームが回数制限にかかる。また X-Real-IP を nginx 側で上書きしないと、送信者がヘッダを偽って回数制限をすり抜けられる。(本番の `app.ligarejapan.com` の vhost は両方を設定済み=2026-09-16 確認。)`Origin: null`(Referrer-Policy が厳しいページからのフォーム送信で実ブラウザが付ける)と Origin なしは拒否しない。公開ページの `Referrer-Policy` は `strict-origin`。
 
 申込は `status=sent` の宛先だけ記録する(送付前は 409「プレビュー中」)。レート制限は端末IP 10/分・token 5/時・全体 120/時。申込者への自動返信は無く、担当者へのメール通知は次段(`notify_status` 列は次段のために作成済み・今は `pending` のまま)。
+
+#### 広告用の公開ページの営業よけ(2026-12-14): migration・env
+`20261214000000_dm_inquiry_spam_review` は additive のみ(`dm_inquiries` に `spam_suspect`(既定 false)・`spam_reason`・`recaptcha_score`・`recaptcha_unverified`(どれも nullable)を追加)。既存行の埋め直しなし。戻すときはこの4列を DROP するだけ(古いコードは読まない)。
+
+env: `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` を `/etc/property-management/app.env` に入れて restart(ユーザー作業・値は HP の Contact Form 7 と同じキー)。**キーが無くても今までどおり動く**(お断り文だけ出る・申込は「reCAPTCHA未確認(キーが設定されていない)」の印つきで通常の扱い)。キーを入れるとページに Google の読み込みが入り、CSP に `https://www.google.com/recaptcha/`・`https://www.gstatic.com/recaptcha/` が足される。サーバーから `https://www.google.com/recaptcha/api/siteverify` へ送る(secret と券だけ・IP は送らない・5秒で打ち切り)。課金は設定しない方針(無料枠=組織全体で月1万件・HP と合算)。
 
 #### 売却DM 申込の通知メール(2026-09): migration・新規依存
 

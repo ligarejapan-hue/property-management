@@ -166,7 +166,8 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   sale_dm_inquiry_submit: new Set(["first", "at", "result"]),
   // 広告用の公開ページ(/lp/<公開名>)の査定申込(設計 2026-10-20)。slug=公開名(公開のもの・PII ではない)・at=ISO時刻・
   // result=throttled(全体上限)。入力文字(氏名・電話・所在地・要望)は載せない。DMの種類は targetId で辿る。
-  lp_public_inquiry_submit: new Set(["slug", "at", "result"]),
+  // recaptcha=reCAPTCHA の結果の列挙値(ok | low | unverified・2026-12-14)。点数・券・Google の返事は書かない。
+  lp_public_inquiry_submit: new Set(["slug", "at", "result", "recaptcha"]),
   // 広告用の公開ページの申込のボット記録(2026-11-24・lp-form-stamp.ts)。blocked=止めた(honeypot/too_fast・何も残さない)・
   // suspect=受け付けたが入力操作なし(no_js/bad_sig)。slug=公開名・reasons=理由の列挙値・utmSource/utmCampaign/utmContent=広告の印・
   // hasGclid=gclid の有無だけ(値は書かない)。IP・UA・入力値は書かない(CLAUDE.md §8・§19)。
@@ -176,6 +177,9 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   sale_dm_inquiry_view: new Set(["count", "viewedAt"]),
   // 申込の対応状況の変更。handleStatus=列挙値・updatedAt=ISO時刻(メモ本文は載せない)。
   sale_dm_inquiry_status_update: new Set(["handleStatus", "updatedAt"]),
+  // 公開ページの申込の「通常に戻す/要確認にする」(営業よけ・2026-12-14)。to=normal|suspect・changed=変わったか・count=0|1。
+  // 理由の文・点数・入力値は書かない。申込は targetId で辿る。
+  sale_dm_inquiry_review_mark: new Set(["to", "changed", "count"]),
   // 取込ロールバックの監査メタデータ（PIIではなく復元対象の構造情報・件数）。
   // 件数/状態系（*Count / blocked）は何件削除・復元・ブロックされたかの非PII監査情報。
   // allowlist のみ（force-safe ではない）ため unknown / 他 action では保持されない。

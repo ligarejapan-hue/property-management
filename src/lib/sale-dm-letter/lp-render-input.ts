@@ -34,6 +34,11 @@ export interface LpPublicInput {
    * canonicalUrl=印なしの絶対URL(追跡用URL未設定なら null=出さない)・related=「ほかの物件のご相談」のリンク(公開中のものだけ)。
    */
   search?: { canonicalUrl: string | null; related: ReadonlyArray<{ href: string; label: string }> } | null;
+  /**
+   * reCAPTCHA v3 のサイトキー(env の RECAPTCHA_SITE_KEY と RECAPTCHA_SECRET_KEY が両方あるときだけ・lp-recaptcha.ts)。
+   * 無い・null=読み込み・規約の一文を出さない(お断り文だけ出す)。
+   */
+  recaptchaSiteKey?: string | null;
 }
 export interface LpRenderInput {
   mode: LpMode;

@@ -47,6 +47,8 @@ export async function GET(req: NextRequest) {
           notifyStatus: true, notifyLastError: true, autoReplyStatus: true,
           // 広告用の公開ページからの申込(設計 2026-10-20): draft は null・scenario と所在地・広告の印を持つ。
           source: true, propertyAddress: true, publicSlug: true, utmSource: true, utmMedium: true, utmCampaign: true,
+          // 営業よけ(公開ページ・2026-12-14): 要確認の印・理由(決まった値)・reCAPTCHA の点数・未確認の理由(決まった値)。個人情報ではない。
+          spamSuspect: true, spamReason: true, recaptchaScore: true, recaptchaUnverified: true,
           scenario: { select: { id: true, name: true } },
           // 追客メールの様子(何通目をいつ・止まった理由)。メールを見られる人にだけ返す(下)。
           leadFollowup: { select: FOLLOWUP_VIEW_SELECT },
@@ -131,8 +133,17 @@ export async function GET(req: NextRequest) {
       ]),
     );
     const followups = followupViewsForList(page, isPlainOwnerLevel(ownerDisplayConfig.email));
+    const reviewById = new Map(
+      filtered.map((r) => [r.id, {
+        spamSuspect: r.spamSuspect,
+        spamReason: r.spamReason ?? null,
+        recaptchaScore: r.recaptchaScore ?? null,
+        recaptchaUnverified: r.recaptchaUnverified ?? null,
+      }]),
+    );
     const inquiries = maskedRows.map((row) => ({
       ...row,
+      review: reviewById.get(row.id) ?? null,
       followup: followups.get(row.id) ?? null,
       ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null }),
     }));

@@ -494,6 +494,27 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   adRoute: string | null;
   /** 広告用の公開ページからの申込だけ: 申し込まれたLPの絶対URL(LPの設定の追跡用URLが無ければ null)。 */
   lpUrl: string | null;
+  /** 営業よけ(2026-12-14): 要確認の印・理由(recaptcha_low | manual)・reCAPTCHA の点数・未確認の理由(決まった値)。 */
+  review?: SaleDmInquiryReview | null;
+}
+
+export interface SaleDmInquiryReview {
+  spamSuspect: boolean;
+  spamReason: string | null;
+  recaptchaScore: number | null;
+  recaptchaUnverified: string | null;
+}
+
+// 広告用の公開ページの申込の「通常に戻す」「要確認にする」(売却DMの書き込み権限・サーバーで確かめる)。
+export async function markSaleDmInquiryReview(inquiryId: string, to: "normal" | "suspect") {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { inquiry: { id: inquiryId, spamSuspect: to === "suspect", spamReason: to === "suspect" ? "manual" : null } };
+  }
+  return apiFetch<{ inquiry: { id: string; spamSuspect: boolean; spamReason: string | null } }>(
+    `/api/properties/sale-dm/inquiries/${inquiryId}/review`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to }) },
+  );
 }
 
 // 全キャンペーン横断の申込一覧。振り分け(状態)は画面側、カーソルは fetchSaleDmInquiries と同じ作法。

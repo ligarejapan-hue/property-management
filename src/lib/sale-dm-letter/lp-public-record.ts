@@ -7,13 +7,19 @@
  */
 import type { InquiryInput } from "./inquiry-input";
 import type { AdParams } from "./lp-public";
+import type { LpInquiryReview } from "./lp-recaptcha";
 
-export interface PublicInquiryCreateData extends InquiryInput, AdParams {
+export interface PublicInquiryCreateData extends InquiryInput, AdParams, LpInquiryReview {
   source: "public";
   scenarioId: string;
   publicSlug: string;
   submittedAt: Date;
+  /** 要確認の申込は自動返信を送らない=最初から skipped(追客メールも autoReplyStatus=sent の申込だけ=始まらない)。 */
+  autoReplyStatus?: "skipped";
 }
+
+/** 営業よけの判定が無い呼び出し(今までどおり)=要確認ではない・点数なし・未確認の印なし。 */
+export const NO_LP_INQUIRY_REVIEW: LpInquiryReview = { spamSuspect: false, spamReason: null, recaptchaScore: null, recaptchaUnverified: null };
 
 export interface PublicInquiryTx {
   $queryRaw: <T>(query: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
@@ -34,6 +40,7 @@ export async function recordPublicInquiry(
   input: InquiryInput,
   ad: AdParams,
   now: Date = new Date(),
+  review: LpInquiryReview = NO_LP_INQUIRY_REVIEW,
 ): Promise<RecordPublicInquiryResult> {
   return client.$transaction(async (tx): Promise<RecordPublicInquiryResult> => {
     const rows = await tx.$queryRaw<Array<{ id: string; active: boolean; deleted_at: Date | null; public_slug: string | null }>>`
@@ -61,6 +68,11 @@ export async function recordPublicInquiry(
         utmTerm: ad.utmTerm,
         utmContent: ad.utmContent,
         gclid: ad.gclid,
+        spamSuspect: review.spamSuspect,
+        spamReason: review.spamReason,
+        recaptchaScore: review.recaptchaScore,
+        recaptchaUnverified: review.recaptchaUnverified,
+        ...(review.spamSuspect ? { autoReplyStatus: "skipped" as const } : {}),
       },
       select: { id: true },
     });
