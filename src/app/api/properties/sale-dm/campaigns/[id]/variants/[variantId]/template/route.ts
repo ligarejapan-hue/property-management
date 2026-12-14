@@ -103,7 +103,9 @@ export async function PUT(
       if (frozen && !isInitialization) {
         throw new ApiError(
           409,
-          "確定・送付済みの宛先がある型の文面は変更できません。文面を変えるときは新しい型を追加してください",
+          settledCount > 0
+            ? "確定・送付済みの宛先がある型の文面は変更できません。文面を変えるときは新しい型を追加してください"
+            : "一度確定した型の文面は変更できません。文面を変えるときは新しい型を追加してください",
           "VARIANT_FROZEN",
         );
       }

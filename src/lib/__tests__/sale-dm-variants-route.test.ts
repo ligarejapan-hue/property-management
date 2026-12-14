@@ -520,6 +520,24 @@ describe("PATCH variant (更新)", () => {
     expect(countArg.where.status).toEqual({ in: ["confirmed", "sent"] });
   });
 
+  it("確定だけの型の文面の設定の変更は「確定・送付済みの宛先がある…」、印だけの型は「一度確定した…」(2026-12-14 発注者)", async () => {
+    const opt = () => new Request("http://x", { method: "PATCH", body: JSON.stringify({ options: { tone: "soft" } }) }) as never;
+    // 確定2通・送付0通(1回目=確定・送付済みの数、2回目=送付済みの数)
+    pm.dmRecipientDraft.count.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
+    let res = await updateVariant(opt(), ctxV);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toContain("確定・送付済みの宛先がある型の文面の設定(");
+    // 宛先0通・一度確定した印だけ
+    pm.dmVariant.findFirst.mockResolvedValue({ id: "v1", ...optionFields, extraInstruction: null, scenarioId: null, templateFrozenAt: new Date("2026-12-01T00:00:00Z"), campaign: { defaultScenarioId: null } });
+    pm.dmRecipientDraft.count.mockResolvedValue(0);
+    res = await updateVariant(opt(), ctxV);
+    expect(res.status).toBe(409);
+    const msg = (await res.json()).error.message as string;
+    expect(msg).toContain("一度確定した型の文面の設定(");
+    expect(msg).not.toContain("宛先がある");
+    expect(pm.dmVariant.update).not.toHaveBeenCalled();
+  });
+
   it("更新中に別requestがこの型の宛先をsent化したら 409(TOCTOU・トランザクション前後でsentチェック)", async () => {
     // sentBefore=0(通過)→ update → sentAfter=2(競合検出)→ ロールバックして 409。
     pm.dmRecipientDraft.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
@@ -558,6 +576,19 @@ describe("DELETE variant (削除ガード)", () => {
     pm.dmVariant.deleteMany.mockResolvedValue({ count: 0 }); // 下書きが存在=条件不一致で 0 行
     const res = await deleteVariant(new Request("http://x", { method: "DELETE" }) as never, ctxV);
     expect(res.status).toBe(409);
+  });
+  it("凍結の文: 確定・送付済みの宛先があれば「確定・送付済みの宛先がある型は…」、印だけなら「一度確定した型は…」(2026-12-14 発注者)", async () => {
+    const del = () => deleteVariant(new Request("http://x", { method: "DELETE" }) as never, ctxV);
+    pm.dmRecipientDraft.count.mockResolvedValue(1);
+    let res = await del();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("確定・送付済みの宛先がある型は削除できません");
+    pm.dmVariant.findFirst.mockResolvedValue({ id: "v1", ...optionFields, extraInstruction: null, scenarioId: null, templateFrozenAt: new Date("2026-12-01T00:00:00Z"), campaign: { defaultScenarioId: null } });
+    pm.dmRecipientDraft.count.mockResolvedValue(0);
+    res = await del();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toBe("一度確定した型は削除できません");
+    expect(pm.dmVariant.deleteMany).not.toHaveBeenCalled();
   });
   it("権限不足で 403", async () => {
     grant("property");

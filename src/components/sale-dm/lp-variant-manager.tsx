@@ -34,7 +34,7 @@ export default function SaleDmLpVariantManager({ campaign, onChanged }: { campai
   const [form, setForm] = useState<FormState>({ label: "", options: { ...DEFAULT_OPTIONS } });
 
   const [letterFor, setLetterFor] = useState<SaleDmLpVariant | null>(null);
-  const [letter, setLetter] = useState<{ prompt: string; digest: string; frozen: boolean; rawTemplate: string | null; bodyDigest: string } | null>(null);
+  const [letter, setLetter] = useState<{ prompt: string; digest: string; frozen: boolean; frozenReason?: "settled" | "marked" | null; rawTemplate: string | null; bodyDigest: string } | null>(null);
   const [pasteBody, setPasteBody] = useState("");
   const [letterNotice, setLetterNotice] = useState<string | null>(null);
   const [mediaFor, setMediaFor] = useState<SaleDmLpVariant | null>(null);
@@ -92,7 +92,7 @@ export default function SaleDmLpVariantManager({ campaign, onChanged }: { campai
     return run(() => updateSaleDmLpVariant(campaign.id, editing, { label: form.label, options: form.options }));
   };
   const remove = (v: SaleDmLpVariant) => {
-    if (!window.confirm(`LP型「${v.label}」を削除します。割り当て中の未送付宛先は割当なしに戻ります。よろしいですか？(確定・送付済みの宛先があるLP型は削除できません)`)) return;
+    if (!window.confirm(`LP型「${v.label}」を削除します。割り当て中の未送付宛先は割当なしに戻ります。よろしいですか？(一度でも確定したLP型は削除できません)`)) return;
     run(() => deleteSaleDmLpVariant(campaign.id, v.id));
   };
 
@@ -226,10 +226,10 @@ export default function SaleDmLpVariantManager({ campaign, onChanged }: { campai
             <Button type="button" variant="ghost" size="sm" onClick={() => { setLetterFor(null); setLetter(null); setLetterNotice(null); }} className="text-gray-500">閉じる</Button>
           </div>
           {letter.frozen && letter.rawTemplate ? (
-            <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">{scenario ? <>この種類のご案内ページには確定・送付済みの宛先があるため、文章は変更できません。文章を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></> : "このLP型には確定・送付済みの宛先があるため、文章は変更できません。文章を変えるときは新しいLP型を追加してください。"}</p>
+            <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">{scenario ? <>{letter.frozenReason === "marked" ? "この種類のご案内ページは一度確定したため" : "この種類のご案内ページには確定・送付済みの宛先があるため"}、文章は変更できません。文章を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></> : letter.frozenReason === "marked" ? "一度確定したLP型のため、文章は変更できません。文章を変えるときは新しいLP型を追加してください。" : "このLP型には確定・送付済みの宛先があるため、文章は変更できません。文章を変えるときは新しいLP型を追加してください。"}</p>
           ) : (
             <>
-              {letter.frozen && <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">このLP型には確定・送付済みの宛先がありますが、文章がまだ保存されていません。最初の1回だけ登録できます。</p>}
+              {letter.frozen && <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">{letter.frozenReason === "marked" ? "このLP型は一度確定していますが" : "このLP型には確定・送付済みの宛先がありますが"}、文章がまだ保存されていません。最初の1回だけ登録できます。</p>}
               <AiTextSteps saveLabel="文章を保存" />
               <p className="mt-1 text-gray-500">返ってきた文章は【見出し】〜【よくある質問】までをそのまま貼ります。</p>
               <div className="mt-1.5 flex items-start gap-2">

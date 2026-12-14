@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { handleApiError, ApiError, parseJsonBody } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmAccess, requireSaleDmWriteAccess, assertSaleDmCampaignOwned } from "@/lib/sale-dm-letter/route-guard";
-import { SETTLED_DRAFT_STATUSES, isVariantFrozen } from "@/lib/sale-dm-letter/freeze";
+import { SETTLED_DRAFT_STATUSES, isVariantFrozen, variantFrozenReason } from "@/lib/sale-dm-letter/freeze";
 import { lpBodyHeadings } from "@/lib/sale-dm-letter/lp-template";
 import { validateMediaPlan, mediaPlanIssueMessage, referencedAssetIds, type MediaPlan } from "@/lib/sale-dm-letter/lp-media";
 import { rowsToPlan, planToRows } from "@/lib/sale-dm-letter/lp-media-rows";
@@ -44,7 +44,14 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     const bySection = new Map(rowPlan.sections.map((s) => [s.heading, s.media] as const));
     const plan: MediaPlan = { hero: rowPlan.hero, sections: headings.map((heading) => ({ heading, media: bySection.get(heading) ?? null })) };
     return NextResponse.json(
-      { plan, headings, frozen: isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount }), assets },
+      {
+        plan,
+        headings,
+        frozen: isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount }),
+        // 画面の案内の文を選ぶため(宛先が無く一度確定した印だけで止まるときは "marked")。
+        frozenReason: variantFrozenReason({ templateFrozenAt: v.templateFrozenAt, settledCount }),
+        assets,
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -77,7 +84,13 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
       }
       const settledCount = await tx.dmRecipientDraft.count({ where: { campaignId: id, lpVariantId: lpId, status: { in: [...SETTLED_DRAFT_STATUSES] } } });
       if (isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount })) {
-        throw new ApiError(409, "確定・送付済みの宛先があるLP型の写真や図は変更できません。変えるときは新しいLP型を追加してください", "VARIANT_FROZEN");
+        throw new ApiError(
+          409,
+          settledCount > 0
+            ? "確定・送付済みの宛先があるLP型の写真や図は変更できません。変えるときは新しいLP型を追加してください"
+            : "一度確定したLP型の写真や図は変更できません。変えるときは新しいLP型を追加してください",
+          "VARIANT_FROZEN",
+        );
       }
       // 同じ小見出しが本文に2回あると節が2件になり枠の保存が壊れるため、重複は1件にまとめる。
       const headings = [...new Set(lpBodyHeadings(v.bodyText))];

@@ -60,6 +60,7 @@ export default function SaleDmVariantManager({
     prompt: string;
     digest: string;
     frozen: boolean;
+    frozenReason?: "settled" | "marked" | null;
     bodyTemplate: string | null;
     bodyDigest: string;
   } | null>(null);
@@ -329,16 +330,19 @@ export default function SaleDmVariantManager({
               割当で移ってきた宛先（本文は空）に何も入れられない。 */}
           {letter.frozen && letter.bodyTemplate ? (
             <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
+              {/* 宛先が無く一度確定した印だけで止まるときは「一度確定した」と言う(2026-12-14 発注者)。 */}
               {scenario
-                ? <>この種類の手紙には確定・送付済みの宛先があるため、文面は変更できません。文面を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></>
-                : "この型には確定・送付済みの宛先があるため、文面は変更できません。文面を変えるときは新しい型を追加してください。"}
+                ? <>{letter.frozenReason === "marked" ? "この種類の手紙は一度確定したため" : "この種類の手紙には確定・送付済みの宛先があるため"}、文面は変更できません。文面を変えるときは「DMの種類」の画面で直し、新しい発送を作ってください。<ScenarioEditLink scenarioId={letterFor.scenarioId} /></>
+                : letter.frozenReason === "marked"
+                  ? "一度確定した型のため、文面は変更できません。文面を変えるときは新しい型を追加してください。"
+                  : "この型には確定・送付済みの宛先があるため、文面は変更できません。文面を変えるときは新しい型を追加してください。"}
               なお、保存済みの文面を「まだ本文が入っていない宛先」へ入れ直すことはできます（下のボタン）。
             </p>
           ) : (
             <>
               {letter.frozen && (
                 <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
-                  この型には確定・送付済みの宛先がありますが、文面がまだ保存されていません。最初の1回だけ登録できます（登録済みの宛先の文面は変わりません）。
+                  {letter.frozenReason === "marked" ? "この型は一度確定していますが" : "この型には確定・送付済みの宛先がありますが"}、文面がまだ保存されていません。最初の1回だけ登録できます（登録済みの宛先の文面は変わりません）。
                 </p>
               )}
               <AiTextSteps saveLabel="本文を保存" />

@@ -128,7 +128,16 @@ describe("PUT lp template(貼り戻し保存)", () => {
   it("凍結中の差し替えは 409 VARIANT_FROZEN、原文が無ければ初期化として許可", async () => {
     pm.dmRecipientDraft.count.mockResolvedValue(1);
     arm({ rawTemplate: "【見出し】old\n【本文】old" });
-    expect((await (await PUT(put({ body: GOOD }), ctx)).json()).error.code).toBe("VARIANT_FROZEN");
+    let e = (await (await PUT(put({ body: GOOD }), ctx)).json()).error;
+    expect(e.code).toBe("VARIANT_FROZEN");
+    expect(e.message).toContain("確定・送付済みの宛先があるLP型の文章は変更できません");
+    // 宛先0通・印だけ=「一度確定した」(2026-12-14 発注者)。
+    pm.dmRecipientDraft.count.mockResolvedValue(0);
+    arm({ rawTemplate: "【見出し】old\n【本文】old", templateFrozenAt: new Date() });
+    e = (await (await PUT(put({ body: GOOD }), ctx)).json()).error;
+    expect(e.code).toBe("VARIANT_FROZEN");
+    expect(e.message).toContain("一度確定したLP型の文章は変更できません");
+    pm.dmRecipientDraft.count.mockResolvedValue(1);
     arm();
     expect((await PUT(put({ body: GOOD }), ctx)).status).toBe(200);
   });

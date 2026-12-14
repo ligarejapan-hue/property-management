@@ -30,11 +30,36 @@ export function isVariantFrozen(state: VariantFreezeState): boolean {
 }
 
 /**
+ * 凍結の理由(利用者に出す文を選ぶためだけに使う・止めるかどうかは isVariantFrozen で決める)。
+ *   "settled" = 確定・送付済みの宛先が今ある
+ *   "marked"  = 宛先は無いが、一度確定した印(template_frozen_at)だけで止まっている
+ *               (確定を全部取り消した・割当で確定が型から離れた、など)
+ * 両方当てはまるときは "settled"(今ある宛先のほうが分かりやすい)。止まらないときは null。
+ * 2026-12-14 発注者: 宛先0通なのに「確定・送付済みの宛先があるため」と出ていた。
+ */
+export type VariantFrozenReason = "settled" | "marked";
+
+export function variantFrozenReason(state: VariantFreezeState): VariantFrozenReason | null {
+  if (state.settledCount > 0) return "settled";
+  if (state.templateFrozenAt != null) return "marked";
+  return null;
+}
+
+/**
  * 確定済みの宛先(送付済みは無い)があるLP型で、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられない理由。
  * サーバー(lp-variants/[lpId] の PATCH)は送付済みの判定を先にするので、この文が出るときは送付済みが無い=ラベルは変えられる。
  */
 export const LP_VARIANT_OPTIONS_LOCKED_MESSAGE =
   "確定済みの宛先があるLP型は、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられません。ラベルは変えられます。文面を変えるときは新しいLP型を追加してください";
+
+/** 上と同じ場面で、宛先は無く一度確定した印だけで止まるとき(variantFrozenReason が "marked")。 */
+export const LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE =
+  "一度確定したLP型は、文体の設定(トーン・長さ・訴求・押しの強さ)を変えられません。ラベルは変えられます。文面を変えるときは新しいLP型を追加してください";
+
+/** 文体の設定を変えられない理由の文を、凍結の理由で選ぶ(画面とサーバーで同じ文)。 */
+export function lpVariantOptionsLockedMessage(reason: VariantFrozenReason): string {
+  return reason === "marked" ? LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE : LP_VARIANT_OPTIONS_LOCKED_MESSAGE;
+}
 
 /**
  * 送付済みの宛先があるLP型は、ラベルも含めて変えられない理由(ラベルは A/B の集計と送付の記録に載るため)。
@@ -60,11 +85,11 @@ export function lpVariantEditLockedReason(input: {
   const settledCount = input.recipientStatuses.filter((s) =>
     (SETTLED_DRAFT_STATUSES as readonly string[]).includes(s),
   ).length;
-  const frozen = isVariantFrozen({
+  const reason = variantFrozenReason({
     templateFrozenAt: input.templateFrozenAt == null ? null : new Date(input.templateFrozenAt),
     settledCount,
   });
-  return frozen ? LP_VARIANT_OPTIONS_LOCKED_MESSAGE : null;
+  return reason ? lpVariantOptionsLockedMessage(reason) : null;
 }
 
 /**
