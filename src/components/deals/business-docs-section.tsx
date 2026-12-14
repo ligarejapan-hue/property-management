@@ -619,7 +619,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
             <p className="text-xs text-gray-500">番号が分からないときは、番号の欄を空けて出せます。番号も本数も空のままなら、手で書く空の行を5つ入れて出します。</p>
             <p className="text-xs text-gray-500">受領者の署名・押印の欄は空けて出します(自社が受け取るときも角印は付けません)。</p>
             <p className="text-xs text-gray-500">鍵の行は、この取引の「物件」タブの「鍵」で記録した内容を初めから入れています(ここで直しても記録は変わりません)。</p>
-            <p className="text-xs text-gray-500">集合ポストの解除番号・解除方法は、この取引の「物件」タブの「集合ポスト」の内容を載せます(「なし」なら載せません)。</p>
+            <p className="text-xs text-gray-500">集合ポストの解除番号・解除方法は、この取引の「物件」タブの「集合ポスト」の内容を載せます(「無」なら載せません)。宅配ボックスの解錠方法は、物件タブの「宅配ボックス」の内容を載せます(「無」なら載せません)。</p>
           </>
         )}
         {doc.docType === "landlord_change_notice" && (

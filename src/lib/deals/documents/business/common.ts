@@ -65,9 +65,17 @@ export interface Choice { value: string; label: string }
 
 export const LEASE_CONTRACT_LABELS: Record<string, string> = { ordinary: "普通借家", fixed_term: "定期借家" };
 
-/** 署名・押印の欄(どの書類でも常に空欄・設計 §4.4)。 */
+/** 署名・押印の欄(どの書類でも常に空欄・設計 §4.4)。賃貸の書類(承認)はこの箱。 */
 export function signBox(label: string): SafeHtml {
   return html`<div style="border:1px solid #333;padding:2mm 3mm;margin-top:2mm;height:20mm;width:60mm;margin-left:auto;font-size:9pt">${label}</div>`;
+}
+
+/**
+ * 署名・押印の欄を箱にせず下線だけで出す(右寄せ・文字の右に下線・端に「印」・常に空欄)。
+ * 鍵受領書・委任状が使う(2026-12-15 発注者「署名・押印欄は箱にせず下線だけにして」「委任状も下線だけ」)。
+ */
+export function signLine(label: string): SafeHtml {
+  return html`<div class="sign-line" style="display:flex;align-items:flex-end;gap:2mm;width:90mm;margin:8mm 0 0 auto;font-size:9pt"><span>${label}</span><span style="flex:1;border-bottom:1px solid #333;height:10mm"></span><span>印</span></div>`;
 }
 
 /** 取引の設定の振込先口座を1行に。銀行名が無ければ null。 */

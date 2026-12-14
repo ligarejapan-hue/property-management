@@ -5,7 +5,7 @@ import type { DealPartyView } from "../../view";
 import { html, type SafeHtml } from "../html";
 import { documentHtml } from "../layout";
 import { DocOptionError } from "./receipts";
-import { DASH, dateJa, dateTimeJa, headTable, propertyLabel, signBox, type BusinessDocContext, type Choice, type ValueRow } from "./common";
+import { DASH, dateJa, dateTimeJa, headTable, propertyLabel, signLine, type BusinessDocContext, type Choice, type ValueRow } from "./common";
 
 /** 委任する事項(決まった項目・計画の読み替え 1)。 */
 export const POA_MATTERS = {
@@ -74,7 +74,7 @@ ${headTable([["物件", propertyLabel(c.deal)], ["決済日時", dateTimeJa(c.de
 <ol>${matters.map((m) => html`<li>${m}</li>`)}</ol>
 <h2>委任者</h2>
 ${personTable(principal.name, principal.address, principal.partyType === "corporation" ? principal.representative : null)}
-${signBox("署名・実印")}`;
+${signLine("署名・実印")}`;
   return {
     html: documentHtml({ title: "委任状", font: "mincho", body }),
     rows: [
