@@ -384,3 +384,24 @@ describe("referral(反響資料) が一覧から見えなくならない（@code
     expect(res.status).toBe(400);
   });
 });
+
+describe("謄本PDFは registry_pdf:preview の無い人には出さない(2026-12-14 発注者・守りの穴)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedGetSession.mockResolvedValue({ id: "admin-1", email: "a@a", name: "Admin", role: "admin" });
+  });
+  it("preview が無ければ where に NOT type=registry が付く(種別で謄本を選んでも出ない)", async () => {
+    mockedGetPerms.mockResolvedValueOnce(BASE_PERMS);
+    mockedGetDisplay.mockResolvedValueOnce({ ...ALL_VISIBLE });
+    pm.attachment.findMany.mockResolvedValueOnce([]);
+    await GET(req("?type=registry"));
+    expect(lastWhere()).toMatchObject({ type: "registry", NOT: { type: "registry" } });
+  });
+  it("preview があれば何も足さない", async () => {
+    mockedGetPerms.mockResolvedValueOnce([...BASE_PERMS, { resource: "registry_pdf", action: "preview", granted: true }]);
+    mockedGetDisplay.mockResolvedValueOnce({ ...ALL_VISIBLE });
+    pm.attachment.findMany.mockResolvedValueOnce([]);
+    await GET(req());
+    expect(lastWhere()).not.toHaveProperty("NOT");
+  });
+});

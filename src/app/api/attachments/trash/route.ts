@@ -11,6 +11,7 @@ import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { registryDisplayName } from "@/lib/attachments/registry-display-name";
 import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
+import { registryVisibilityWhere } from "@/lib/attachments/registry-visibility";
 
 /**
  * GET /api/attachments/trash — 削除済み（soft-delete）添付の一覧（ゴミ箱・admin オーバーサイト）。
@@ -38,7 +39,8 @@ export async function GET(_request: Request) {
     }
 
     const rows = await prisma.attachment.findMany({
-      where: { isDeleted: true },
+      // 謄本PDFは registry_pdf:preview の無い人には出さない(管理者でも権限を外されていれば同じ)。
+      where: { isDeleted: true, ...registryVisibilityWhere(perms) },
       select: {
         id: true,
         fileName: true,

@@ -153,3 +153,29 @@ describe("POST attachments — field_staff スコープ（write・body 解析前
     expect(body.error.message).toBe("この物件を編集する権限がありません");
   });
 });
+
+describe("GET attachments — 謄本PDFは registry_pdf:preview の無い人に返さない(2026-12-14 発注者・守りの穴)", () => {
+  it("preview が無ければ where に NOT type=registry が付く(元のファイル名がブラウザに届かない)", async () => {
+    getApiSessionMock.mockResolvedValue(session("admin", OTHER_ID));
+    prismaMock.property.findUnique.mockResolvedValue(prop(STAFF_ID, STAFF_ID));
+    const res = await GET(new Request("http://t/") as never, ctx());
+    expect(res.status).toBe(200);
+    expect(prismaMock.attachment.findMany.mock.calls[0][0].where).toEqual({
+      targetType: "property",
+      targetId: PROPERTY_ID,
+      isDeleted: false,
+      NOT: { type: "registry" },
+    });
+  });
+  it("preview があれば今までどおり謄本も返す(何も足さない)", async () => {
+    getUserPermissionsMock.mockResolvedValue([...ALL_PERMS, { resource: "registry_pdf", action: "preview", granted: true }]);
+    getApiSessionMock.mockResolvedValue(session("admin", OTHER_ID));
+    prismaMock.property.findUnique.mockResolvedValue(prop(STAFF_ID, STAFF_ID));
+    await GET(new Request("http://t/") as never, ctx());
+    expect(prismaMock.attachment.findMany.mock.calls[0][0].where).toEqual({
+      targetType: "property",
+      targetId: PROPERTY_ID,
+      isDeleted: false,
+    });
+  });
+});

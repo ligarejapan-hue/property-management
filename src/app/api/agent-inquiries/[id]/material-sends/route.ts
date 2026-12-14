@@ -7,6 +7,7 @@ import { requireAgentInquiry } from "@/lib/agent-inquiry/guard";
 import { loadMailSendConfig } from "@/lib/mail/mail-config";
 import { sendMailWithAttachments, type MailAttachment } from "@/lib/mail/transport";
 import { getStorage } from "@/lib/storage";
+import { canPreviewRegistry, REGISTRY_HIDDEN_FILE_LABEL } from "@/lib/attachments/registry-visibility";
 import {
   MATERIAL_SEND_LIMITS,
   MATERIAL_SEND_LIMIT_LABEL,
@@ -122,8 +123,22 @@ export async function GET(_req: Request, ctx: Ctx) {
       },
     });
     const now = new Date();
+    // 送った記録には、送った時点のファイル名の写しがある。謄本PDFの分は、registry_pdf:preview の
+    // 無い人には元の名前を出さない(送ったこと・大きさは見せる)。
+    const showRegistryName = canPreviewRegistry(perms);
+    const maskAttachments = (list: unknown): unknown =>
+      showRegistryName || !Array.isArray(list)
+        ? list
+        : list.map((a) =>
+            a && typeof a === "object" && (a as { type?: unknown }).type === "registry"
+              ? { ...(a as Record<string, unknown>), fileName: REGISTRY_HIDDEN_FILE_LABEL }
+              : a,
+          );
     return NextResponse.json(
-      { items: rows.map((r) => ({ ...r, state: sendStateLabel(r, now) })), needsApply },
+      {
+        items: rows.map((r) => ({ ...r, attachments: maskAttachments(r.attachments), state: sendStateLabel(r, now) })),
+        needsApply,
+      },
       { headers: NO_STORE },
     );
   } catch (error) {

@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
+import { registryVisibilityWhere } from "@/lib/attachments/registry-visibility";
 import { fillBasicInfoFromRegistryPdfBestEffort } from "@/lib/registry-pdf/fill-areas";
 import { registryFillNotice } from "@/lib/registry-basic-info";
 import { lockPropertyRow } from "@/lib/property-record-guard";
@@ -102,6 +103,8 @@ export async function GET(
         targetType: "property",
         targetId: propertyId,
         isDeleted: false,
+        // 謄本PDFは registry_pdf:preview の無い人に行ごと返さない(元のファイル名が届かないように)。
+        ...registryVisibilityWhere(perms),
       },
       include: {
         uploader: { select: { id: true, name: true } },

@@ -125,3 +125,15 @@ describe("GET /api/attachments/trash", () => {
     expect(body.data[0]).not.toHaveProperty("registryCertificateType");
   });
 });
+
+describe("謄本PDFは registry_pdf:preview の無い人には出さない(2026-12-14 発注者・守りの穴)", () => {
+  it("preview が無ければ where に NOT type=registry が付く", async () => {
+    await GET(req());
+    expect(pm.attachment.findMany.mock.calls[0][0].where).toEqual({ isDeleted: true, NOT: { type: "registry" } });
+  });
+  it("preview があれば謄本も出す(名前は組み立てた名前)", async () => {
+    (getUserPermissions as unknown as Mock).mockResolvedValueOnce([...BASE_PERMS, { resource: "registry_pdf", action: "preview", granted: true }]);
+    await GET(req());
+    expect(pm.attachment.findMany.mock.calls[0][0].where).toEqual({ isDeleted: true });
+  });
+});
