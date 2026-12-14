@@ -584,7 +584,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
             <Field label="日付(空なら日付の欄を空けて出す)">
               <input type="date" value={str(values.signedOn)} onChange={(e) => set("signedOn", e.target.value)} aria-label="日付" className={inputCls} />
             </Field>
-            <p className="text-xs text-gray-500">委任者の署名・実印の欄は空けて出します。</p>
+            <p className="text-xs text-gray-500">委任者の署名・押印の欄は空けて出します。</p>
           </>
         )}
         {doc.docType === "key_receipt" && (

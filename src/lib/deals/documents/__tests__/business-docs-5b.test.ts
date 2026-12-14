@@ -81,7 +81,7 @@ describe("委任状", () => {
     expect(d.choices?.agent.map((x) => x.value)).toEqual(["self", "p-agent"]);
     expect(d.values).toMatchObject({ principal: "p-seller", agent: "self", matters: [], otherMatter: null, signedOn: null });
   });
-  it("受任者・委任内容・委任者を出し、署名・実印の欄は空欄で角印は付けない", () => {
+  it("受任者・委任内容・委任者を出し、署名・押印の欄は空欄で角印は付けない", () => {
     const { html, rows } = doc("power_of_attorney").build(ctx(), opts);
     expect(html).toContain("委任状");
     expect(html).toContain("架空不動産株式会社");
@@ -90,7 +90,7 @@ describe("委任状", () => {
     expect(html).not.toContain("鍵の受け渡し");
     expect(html).toContain("固定資産税の精算");
     expect(html).toContain("架空 一郎");
-    expect(html).toContain("署名・実印");
+    expect(html).toContain("署名・押印");
     expect(html).not.toContain(SEAL);
     expect(html).toContain("BIZ UDMincho");
     expect(html).toContain("試験ハイツ&lt;b&gt;");
@@ -283,7 +283,7 @@ describe("署名・押印の欄(2026-12-15 発注者: 鍵受領書・委任状�
   });
   it("委任状も下線・賃貸の書類(承認)は今の箱のまま", () => {
     const src = (f: string) => readFileSync(`src/lib/deals/documents/business/${f}`, "utf8");
-    expect(src("power-of-attorney.ts")).toContain('${signLine("署名・実印")}');
+    expect(src("power-of-attorney.ts")).toContain('${signLine("署名・押印")}');
     expect(src("power-of-attorney.ts")).not.toContain("signBox(");
     expect(src("oc-docs.ts")).toContain('${signBox("承認")}');
     expect(src("key-receipt.ts")).toContain('${signLine("署名・押印")}');

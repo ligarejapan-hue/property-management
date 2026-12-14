@@ -46,7 +46,7 @@ function personTable(name: string, address: string | null, representative: strin
   return headTable([["住所", address], ["氏名(名称)", name], ...(representative ? [["代表者", representative] as [string, string]] : [])]);
 }
 
-/** 委任状(依頼書 4.3)。委任者の署名・実印の欄は空欄。角印は付けない。 */
+/** 委任状(依頼書 4.3)。委任者の署名・押印の欄は空欄。角印は付けない。 */
 export function buildPowerOfAttorney(c: BusinessDocContext, o: PoaOptions): { html: string; rows: ValueRow[] } {
   const principal = principalsOf(c).find((p) => p.id === o.principal);
   if (!principal) throw new DocOptionError("委任する人を選び直してください");
@@ -74,7 +74,7 @@ ${headTable([["物件", propertyLabel(c.deal)], ["決済日時", dateTimeJa(c.de
 <ol>${matters.map((m) => html`<li>${m}</li>`)}</ol>
 <h2>委任者</h2>
 ${personTable(principal.name, principal.address, principal.partyType === "corporation" ? principal.representative : null)}
-${signLine("署名・実印")}`;
+${signLine("署名・押印")}`;
   return {
     html: documentHtml({ title: "委任状", font: "mincho", body }),
     rows: [
