@@ -16,6 +16,7 @@ import {
   jstMinuteRangeUtc,
 } from "@/lib/attachments/registry-name-search";
 import { loadRegistryNameSeqs } from "@/lib/attachments/registry-name-seq";
+import { registryVisibilityWhere } from "@/lib/attachments/registry-visibility";
 
 /**
  * GET /api/attachments/search — 添付の横断検索（管理者限定）。
@@ -113,7 +114,8 @@ export async function GET(request: Request) {
     }
     const q = parsed.data;
 
-    const where: Record<string, unknown> = { isDeleted: false };
+    // 謄本PDFは registry_pdf:preview の無い人には出さない(管理者でも権限を外されていれば同じ)。
+    const where: Record<string, unknown> = { isDeleted: false, ...registryVisibilityWhere(perms) };
     if (q.type) where.type = q.type;
     if (q.fileName) {
       // 生のファイル名での検索（従来どおり）に加えて、**画面に出ている名前**でも

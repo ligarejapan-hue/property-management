@@ -688,3 +688,33 @@ describe("候補と記録の API", () => {
     expect(pm.agentInquiryMaterialSend.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { createdAt: "desc" } }));
   });
 });
+
+describe("送った記録の謄本PDFの名前は registry_pdf:preview の無い人に出さない(2026-12-14 発注者・守りの穴)", () => {
+  const SECRET = "調査太郎_謄本.pdf";
+  const rows = () => [
+    {
+      id: "s9", createdAt: new Date(), result: "sent", toAddress: "a@agent.jp", subject: "s", body: "b", totalSize: 3,
+      errorCode: null, sentBy: { name: "担当" },
+      attachments: [
+        { attachmentId: "a1", fileName: SECRET, fileSize: 1, type: "registry" },
+        { attachmentId: "a2", fileName: "図面.pdf", fileSize: 2, type: "general" },
+      ],
+    },
+  ];
+  it("preview が無ければ謄本の名前を「謄本PDF」に置き換える(通常の添付の名前・大きさはそのまま)", async () => {
+    grant(["agent_inquiry", "read"], ["property", "read"]);
+    history = rows();
+    const d = await (await LIST(new Request("http://x"), ctx)).json();
+    expect(JSON.stringify(d)).not.toContain(SECRET);
+    expect(d.items[0].attachments).toEqual([
+      { attachmentId: "a1", fileName: "謄本PDF", fileSize: 1, type: "registry" },
+      { attachmentId: "a2", fileName: "図面.pdf", fileSize: 2, type: "general" },
+    ]);
+  });
+  it("preview があれば今までどおり", async () => {
+    grant(["agent_inquiry", "read"], ["property", "read"], ["registry_pdf", "preview"]);
+    history = rows();
+    const d = await (await LIST(new Request("http://x"), ctx)).json();
+    expect(d.items[0].attachments[0].fileName).toBe(SECRET);
+  });
+});
