@@ -245,8 +245,21 @@ describe("PUT sale-dm variant template（本文の貼り付け保存）", () => 
     pm._tx.dmRecipientDraft.count.mockResolvedValue(1); // 配下に確定/送付済み
     const res = await PUT(put({ body: "新しい本文", promptDigest: DIGEST }), ctx);
     expect(res.status).toBe(409);
-    const b = (await res.json()) as { error: { code: string } };
+    const b = (await res.json()) as { error: { code: string; message: string } };
     expect(b.error.code).toBe("VARIANT_FROZEN");
+    expect(b.error.message).toContain("確定・送付済みの宛先がある型の文面は変更できません");
+    expect(pm._tx.dmVariant.update).not.toHaveBeenCalled();
+  });
+
+  it("宛先が無く一度確定した印だけの型も差し替えは 409・文は「一度確定した」(2026-12-14 発注者)", async () => {
+    armVariant({ bodyTemplate: "古い本文", templateFrozenAt: new Date("2026-12-01T00:00:00Z") });
+    pm._tx.dmRecipientDraft.count.mockResolvedValue(0);
+    const res = await PUT(put({ body: "新しい本文", promptDigest: DIGEST }), ctx);
+    expect(res.status).toBe(409);
+    const b = (await res.json()) as { error: { code: string; message: string } };
+    expect(b.error.code).toBe("VARIANT_FROZEN");
+    expect(b.error.message).toContain("一度確定した型の文面は変更できません");
+    expect(b.error.message).not.toContain("宛先がある");
     expect(pm._tx.dmVariant.update).not.toHaveBeenCalled();
   });
 

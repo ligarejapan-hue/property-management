@@ -14,6 +14,7 @@ import {
 import {
   SETTLED_DRAFT_STATUSES,
   isVariantFrozen,
+  variantFrozenReason,
 } from "@/lib/sale-dm-letter/freeze";
 
 /**
@@ -81,6 +82,11 @@ export async function GET(
         prompt,
         digest: promptDigest(prompt),
         frozen: isVariantFrozen({
+          templateFrozenAt: variant.templateFrozenAt,
+          settledCount,
+        }),
+        // 画面の案内の文を選ぶため(宛先が無く一度確定した印だけで止まるときは "marked")。
+        frozenReason: variantFrozenReason({
           templateFrozenAt: variant.templateFrozenAt,
           settledCount,
         }),

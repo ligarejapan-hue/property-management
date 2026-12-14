@@ -143,7 +143,7 @@ export default function LpMediaPanel({ api, label, onClose }: { api: LpMediaApi;
         error ? <p className="mt-2 text-red-600">{error}</p> : <p className="mt-2 text-gray-500"><Loader2 className="inline h-3 w-3 animate-spin" /> 読み込み中</p>
       ) : (
         <>
-          {data.frozen && <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">このLP型には確定・送付済みの宛先があるため、写真と図は変更できません。変えるときは新しいLP型を追加してください。</p>}
+          {data.frozen && <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-amber-800">{data.frozenReason === "marked" ? "一度確定したLP型のため" : "このLP型には確定・送付済みの宛先があるため"}、写真と図は変更できません。変えるときは新しいLP型を追加してください。</p>}
           {data.headings.length === 0 && <p className="mt-2 text-gray-600">先に文章を保存してください(写真や図は本文の小見出しに付けます)。</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="text-gray-600">画像の指示文の画風:</span>

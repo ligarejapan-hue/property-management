@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   isVariantFrozen,
+  variantFrozenReason,
   lpVariantEditLockedReason,
+  lpVariantOptionsLockedMessage,
   LP_VARIANT_OPTIONS_LOCKED_MESSAGE,
+  LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE,
   LP_VARIANT_SENT_LOCKED_MESSAGE,
 } from "../freeze";
 
@@ -38,6 +41,33 @@ describe("isVariantFrozen", () => {
   });
 });
 
+describe("variantFrozenReason(案内の文を選ぶための凍結の理由・2026-12-14 発注者)", () => {
+  it("宛先が無く印だけ → marked", () => {
+    expect(variantFrozenReason({ templateFrozenAt: new Date(), settledCount: 0 })).toBe("marked");
+  });
+  it("確定・送付済みの宛先がある → settled(印があっても settled を優先)", () => {
+    expect(variantFrozenReason({ templateFrozenAt: null, settledCount: 1 })).toBe("settled");
+    expect(variantFrozenReason({ templateFrozenAt: new Date(), settledCount: 2 })).toBe("settled");
+  });
+  it("止まらないとき → null(isVariantFrozen と必ず一致する)", () => {
+    expect(variantFrozenReason({ templateFrozenAt: null, settledCount: 0 })).toBeNull();
+    for (const t of [null, new Date()]) {
+      for (const c of [0, 1, 3]) {
+        expect(variantFrozenReason({ templateFrozenAt: t, settledCount: c }) != null).toBe(
+          isVariantFrozen({ templateFrozenAt: t, settledCount: c }),
+        );
+      }
+    }
+  });
+  it("文体の設定を変えられない文を理由で選ぶ", () => {
+    expect(lpVariantOptionsLockedMessage("settled")).toBe(LP_VARIANT_OPTIONS_LOCKED_MESSAGE);
+    expect(lpVariantOptionsLockedMessage("marked")).toBe(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE);
+    expect(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE).toContain("一度確定したLP型は");
+    expect(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE).toContain("ラベルは変えられます");
+    expect(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE).not.toContain("宛先がある");
+  });
+});
+
 describe("lpVariantEditLockedReason(LP型の編集を保存できない理由・2026-12-12 実機確認・@codex)", () => {
   const reason = (templateFrozenAt: string | null, recipientStatuses: string[], optionChanged: boolean) =>
     lpVariantEditLockedReason({ templateFrozenAt, recipientStatuses, optionChanged });
@@ -61,7 +91,11 @@ describe("lpVariantEditLockedReason(LP型の編集を保存できない理由・
   });
 
   it("凍結の印があれば、今の宛先が未確定だけでも文体の設定の変更を止める(サーバーと同じ二重の判定)", () => {
-    expect(reason("2026-12-01T00:00:00.000Z", ["draft"], true)).toBe(LP_VARIANT_OPTIONS_LOCKED_MESSAGE);
+    // 宛先は無く一度確定した印だけで止まる=「確定済みの宛先がある」とは言わない(2026-12-14 発注者)。
+    expect(reason("2026-12-01T00:00:00.000Z", ["draft"], true)).toBe(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE);
+    expect(reason("2026-12-01T00:00:00.000Z", [], true)).toBe(LP_VARIANT_OPTIONS_LOCKED_MARKED_MESSAGE);
+    // 印と確定の両方 → 今ある宛先のほうの文。
+    expect(reason("2026-12-01T00:00:00.000Z", ["confirmed"], true)).toBe(LP_VARIANT_OPTIONS_LOCKED_MESSAGE);
   });
 
   it("未確定の宛先だけ・印なしなら止めない(今までどおり確認文を出す)", () => {

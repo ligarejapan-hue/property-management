@@ -47,15 +47,68 @@ describe("凍結の理由の文は「確定・送付済みの宛先がある…�
       "確定・送付済みの宛先がある型は削除できません",
       "確定・送付済みの宛先がある型の文面は変更できません。",
       "確定・送付済みの宛先があるLP型は削除できません",
-      "この種類のご案内ページには確定・送付済みの宛先があるため、",
+      "この種類のご案内ページには確定・送付済みの宛先があるため",
       "このLP型には確定・送付済みの宛先があるため、文章は変更できません。",
-      "このLP型には確定・送付済みの宛先がありますが、",
-      "この種類の手紙には確定・送付済みの宛先があるため、",
+      "このLP型には確定・送付済みの宛先がありますが",
+      "この種類の手紙には確定・送付済みの宛先があるため",
       "この型には確定・送付済みの宛先があるため、",
-      "この型には確定・送付済みの宛先がありますが、",
-      "このLP型には確定・送付済みの宛先があるため、写真と図は変更できません。",
+      "この型には確定・送付済みの宛先がありますが",
+      "このLP型には確定・送付済みの宛先があるため",
     ]) {
       expect(all).toContain(s);
+    }
+  });
+
+  // 宛先が無く一度確定した印だけで止まるときの文(2026-12-14 発注者:宛先0通なのに「宛先があるため」と出ていた)。
+  it("一度確定した印だけで止まるときの文もそろっている(サーバー6か所・画面7か所)", () => {
+    const all = files.map((f) => readFileSync(f, "utf8")).join("\n");
+    for (const s of [
+      // サーバー
+      "一度確定したLP型の写真や図は変更できません。",
+      "一度確定したLP型の文章は変更できません。",
+      "一度確定したLP型は削除できません",
+      "一度確定した型の文面の設定(",
+      "一度確定した型は削除できません",
+      "一度確定した型の文面は変更できません。",
+      // 画面
+      "この種類の手紙は一度確定したため",
+      "一度確定した型のため、文面は変更できません。",
+      "この型は一度確定していますが",
+      "この種類のご案内ページは一度確定したため",
+      "一度確定したLP型のため、文章は変更できません。",
+      "このLP型は一度確定していますが",
+      "一度確定したLP型のため",
+      "(一度でも確定したLP型は削除できません)",
+    ]) {
+      expect(all).toContain(s);
+    }
+  });
+
+  it("サーバーは今ある宛先の数で文を選び、画面は frozenReason で選ぶ", () => {
+    const read = (f: string) => readFileSync(f, "utf8");
+    const base = "src/app/api/properties/sale-dm/campaigns/[id]";
+    for (const f of [
+      `${base}/lp-variants/[lpId]/media/route.ts`,
+      `${base}/lp-variants/[lpId]/template/route.ts`,
+      `${base}/lp-variants/[lpId]/route.ts`,
+      `${base}/variants/[variantId]/route.ts`,
+      `${base}/variants/[variantId]/template/route.ts`,
+    ]) {
+      expect(read(f)).toMatch(/settledCount > 0\s*\?/);
+    }
+    for (const f of [
+      `${base}/lp-variants/[lpId]/media/route.ts`,
+      `${base}/lp-variants/[lpId]/prompt/route.ts`,
+      `${base}/variants/[variantId]/prompt/route.ts`,
+    ]) {
+      expect(read(f)).toContain("frozenReason: variantFrozenReason(");
+    }
+    for (const f of [
+      "src/components/sale-dm/variant-manager.tsx",
+      "src/components/sale-dm/lp-variant-manager.tsx",
+      "src/components/sale-dm/lp-media-panel.tsx",
+    ]) {
+      expect(read(f)).toContain('frozenReason === "marked"');
     }
   });
 });

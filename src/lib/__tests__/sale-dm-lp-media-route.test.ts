@@ -116,11 +116,17 @@ describe("PUT media", () => {
     pm.dmRecipientDraft.count.mockResolvedValue(1);
     let r = await put(okPlan);
     expect(r.status).toBe(409);
-    expect((await r.json()).error.code).toBe("VARIANT_FROZEN");
+    let j = await r.json();
+    expect(j.error.code).toBe("VARIANT_FROZEN");
+    expect(j.error.message).toContain("確定・送付済みの宛先があるLP型の写真や図は変更できません");
     pm.dmRecipientDraft.count.mockResolvedValue(0);
     pm.dmLpVariant.findFirst.mockResolvedValue(variant({ templateFrozenAt: new Date() }));
     r = await put(okPlan);
     expect(r.status).toBe(409);
+    j = await r.json();
+    // 印だけ(宛先0通)=「一度確定した」(2026-12-14 発注者)。
+    expect(j.error.message).toContain("一度確定したLP型の写真や図は変更できません");
+    expect(j.error.message).not.toContain("宛先がある");
     expect(pm.dmLpVariantMedia.deleteMany).not.toHaveBeenCalled();
   });
   it("本文に無い小見出しは 400 INVALID_MEDIA_PLAN、削除済みの写真は 422 ASSET_NOT_FOUND", async () => {

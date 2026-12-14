@@ -4,7 +4,7 @@ import { handleApiError, ApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmAccess, assertSaleDmCampaignOwned } from "@/lib/sale-dm-letter/route-guard";
 import { buildLpExternalPrompt, promptDigest, bodyTemplateDigest } from "@/lib/sale-dm-letter/external-prompt";
-import { SETTLED_DRAFT_STATUSES, isVariantFrozen } from "@/lib/sale-dm-letter/freeze";
+import { SETTLED_DRAFT_STATUSES, isVariantFrozen, variantFrozenReason } from "@/lib/sale-dm-letter/freeze";
 
 /** LP型のプロンプト表示(設計 2026-09-08 §2.2)。DM型の prompt route と同じ(読み取り・ロック無し・指紋2つを返す)。 */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string; lpId: string }> }) {
@@ -33,6 +33,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         prompt,
         digest: promptDigest(prompt),
         frozen: isVariantFrozen({ templateFrozenAt: v.templateFrozenAt, settledCount }),
+        // 画面の案内の文を選ぶため(宛先が無く一度確定した印だけで止まるときは "marked")。
+        frozenReason: variantFrozenReason({ templateFrozenAt: v.templateFrozenAt, settledCount }),
         rawTemplate: v.rawTemplate,
         bodyDigest: bodyTemplateDigest(v.rawTemplate),
       },

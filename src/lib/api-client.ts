@@ -378,6 +378,8 @@ export interface SaleDmLpMediaResponse {
   plan: SaleDmLpMediaPlan;
   headings: string[];
   frozen: boolean;
+  /** 凍結の理由(案内の文を選ぶため)。"marked"=宛先は無く一度確定した印だけで止まる。無いときは従来の文。 */
+  frozenReason?: "settled" | "marked" | null;
   assets: SaleDmLpAsset[];
 }
 export const LP_ASSET_URL = (publicId: string) => `/lp-assets/${publicId}`;
@@ -677,7 +679,7 @@ export async function fetchSaleDmVariantPrompt(campaignId: string, variantId: st
     await mockDelay();
     return { prompt: "（モック）プロンプト", digest: "0".repeat(64), frozen: false, bodyTemplate: null as string | null, bodyDigest: "0".repeat(64) };
   }
-  return apiFetch<{ prompt: string; digest: string; frozen: boolean; bodyTemplate: string | null; bodyDigest: string }>(
+  return apiFetch<{ prompt: string; digest: string; frozen: boolean; frozenReason?: "settled" | "marked" | null; bodyTemplate: string | null; bodyDigest: string }>(
     `/api/properties/sale-dm/campaigns/${campaignId}/variants/${variantId}/prompt`,
   );
 }
@@ -753,7 +755,7 @@ export async function fetchSaleDmLpVariantPrompt(campaignId: string, lpId: strin
     await mockDelay();
     return { prompt: "（モック）LP用プロンプト", digest: "0".repeat(64), frozen: false, rawTemplate: null as string | null, bodyDigest: "0".repeat(64) };
   }
-  return apiFetch<{ prompt: string; digest: string; frozen: boolean; rawTemplate: string | null; bodyDigest: string }>(
+  return apiFetch<{ prompt: string; digest: string; frozen: boolean; frozenReason?: "settled" | "marked" | null; rawTemplate: string | null; bodyDigest: string }>(
     `/api/properties/sale-dm/campaigns/${campaignId}/lp-variants/${lpId}/prompt`,
   );
 }
@@ -980,7 +982,7 @@ export function scenarioLpMediaApi(scenarioId: string): LpMediaApi {
       if (USE_MOCK) { await mockDelay(); return { plan: { hero: null, sections: [] }, headings: [], frozen: false, assets: [] }; }
       // 台帳には送付の実績が無いので「凍結」は無い(応答にも frozen は含まれない)。
       const r = await apiFetch<Omit<SaleDmLpMediaResponse, "frozen">>(`${SCENARIO_BASE}/${scenarioId}/media`);
-      return { ...r, frozen: false };
+      return { ...r, frozen: false, frozenReason: null };
     },
     save: async (plan) => {
       if (USE_MOCK) { await mockDelay(); return { assetCount: 0, figureCount: 0 }; }

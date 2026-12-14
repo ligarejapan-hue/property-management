@@ -122,8 +122,9 @@ describe("GET sale-dm variant prompt", () => {
   it("配下に確定/送付済みがあれば frozen=true(列が未設定でも)", async () => {
     pm.dmRecipientDraft.count.mockResolvedValue(1);
     const res = await GET(req(), ctx);
-    const body = (await res.json()) as { frozen: boolean };
+    const body = (await res.json()) as { frozen: boolean; frozenReason: string | null };
     expect(body.frozen).toBe(true);
+    expect(body.frozenReason).toBe("settled");
   });
 
   it("凍結印が立っていれば frozen=true(配下に確定が無くても)", async () => {
@@ -137,8 +138,10 @@ describe("GET sale-dm variant prompt", () => {
       bodyTemplate: "保存済み本文",
     });
     const res = await GET(req(), ctx);
-    const body = (await res.json()) as { frozen: boolean; bodyTemplate: string };
+    const body = (await res.json()) as { frozen: boolean; frozenReason: string | null; bodyTemplate: string };
     expect(body.frozen).toBe(true);
+    // 宛先は無く印だけ=画面は「一度確定した型のため」と出す(2026-12-14 発注者)。
+    expect(body.frozenReason).toBe("marked");
     expect(body.bodyTemplate).toBe("保存済み本文");
   });
 

@@ -219,7 +219,10 @@ describe("DELETE lp-variants/[lpId]", () => {
     pm.dmRecipientDraft.count.mockResolvedValue(0);
     const res = await DELETE(req("DELETE"), ctxLp);
     expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("VARIANT_FROZEN");
+    const body = await res.json();
+    expect(body.error.code).toBe("VARIANT_FROZEN");
+    // 宛先は無いので「確定・送付済みの宛先がある」とは言わない(2026-12-14 発注者)。
+    expect(body.error.message).toBe("一度確定したLP型は削除できません");
     expect(pm.dmLpVariant.deleteMany).not.toHaveBeenCalled();
   });
   it("割当済みなら 409 VARIANT_IN_USE", async () => {
