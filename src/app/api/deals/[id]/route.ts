@@ -24,6 +24,7 @@ import { summarizePropertyDeals } from "@/lib/property-business-type";
 import { supportsUnitFields } from "@/lib/property-building-name";
 import { dealParcelOptions, readTargetParcels } from "@/lib/deals/target-parcels";
 import { withMailbox } from "@/lib/deals/mailbox";
+import { withDeliveryBox } from "@/lib/deals/delivery-box";
 import { withDealKeys } from "@/lib/deals/deal-keys";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -131,12 +132,13 @@ export async function PATCH(request: Request, ctx: Ctx) {
           ...(patch.businessPlan !== undefined ? { business: patch.businessPlan } : {}),
         };
       }
-      // 集合ポスト・鍵の記録は checklist_state のそれぞれの鍵(mailbox / keys)だけを差し替える(ほかの鍵は残す)。
-      // 同じ保存で両方が来ても片方を落とさないよう、差し替えをつなぐ。
-      if (patch.mailbox !== undefined || patch.keys !== undefined) {
+      // 集合ポスト・鍵の記録・宅配ボックスは checklist_state のそれぞれの鍵(mailbox / keys / deliveryBox)だけを差し替える(ほかの鍵は残す)。
+      // 同じ保存で複数が来ても片方を落とさないよう、差し替えをつなぐ。
+      if (patch.mailbox !== undefined || patch.keys !== undefined || patch.deliveryBox !== undefined) {
         let next: unknown = cur.checklistState;
         if (patch.mailbox !== undefined) next = withMailbox(next, patch.mailbox);
         if (patch.keys !== undefined) next = withDealKeys(next, patch.keys);
+        if (patch.deliveryBox !== undefined) next = withDeliveryBox(next, patch.deliveryBox);
         data.checklistState = next as Record<string, unknown>;
       }
       const res = await tx.deal.updateMany({ where: { id, version }, data: { ...data, version: { increment: 1 } } });

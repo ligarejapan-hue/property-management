@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { mailboxSchema } from "./mailbox";
+import { deliveryBoxSchema } from "./delivery-box";
 import { dealKeysSchema } from "./deal-keys";
 import {
   BANK_ACCOUNT_TYPES, BASE_PROPERTY_KINDS, DEAL_BUSINESS_TYPES, DEAL_PARTY_ROLES, DEAL_PARTY_TYPES,
@@ -255,6 +256,8 @@ export const dealUpdateSchema = z.object({
   mailbox: mailboxSchema.optional(),
   /** 鍵の番号・種類と本数(`checklist_state.keys` だけを差し替える)。src/lib/deals/deal-keys.ts。 */
   keys: dealKeysSchema.optional(),
+  /** 宅配ボックスの有無と解錠方法(`checklist_state.deliveryBox` だけを差し替える)。src/lib/deals/delivery-box.ts。 */
+  deliveryBox: deliveryBoxSchema.optional(),
 }).strict();
 export type DealUpdateInput = z.output<typeof dealUpdateSchema>;
 

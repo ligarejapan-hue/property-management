@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { computeDealCalc } from "../../calc/deal-calc";
 import { businessPlanCalc } from "../../calc/business-plan";
 import { DEFAULT_COSTS, DEFAULT_TERMS, EMPTY_BROKER, EMPTY_SNAPSHOT, type Lease } from "../../schemas";
@@ -80,7 +81,7 @@ describe("委任状", () => {
     expect(d.choices?.agent.map((x) => x.value)).toEqual(["self", "p-agent"]);
     expect(d.values).toMatchObject({ principal: "p-seller", agent: "self", matters: [], otherMatter: null, signedOn: null });
   });
-  it("受任者・委任内容・委任者を出し、署名・実印の欄は空欄で角印は付けない", () => {
+  it("受任者・委任内容・委任者を出し、署名・押印の欄は空欄で角印は付けない", () => {
     const { html, rows } = doc("power_of_attorney").build(ctx(), opts);
     expect(html).toContain("委任状");
     expect(html).toContain("架空不動産株式会社");
@@ -89,7 +90,7 @@ describe("委任状", () => {
     expect(html).not.toContain("鍵の受け渡し");
     expect(html).toContain("固定資産税の精算");
     expect(html).toContain("架空 一郎");
-    expect(html).toContain("署名・実印");
+    expect(html).toContain("署名・押印");
     expect(html).not.toContain(SEAL);
     expect(html).toContain("BIZ UDMincho");
     expect(html).toContain("試験ハイツ&lt;b&gt;");
@@ -231,5 +232,61 @@ describe("OC の書類", () => {
     expect(html).toContain("架空管理");
     expect(html).toContain("残代金と相殺");
     expect(rows.find((r) => r.label === "預り敷金の合計")?.value).toBe(320_000);
+  });
+});
+
+describe("鍵受領書の宅配ボックス(2026-12-15 発注者)", () => {
+  const opts = { receiver: "p-buyer", keys: [{ label: "玄関", count: 2 }], receivedOn: null };
+  const NONE_MAILBOX = { status: "none" as const, code: null, method: null, checked: false };
+  const MAILBOX = { status: "present" as const, code: "1234", method: "右に2回", checked: true };
+  it("「有」なら宅配ボックスの表と解錠方法を出す(エスケープする)", () => {
+    const d = { ...deal, mailbox: NONE_MAILBOX, deliveryBox: { present: true, method: "暗証番号 0000<" } };
+    const { html, rows } = doc("key_receipt").build(ctx(d), opts);
+    expect(html).toContain("<h2>宅配ボックス</h2>");
+    expect(html).toContain('<tr class=""><th style="width:25%">解錠方法</th><td>暗証番号 0000&lt;</td></tr>');
+    expect(html).toContain("上記の鍵と宅配ボックスの解錠方法を、確かに受け取りました。");
+    expect(rows).toContainEqual({ label: "宅配ボックスの解錠方法", value: "暗証番号 0000<" });
+  });
+  it("「有」で解錠方法が空なら手で書く空欄", () => {
+    const d = { ...deal, mailbox: NONE_MAILBOX, deliveryBox: { present: true, method: null } };
+    const { html, rows } = doc("key_receipt").build(ctx(d), opts);
+    expect(html).toContain('<tr class="blank"><th style="width:25%">解錠方法</th><td>　</td></tr>');
+    expect(rows).toContainEqual({ label: "宅配ボックスの解錠方法", value: "手書きの欄" });
+  });
+  it("「無」・記録なしなら出さない", () => {
+    for (const d of [{ ...deal, mailbox: NONE_MAILBOX }, { ...deal, mailbox: NONE_MAILBOX, deliveryBox: { present: false, method: null } }]) {
+      const { html, rows } = doc("key_receipt").build(ctx(d), opts);
+      expect(html).not.toContain("宅配ボックス");
+      expect(html).toContain("上記の鍵を、確かに受け取りました。");
+      expect(rows.some((r) => r.label.startsWith("宅配ボックス"))).toBe(false);
+    }
+  });
+  it("集合ポストと両方「有」: 集合ポストの表の下に宅配ボックス・本文は両方", () => {
+    const d = { ...deal, mailbox: MAILBOX, deliveryBox: { present: true, method: "0000" } };
+    const { html, rows } = doc("key_receipt").build(ctx(d), opts);
+    expect(html.indexOf("<h2>集合ポスト</h2>")).toBeGreaterThan(-1);
+    expect(html.indexOf("<h2>宅配ボックス</h2>")).toBeGreaterThan(html.indexOf("<h2>集合ポスト</h2>"));
+    expect(html.indexOf("<h2>受領者</h2>")).toBeGreaterThan(html.indexOf("<h2>宅配ボックス</h2>"));
+    expect(html).toContain("上記の鍵と、集合ポストの解除番号・解除方法、宅配ボックスの解錠方法を、確かに受け取りました。");
+    const labels = rows.map((r) => r.label);
+    expect(labels.indexOf("宅配ボックスの解錠方法")).toBeGreaterThan(labels.indexOf("集合ポストの解除方法"));
+    expect(labels.indexOf("受領者")).toBeGreaterThan(labels.indexOf("宅配ボックスの解錠方法"));
+  });
+});
+
+describe("署名・押印の欄(2026-12-15 発注者: 鍵受領書・委任状は下線)", () => {
+  it("鍵受領書は箱にせず下線・端に「印」", () => {
+    const { html } = doc("key_receipt").build(ctx(), { receiver: "p-buyer", keys: [], receivedOn: null });
+    expect(html).toContain('class="sign-line"');
+    expect(html).toMatch(/<span>署名・押印<\/span><span style="flex:1;border-bottom:1px solid #333;height:10mm"><\/span><span>印<\/span>/);
+    expect(html).not.toContain("border:1px solid #333;padding:2mm 3mm");
+  });
+  it("委任状も下線・賃貸の書類(承認)は今の箱のまま", () => {
+    const src = (f: string) => readFileSync(`src/lib/deals/documents/business/${f}`, "utf8");
+    expect(src("power-of-attorney.ts")).toContain('${signLine("署名・押印")}');
+    expect(src("power-of-attorney.ts")).not.toContain("signBox(");
+    expect(src("oc-docs.ts")).toContain('${signBox("承認")}');
+    expect(src("key-receipt.ts")).toContain('${signLine("署名・押印")}');
+    expect(src("key-receipt.ts")).not.toContain("signBox(");
   });
 });

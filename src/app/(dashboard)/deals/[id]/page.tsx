@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import DealBasicPanel from "@/components/deals/deal-basic-panel";
 import DealMailboxPanel from "@/components/deals/deal-mailbox-panel";
+import DealDeliveryBoxPanel from "@/components/deals/deal-delivery-box-panel";
 import DealKeysPanel from "@/components/deals/deal-keys-panel";
 import DealPropertyPanel from "@/components/deals/deal-property-panel";
 import DealPartiesPanel from "@/components/deals/deal-parties-panel";
@@ -206,6 +207,10 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           {/* 鍵の番号・種類と本数(鍵受領書の初めの値・2026-11-26 発注者)。 */}
           <div className="mt-6">
             <DealKeysPanel key={k([deal.keys])} deal={deal} onSaved={reload} />
+          </div>
+          {/* 宅配ボックスの有無と解錠方法(鍵受領書に載せる・2026-12-15 発注者)。 */}
+          <div className="mt-6">
+            <DealDeliveryBoxPanel key={k([deal.deliveryBox])} deal={deal} onSaved={reload} />
           </div>
         </div>
         <div hidden={tab !== "parties"}>
