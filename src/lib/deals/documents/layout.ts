@@ -56,6 +56,55 @@ export function fitDocumentHtml(doc: string, level: FitLevel): string {
   return doc.replace(from, `<body><div class="doc fit${level}">`);
 }
 
+/** 発行の道が試す順(A4 の段 → A3 を使える書類は A3 の段)。 */
+export function onePageStepsOf(o: { internal?: boolean; a3?: boolean }): { level: FitLevel; paper: Paper }[] {
+  const levels = fitLevelsOf(!!o.internal);
+  return [...levels.map((level) => ({ level, paper: "a4" as Paper })), ...(o.a3 ? levels.map((level) => ({ level, paper: "a3" as Paper })) : [])];
+}
+
+/** 用紙。A3 は A4 で入らないときだけ使う書類(準備チェックリスト・2026-12-15 発注者「できない場合A3１枚に」)。 */
+export type Paper = "a4" | "a3";
+/** 用紙ごとの、本文が入る高さ(mm)。余白は上14mm・下16mm(BASE_CSS の @page)。 */
+export const PAGE_BODY_MM: Record<Paper, number> = { a4: 297 - 30, a3: 420 - 30 };
+const A3_CSS = `@page { size: A3 portrait; margin: 14mm 14mm 16mm; } .doc { width: 269mm; } @media screen { .doc { width: 297mm; min-height: 420mm; } }`;
+
+/**
+ * 余白があるときに自動でバランスを取る(2026-12-15 発注者「余白がある場合自動でバランスを調整できない？」
+ * 「余裕がある場合お持ちいただくものを２列に分ける必要もない」)。PDF を作るブラウザの中で1回だけ動く。
+ * ① 2列の箇条(ul.items)は、1列にしても1ページに入るなら1列にする。
+ * ② それでも下が空くなら、表の行の上下と見出しの上を同じだけ広げて、ページの下まで使う(1行あたり最大2mm・字の大きさは変えない)。
+ * 入りきらない書類(2ページ以上)では何もしない。表も見出しも無い書類(領収書)も何もしない。
+ */
+const BALANCE_JS = `(function(){
+var d=document.querySelector('.doc');if(!d)return;
+var mm=96/25.4,limit=(Number(d.getAttribute('data-page-h'))||${PAGE_BODY_MM.a4})*mm-8*mm,cs=getComputedStyle(d);
+function H(){var m=d.style.minHeight;d.style.minHeight='0px';var h=d.scrollHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);d.style.minHeight=m;return h;}
+var lists=[].slice.call(d.querySelectorAll('ul.items:not(.one)'));
+if(lists.length){lists.forEach(function(u){u.classList.add('one');});if(H()>limit)lists.forEach(function(u){u.classList.remove('one');});}
+var h=H();if(h>=limit)return;
+var cells=[].slice.call(d.querySelectorAll('th,td')).map(function(c){var s=getComputedStyle(c);return [c,parseFloat(s.paddingTop),parseFloat(s.paddingBottom)];});
+var heads=[].slice.call(d.querySelectorAll('h2')).map(function(e){return [e,parseFloat(getComputedStyle(e).marginTop)];});
+var n=2*d.querySelectorAll('tr').length+2*heads.length;if(!n)return;
+function apply(g){cells.forEach(function(x){x[0].style.paddingTop=(x[1]+g)+'px';x[0].style.paddingBottom=(x[2]+g)+'px';});heads.forEach(function(x){x[0].style.marginTop=(x[1]+2*g)+'px';});}
+var g=Math.min((limit-h)/n,2*mm);
+for(var i=0;i<12;i++){apply(g);if(H()<=limit){d.setAttribute('data-balanced',String(Math.round(g*100)/100));return;}g*=0.75;}
+apply(0);
+})();`;
+
+/**
+ * 1ページだけの書類の、発行の道が作る形: 詰め方の段 level・用紙 paper・余白のバランス取り(balance)。
+ * documentHtml の HTML でなければそのまま返す。
+ */
+export function onePageDocumentHtml(doc: string, opts: { level: FitLevel; paper?: Paper; balance?: boolean }): string {
+  const paper = opts.paper ?? "a4";
+  const from = '<body><div class="doc">';
+  if (!doc.includes(from)) return doc;
+  let out = fitDocumentHtml(doc, opts.level).replace(/<body><div class="doc( fit[12])?">/, (m) => m.replace('<div class="doc', `<div data-page-h="${PAGE_BODY_MM[paper]}" class="doc`));
+  if (paper === "a3") out = out.replace("</head>", `<style>${A3_CSS}</style></head>`);
+  if (opts.balance !== false) out = out.replace("</body></html>", `<script>${BALANCE_JS}</script></body></html>`);
+  return out;
+}
+
 /** 書類に埋め込めるロゴの形(PNG・JPEG の data: の URL)。それ以外は出さない(外の URL を読ませない)。 */
 const LOGO_DATA_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 

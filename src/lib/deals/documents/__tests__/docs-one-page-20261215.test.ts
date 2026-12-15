@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { documentHtml, fitDocumentHtml, fitLevelsOf } from "../layout";
+import { documentHtml, fitDocumentHtml, fitLevelsOf, onePageDocumentHtml, onePageStepsOf } from "../layout";
 import { renderFormHtml } from "../forms/render";
 import { SELLER_SURVEY_FORM } from "../forms/seller-survey";
 import { emptyFormValues } from "../forms/values";
@@ -28,11 +28,33 @@ describe("2ページになるときだけ字を小さくする段(2026-12-15 発
     const one = BUSINESS_DOCS.filter((d) => d.onePage).map((d) => d.key).sort();
     expect(one).toEqual([
       "balance_receipt", "buyer_survey", "checklist_contract", "checklist_settlement", "completion_confirmation", "deposit_receipt", "key_receipt",
-      "power_of_attorney", "seller_survey", "settlement_guide", "settlement_guide_parties", "settlement_guide_seller", "settlement_receipt", "settlement_statement",
+      "power_of_attorney", "prep_checklist", "seller_survey", "settlement_guide", "settlement_guide_parties", "settlement_guide_seller", "settlement_receipt", "settlement_statement",
     ]);
     const internal = BUSINESS_DOCS.filter((d) => d.onePage?.internal).map((d) => d.key).sort();
-    expect(internal).toEqual(["buyer_survey", "checklist_contract", "checklist_settlement", "seller_survey"]);
+    expect(internal).toEqual(["buyer_survey", "checklist_contract", "checklist_settlement", "prep_checklist", "seller_survey"]);
+    expect(BUSINESS_DOCS.filter((d) => d.onePage?.a3).map((d) => d.key)).toEqual(["prep_checklist"]);
     for (const d of BUSINESS_DOCS.filter((x) => x.onePage)) expect(d.onePage!.message).toMatch(/^1ページに入りません。.+を短くしてから、もう一度出してください$/);
+  });
+});
+
+describe("A3 と余白のバランス取り(2026-12-15 発注者)", () => {
+  const doc = documentHtml({ title: "t", body: html`<table><tr><td>x</td></tr></table><ul class="items"><li>a</li></ul>` });
+  it("試す順: A4 の段 → A3 を使える書類だけ A3 の段", () => {
+    expect(onePageStepsOf({})).toEqual([{ level: 0, paper: "a4" }, { level: 1, paper: "a4" }]);
+    expect(onePageStepsOf({ internal: true, a3: true }).map((s) => `${s.paper}${s.level}`)).toEqual(["a40", "a41", "a42", "a30", "a31", "a32"]);
+  });
+  it("A3 は用紙と本文の幅・入る高さ(390mm)を変える", () => {
+    const a3 = onePageDocumentHtml(doc, { level: 1, paper: "a3" });
+    expect(a3).toContain("<style>@page { size: A3 portrait; margin: 14mm 14mm 16mm; } .doc { width: 269mm; }");
+    expect(a3).toContain('<body><div data-page-h="390" class="doc fit1">');
+  });
+  it("バランス取りはブラウザの中だけで動く小さな文(1列にできる箇条は1列・行の上下を最大2mm広げる)", () => {
+    const b = onePageDocumentHtml(doc, { level: 0 });
+    expect(b).toContain('<body><div data-page-h="267" class="doc">');
+    expect(b).toMatch(/<script>\(function\(\)\{[\s\S]*ul\.items:not\(\.one\)[\s\S]*Math\.min\(\(limit-h\)\/n,2\*mm\)[\s\S]*<\/script><\/body><\/html>$/);
+    expect(onePageDocumentHtml(doc, { level: 0, balance: false })).not.toContain("<script>");
+    // documentHtml でない HTML はそのまま
+    expect(onePageDocumentHtml("<p>x</p>", { level: 2, paper: "a3" })).toBe("<p>x</p>");
   });
 });
 

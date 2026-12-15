@@ -347,13 +347,15 @@ describe("業務書類の発行(段5a)", () => {
       (renderHtmlToPdfDocument as Fn).mockClear();
       expect((await post()).status).toBe(201);
       expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(1);
-      expect((renderHtmlToPdfDocument as Fn).mock.calls[0][0]).toContain('<body><div class="doc">');
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[0][0]).toContain('<body><div data-page-h="267" class="doc">');
+      // 余白のバランス取り(2026-12-15 発注者)はどの段にも入る
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[0][0]).toContain("<script>(function(){");
       // 普通の形が2ページ → 9pt で1枚
       (renderHtmlToPdfDocument as Fn).mockClear();
       (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
       expect((await post()).status).toBe(201);
       expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(2);
-      expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain('<body><div class="doc fit1">');
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain('<body><div data-page-h="267" class="doc fit1">');
       // どの段でも2ページ → 社内用は 8.5pt まで試してから断る・お客様に渡す書類は 9pt まで
       (renderHtmlToPdfDocument as Fn).mockClear();
       (pm.dealDocument.create as Fn).mockClear();
@@ -365,11 +367,27 @@ describe("業務書類の発行(段5a)", () => {
       expect(body.error.code).toBe("DOC_TOO_LONG");
       expect(body.error.message).toContain("1ページに入りません");
       expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(internal ? 3 : 2);
-      if (internal) expect((renderHtmlToPdfDocument as Fn).mock.calls[2][0]).toContain('<body><div class="doc fit2">');
+      if (internal) expect((renderHtmlToPdfDocument as Fn).mock.calls[2][0]).toContain('<body><div data-page-h="267" class="doc fit2">');
       expect(files.size).toBe(before);
       expect(pm.dealDocument.create).not.toHaveBeenCalled();
     });
   }
+  it("準備チェックリスト: A4 の3段で入らなければ A3 の3段(2026-12-15 発注者「できない場合A3１枚に」)・それでも入らなければ断る", async () => {
+    const post = () => POST(json("POST", { docType: "prep_checklist", version: 3, options: { kind: "land" } }), ctx);
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    for (let i = 0; i < 3; i++) (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+    expect((await post()).status).toBe(201);
+    expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(4);
+    const a3 = (renderHtmlToPdfDocument as Fn).mock.calls[3][0] as string;
+    expect(a3).toContain("@page { size: A3 portrait;");
+    expect(a3).toContain('<body><div data-page-h="390" class="doc">');
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    for (let i = 0; i < 6; i++) (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+    const res = await post();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("DOC_TOO_LONG");
+    expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(6);
+  });
   it("1ページだけでない書類(媒介契約書)は2ページでもそのまま作る", async () => {
     (renderHtmlToPdfDocument as Fn).mockClear();
     (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
