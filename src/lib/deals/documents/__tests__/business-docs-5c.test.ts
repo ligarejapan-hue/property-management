@@ -146,7 +146,7 @@ describe("書類確認書(段5c-1)", () => {
 
   it("担当者の名前が無いときは「—」", () => {
     const h = doc("checklist_contract").build(ctx(), { pay: {} }).html;
-    expect(h).toMatch(/営業担当<\/th><td>—/);
+    expect(h).toMatch(/営業担当<\/th><td style="width:35%">—/);
   });
 });
 
@@ -185,7 +185,7 @@ describe("書類確認書と謄本の登記の現況(段5c-2)", () => {
   it("頭に登記の注意(契約時・決済時とも)", () => {
     for (const k of CL) {
       const h = doc(k).build(withRights(cancelDeal, 0, "甲区 3番 差押が残っています。"), { pay: {} }).html;
-      expect(h).toMatch(/登記の注意<\/th><td>甲区 3番 差押が残っています。/);
+      expect(h).toMatch(/登記の注意<\/th><td colspan="3">甲区 3番 差押が残っています。/);
     }
     expect(doc("checklist_contract").build(ctx(), { pay: {} }).html).not.toContain("登記の注意");
   });

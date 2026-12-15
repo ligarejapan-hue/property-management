@@ -171,12 +171,13 @@ ${rows.length ? rows.map((r) => html`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`)
   return null;
 }
 
-/** 依頼者・宅建業者の欄(書式の7行の代わり・署名押印は空欄)。 */
+/** 依頼者・宅建業者の欄(書式の7行の代わり・署名押印は空欄)。欄は箱にせず下線だけ(2026-12-15 発注者「署名押印欄も箱ではなく下線に統一」)。 */
 function partiesBlock(c: BusinessDocContext, o: FormValues): SafeHtml {
   const clients = partiesOf(c.deal, clientRole(o.requestKind));
   const rep = [c.settings.representativeTitle, c.settings.representativeName].filter(Boolean).join(" ") || null;
   return html`<div class="right">${val(str(o.contractDateText))}</div>
-<table>
+<style>table.signers th,table.signers td{border:none;border-bottom:1px solid #333;background:none;padding-top:3mm}</style>
+<table class="signers">
 <tr><th style="width:24%">甲・依頼者</th><td>${clients.length ? clients.map((p) => html`<div>住所 ${p.address ?? ""}<br>氏名 ${p.name}</div>`) : html`<div>住所<br>氏名</div>`}</td><td style="width:16mm;text-align:center">㊞</td></tr>
 <tr><th>乙・宅地建物取引業者</th><td>商号（名称） ${c.company.nameJa}<br>代表者 ${rep ?? ""}<br>主たる事務所の所在地 ${c.company.address ?? ""}<br>免許証番号 ${c.company.license ?? ""}</td><td style="text-align:center">㊞</td></tr>
 </table>`;

@@ -60,6 +60,26 @@ export function headTable(rows: [string, string | null][]): SafeHtml {
   return html`<table>${rows.map(([k, v]) => html`<tr><th style="width:28%">${k}</th><td>${v ?? DASH}</td></tr>`)}</table>`;
 }
 
+/**
+ * 頭の表を2列で(1行に項目2つ・1ページに収める・2026-12-15 発注者)。長い値(longKeys)は1行を使う。
+ * 数が奇数なら最後は1行を使う。
+ */
+export function headTable2(rows: [string, string | null][], longKeys: string[] = []): SafeHtml {
+  const out: SafeHtml[] = [];
+  const cell = (k: string, v: string | null) => html`<th style="width:15%;white-space:nowrap">${k}</th><td style="width:35%">${v ?? DASH}</td>`;
+  for (let i = 0; i < rows.length; i++) {
+    const [k, v] = rows[i];
+    const next = rows[i + 1];
+    if (longKeys.includes(k) || !next || longKeys.includes(next[0])) {
+      out.push(html`<tr><th style="width:15%;white-space:nowrap">${k}</th><td colspan="3">${v ?? DASH}</td></tr>`);
+      continue;
+    }
+    out.push(html`<tr>${cell(k, v)}${cell(next[0], next[1])}</tr>`);
+    i++;
+  }
+  return html`<table>${out}</table>`;
+}
+
 /** 発行のときに当事者などから選ぶ値(画面の選択肢)。 */
 export interface Choice { value: string; label: string }
 

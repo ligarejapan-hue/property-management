@@ -132,22 +132,27 @@ describe("売主の当事者が発行する手付金・残金の領収書(2026-1
     expect(rowOf(ex.rows, "収入印紙")).toBe("非課税（営業に関しない受取書）");
     expect(doc("deposit_receipt").build(ctx(), opts(SELLER.id, "no")).html).toContain("収入印紙<br>1,000円");
   });
-  it("精算金領収書には知らせを出さない", () => {
-    expect(notesOf("settlement_receipt", { ...deal, contractAt: null })).toEqual([]);
+  it("精算金領収書も同じひな形なので知らせを出す(2026-12-15 発注者「そろえる」)", () => {
+    expect(notesOf("settlement_receipt", { ...deal, contractAt: null })).toContain("契約日が未入力のため、日付は空欄で出ます");
   });
 });
 
-describe("変えないもの(精算金領収書)", () => {
-  // 控えは直す前の出力(2026-11-05)。
-  it("精算金領収書(当事者が発行)", async () => {
-    const out = doc("settlement_receipt").build(ctx(), opts(SELLER.id));
-    await expect(out.html).toMatchFileSnapshot("./__snapshots__/receipt-settlement.html");
-    await expect(JSON.stringify(out.rows, null, 1)).toMatchFileSnapshot("./__snapshots__/receipt-settlement.rows.json");
+describe("精算金領収書も飾りのひな形(2026-12-15 発注者「そろえる」)", () => {
+  it("当事者が発行: 名前・住所と署名・押印の下線(箱にしない)・記の下に内訳", () => {
+    const { html } = doc("settlement_receipt").build(ctx(), opts(SELLER.id));
+    expect(html).toContain('<div class="rc-outer"></div>');
+    expect(html).toContain('<div class="rc-sign"><span>署名・押印</span><span class="ln"></span><span>印</span></div>');
+    expect(html).toContain("<span>内訳</span>");
+    expect(html).toContain("不動産売買契約に基づく精算金として");
+    expect(html).not.toContain("border: 0.3mm solid #000; padding: 2mm 3mm");
   });
-  it("自社が発行する精算金領収書", async () => {
-    const out = doc("settlement_receipt").build(ctx({ ...deal, parties: [SELF_SELLER, BUYER] }), opts("self", null));
-    await expect(out.html).toMatchFileSnapshot("./__snapshots__/receipt-self-settlement_receipt.html");
-    await expect(JSON.stringify(out.rows, null, 1)).toMatchFileSnapshot("./__snapshots__/receipt-self-settlement_receipt.rows.json");
+  it("自社が発行: 会社名・住所と角印・署名の下線は付けない", () => {
+    const { html, issuerName } = doc("settlement_receipt").build(ctx({ ...deal, parties: [SELF_SELLER, BUYER] }), opts("self", null));
+    expect(html).toContain('<div class="rc-outer"></div>');
+    expect(html).toContain(company.nameJa);
+    expect(html).toContain('<img class="seal" src="data:image/png;base64,c2VhbA=="');
+    expect(html).not.toContain('class="rc-sign"');
+    expect(issuerName).toBe(company.nameJa);
   });
 });
 

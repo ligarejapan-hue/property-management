@@ -9,30 +9,25 @@ import { DASH, addresseeOf, bankAccountText, dateJa, dateTimeJa, money, namesOf,
 
 /**
  * 1ページに収める(2026-12-15 発注者「残金決済の案内は１ページにまとめて」「2ページにはしない」)。
- * この2種類(買主様・売主様)だけに効く class `sg`(layout.ts の共通の値は変えない)。本文 9.5pt・振込先と持ち物 9pt・注記は共通の 8.5pt。
- * tight=入らないときの1段だけ詰めた形(本文も 9pt・9pt 未満にはしない)。それでも入らなければ発行しない(発行の道)。
+ * この2種類(買主様・売主様)だけに効く class `sg`=2列の並べ方と間の詰め方。字の大きさは普通の書類と同じで、
+ * 2ページになるときだけ発行の道が小さくする(layout.ts の fit・2026-12-15 発注者「2ページになるときだけ文字を小さく」)。
  */
 const SG_CSS = `
-.sg { font-size: 9.5pt; line-height: 1.4; }
 .sg h1 { margin-bottom: 2.5mm; }
 .sg .meta { margin-bottom: 2mm; }
 .sg > p { margin: 1.5mm 0; }
-.sg h2 { font-size: 10.5pt; margin: 3mm 0 1mm; }
+.sg h2 { margin: 3mm 0 1mm; }
 .sg th, .sg td { padding: 0.7mm 2mm; }
 .sg .notes { margin-top: 1mm; }
-.sg .remarks { margin: 1mm 0; font-size: 9pt; }
+.sg .remarks { margin: 1mm 0; }
 .sg .cols { display: flex; gap: 5mm; align-items: flex-start; }
 .sg .cols > div { flex: 1 1 0; min-width: 0; }
 .sg .company { margin-top: 4mm; line-height: 1.45; }
 .sg td.payee { white-space: pre-wrap; }
-.sg ul.items { margin: 1mm 0; padding: 0; list-style: none; columns: 2; column-gap: 5mm; font-size: 9pt; }
+.sg ul.items { margin: 1mm 0; padding: 0; list-style: none; columns: 2; column-gap: 5mm; }
 .sg ul.items.one { columns: 1; }
 .sg ul.items li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .sg ul.items li::before { content: "・"; }
-.sg.tight { font-size: 9pt; line-height: 1.35; }
-.sg.tight h2 { font-size: 10pt; margin: 2mm 0 0.8mm; }
-.sg.tight th, .sg.tight td { padding: 0.5mm 1.5mm; }
-.sg.tight .company { margin-top: 3mm; }
 `;
 
 export { BELONGINGS_LINES_MAX, SELLER_COST_ROWS_MAX };
@@ -76,10 +71,9 @@ export function defaultBrokeragePayee(c: BusinessDocContext, side: BrokerageSide
   return brokeragePayeeText(c.deal, c.calc, c.settings.bankAccount, side);
 }
 
-/** 1つの書類の HTML(普通の形と、1段だけ詰めた形)。 */
-function pages(title: string, body: (tight: boolean) => ReturnType<typeof html>) {
-  const one = (tight: boolean) => documentHtml({ title, font: "mincho", css: SG_CSS, body: html`<div class="sg${tight ? " tight" : ""}">${body(tight)}</div>` });
-  return { html: one(false), compactHtml: one(true) };
+/** 1つの書類の HTML(詰め方の段は発行の道が付ける)。 */
+function pages(title: string, body: () => ReturnType<typeof html>) {
+  return { html: documentHtml({ title, font: "mincho", css: SG_CSS, body: html`<div class="sg">${body()}</div>` }) };
 }
 
 /**
@@ -118,7 +112,7 @@ export function defaultReceiveTo(c: BusinessDocContext): string | null {
  * 仲介手数料(当社が買主から受け取る取引だけ・2026-12-15): 税込の総額・契約時に受け取った額・当日お支払いいただく額とお支払い先。
  * 「当日ご用意いただく金額の合計」=決済時のお支払額+登記費用+仲介手数料の当日分(出せる額だけ足し、名前に足したものを書く)。
  */
-export function buildSettlementGuide(c: BusinessDocContext, o: SettlementGuideOptions): { html: string; compactHtml: string; rows: ValueRow[] } {
+export function buildSettlementGuide(c: BusinessDocContext, o: SettlementGuideOptions): { html: string; rows: ValueRow[] } {
   const s = c.calc.settlement;
   const d = c.deal;
   const buyer = addresseeOf(partiesOf(d, "buyer"));
@@ -246,7 +240,7 @@ export function defaultSellerCosts(c: BusinessDocContext): { label: string; amou
 }
 
 /** 残金決済のご案内(売主様)。残代金+精算金(−敷金承継)−諸費用=当日のお受取額。 */
-export function buildSellerSettlementGuide(c: BusinessDocContext, o: SellerGuideOptions): { html: string; compactHtml: string; rows: ValueRow[] } {
+export function buildSellerSettlementGuide(c: BusinessDocContext, o: SellerGuideOptions): { html: string; rows: ValueRow[] } {
   const s = c.calc.settlement;
   const d = c.deal;
   const seller = addresseeOf(partiesOf(d, "seller"));

@@ -7,7 +7,7 @@ import type { BASE_PROPERTY_KINDS } from "../../constants";
 import { html } from "../html";
 import { checklistPayDefault } from "../../payments";
 import { documentHtml } from "../layout";
-import { honorNamesOf, DASH, dateJa, dateTimeJa, headTable, money, partiesOf, propertyLabel, type BusinessDocContext, type Choice, type ValueRow } from "./common";
+import { honorNamesOf, DASH, dateJa, dateTimeJa, headTable2, money, partiesOf, propertyLabel, type BusinessDocContext, type Choice, type ValueRow } from "./common";
 
 const payEntrySchema = z.object({
   method: z.enum(Object.keys(CHECKLIST_PAY_METHODS) as [ChecklistPayMethod, ...ChecklistPayMethod[]]),
@@ -141,7 +141,7 @@ export function buildChecklistDoc(phase: ChecklistPhase, c: BusinessDocContext, 
   const body = html`
 <h1>${title}</h1>
 <div class="right">${dateJa(c.today)}</div>
-${headTable(head)}
+${headTable2(head, ["物件", "司法書士", "登記の注意"])}
 ${prepare.length ? html`<h2>${CHECKLIST_GROUPS.prepare}</h2>
 <table><tr><th>項目</th><th style="width:12mm">営業</th><th style="width:12mm">業務</th><th style="width:34%">注意事項</th></tr>
 ${prepare.map((i) => html`<tr><td>${i.label}</td>${box}${box}<td>${i.note ?? ""}</td></tr>`)}</table>` : null}
@@ -151,7 +151,7 @@ ${bring.map((i) => html`<tr><td>${i.label}</td><td class="num">${i.amount ? mone
 ${receive.length ? html`<h2>${CHECKLIST_GROUPS.receive}</h2>
 <table><tr><th>項目</th><th style="width:12mm">確認</th><th style="width:28%">注意事項</th><th style="width:24%">メモ</th></tr>
 ${receive.map((i) => html`<tr><td>${i.label}</td>${confirmBox(i)}<td>${i.note ?? ""}</td><td></td></tr>`)}</table>` : null}
-<table style="margin-top:6mm"><tr><th style="width:33%">営業担当</th><th style="width:33%">業務担当</th><th>承認</th></tr>
+<table style="margin-top:4mm"><tr><th style="width:33%">営業担当</th><th style="width:33%">業務担当</th><th>承認</th></tr>
 <tr><td style="height:16mm"></td><td></td><td></td></tr></table>`;
 
   const rows: ValueRow[] = [

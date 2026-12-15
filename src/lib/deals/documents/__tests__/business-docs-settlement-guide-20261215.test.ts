@@ -180,12 +180,13 @@ describe("契約時に受け取った仲介手数料(金額・費用のタブ)",
 });
 
 describe("1ページに収める並べ方(この2種類だけ)", () => {
-  it("この2種類だけの class(sg)・詰めた形(sg tight)も作る・9pt 未満にしない", () => {
+  it("この2種類だけの class(sg)・字の大きさは普通の書類と同じ(小さくするのは2ページになるときだけ・2026-12-15 発注者)", () => {
     for (const [key, o] of [["settlement_guide", BUYER_O], ["settlement_guide_seller", SELLER_O]] as const) {
-      const out = doc(key).build(ctx(), o);
+      const out = doc(key).build(ctx(), o) as { html: string; compactHtml?: string };
       expect(out.html).toContain('<div class="sg">');
-      expect(out.compactHtml).toContain('<div class="sg tight">');
-      for (const m of (out.compactHtml ?? "").matchAll(/\.sg[^{]*\{[^}]*font-size:\s*([\d.]+)pt/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(9);
+      expect(out.compactHtml).toBeUndefined();
+      expect(out.html).not.toContain("sg tight");
+      expect(out.html).not.toMatch(/\.sg[^{]*\{[^}]*font-size/);
     }
     // ほかの書類には付けない
     expect(doc("settlement_guide_parties").build(ctx(), doc("settlement_guide_parties").defaults(ctx()).values).html).not.toContain('class="sg');

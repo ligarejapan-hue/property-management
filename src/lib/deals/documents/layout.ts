@@ -29,7 +29,32 @@ tr.total th, tr.total td { font-weight: bold; background: #f9fafb; }
 .company .logo { display: block; margin: 0 0 1.5mm auto; max-height: 14mm; max-width: 50mm; height: auto; width: auto; }
 .greeting, .remarks { white-space: pre-wrap; margin: 3mm 0; }
 .remarks { font-size: 8.5pt; color: #333; }
+.doc.fit1 { font-size: 9pt; line-height: 1.35; }
+.doc.fit1 h1 { font-size: 14pt; margin-bottom: 2mm; }
+.doc.fit1 h2 { font-size: 10pt; margin: 2mm 0 0.8mm; }
+.doc.fit1 th, .doc.fit1 td { padding: 0.5mm 1.5mm; }
+.doc.fit1 .company { margin-top: 3mm; }
+.doc.fit2 { font-size: 8.5pt; line-height: 1.25; }
+.doc.fit2 h1 { font-size: 13pt; margin-bottom: 1.5mm; }
+.doc.fit2 h2 { font-size: 9.5pt; margin: 1.5mm 0 0.5mm; }
+.doc.fit2 th, .doc.fit2 td { padding: 0.3mm 1.5mm; }
+.doc.fit2 .company { margin-top: 2mm; }
 `;
+
+/**
+ * 1ページに収めるための詰め方の段(2026-12-15 発注者「すべての書類に共通して2ページになるときだけ文字を小さく」)。
+ * 0=普通(字の大きさは変えない)・1=9pt・2=8.5pt(社内用の書類だけ)。発行の道が普通の形で PDF を作り、2ページなら段を上げて作り直す。
+ */
+export type FitLevel = 0 | 1 | 2;
+/** 1ページだけの書類で試す段(お客様に渡す書類は 9pt まで・社内用は 8.5pt まで・2026-12-15 発注者)。 */
+export const fitLevelsOf = (internal: boolean): FitLevel[] => (internal ? [0, 1, 2] : [0, 1]);
+/** documentHtml の HTML を、段 level の詰め方にする(.doc に class を足すだけ・中身は変えない)。 */
+export function fitDocumentHtml(doc: string, level: FitLevel): string {
+  if (level === 0) return doc;
+  const from = '<body><div class="doc">';
+  if (!doc.includes(from)) return doc;
+  return doc.replace(from, `<body><div class="doc fit${level}">`);
+}
 
 /** 書類に埋め込めるロゴの形(PNG・JPEG の data: の URL)。それ以外は出さない(外の URL を読ませない)。 */
 const LOGO_DATA_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;

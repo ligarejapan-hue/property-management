@@ -333,39 +333,49 @@ describe("業務書類の発行(段5a)", () => {
     expect(files.size).toBe(0);
     expect(pm.dealDocument.create).not.toHaveBeenCalled();
   });
-  it("精算書: 1枚に収まれば1回で作る・2ページ以上なら計算明細を2枚目に回して作り直す", async () => {
-    expect((await POST(json("POST", { docType: "settlement_statement", version: 3 }), ctx)).status).toBe(201);
-    expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(1);
-    (renderHtmlToPdfDocument as Fn).mockClear();
-    (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from("%PDF /Type /Pages /Type /Page /Type /Page"));
-    expect((await POST(json("POST", { docType: "settlement_statement", version: 3 }), ctx)).status).toBe(201);
-    expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(2);
-    expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain("計算明細");
-  });
-  it("残金決済のご案内は1ページだけ: 入らなければ1段詰めた形で作り直し、それでも2ページなら発行しない(2026-12-15 発注者)", async () => {
-    const TWO = "%PDF /Type /Pages /Type /Page /Type /Page";
-    for (const docType of ["settlement_guide", "settlement_guide_seller"]) {
-      const options = docType === "settlement_guide" ? { payee: null, belongings: null } : { costs: [], receiveTo: null, belongings: null };
+  // 1ページだけの書類: 普通の形 → 2ページなら字を小さく(9pt)→ 社内用はさらに 8.5pt。それでも2ページなら発行しない(2026-12-15 発注者)。
+  const TWO = "%PDF /Type /Pages /Type /Page /Type /Page";
+  const ONE_PAGE_CASES = [
+    { docType: "settlement_statement", options: undefined, internal: false },
+    { docType: "settlement_guide", options: { payee: null, belongings: null }, internal: false },
+    { docType: "settlement_guide_seller", options: { costs: [], receiveTo: null, belongings: null }, internal: false },
+    { docType: "checklist_contract", options: { pay: {} }, internal: true },
+  ];
+  for (const { docType, options, internal } of ONE_PAGE_CASES) {
+    it(`${docType}: 1枚なら1回で作る・2ページになるときだけ字を小さくして作り直す・入らなければ発行しない`, async () => {
+      const post = () => POST(json("POST", { docType, version: 3, ...(options ? { options } : {}) }), ctx);
       (renderHtmlToPdfDocument as Fn).mockClear();
-      expect((await POST(json("POST", { docType, version: 3, options }), ctx)).status).toBe(201);
+      expect((await post()).status).toBe(201);
       expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(1);
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[0][0]).toContain('<body><div class="doc">');
+      // 普通の形が2ページ → 9pt で1枚
       (renderHtmlToPdfDocument as Fn).mockClear();
       (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
-      expect((await POST(json("POST", { docType, version: 3, options }), ctx)).status).toBe(201);
+      expect((await post()).status).toBe(201);
       expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(2);
-      expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain('class="sg tight"');
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain('<body><div class="doc fit1">');
+      // どの段でも2ページ → 社内用は 8.5pt まで試してから断る・お客様に渡す書類は 9pt まで
       (renderHtmlToPdfDocument as Fn).mockClear();
       (pm.dealDocument.create as Fn).mockClear();
       const before = files.size;
-      (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO)).mockResolvedValueOnce(Buffer.from(TWO));
-      const res = await POST(json("POST", { docType, version: 3, options }), ctx);
+      for (let i = 0; i < (internal ? 3 : 2); i++) (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+      const res = await post();
       expect(res.status).toBe(422);
       const body = await res.json();
       expect(body.error.code).toBe("DOC_TOO_LONG");
       expect(body.error.message).toContain("1ページに入りません");
+      expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(internal ? 3 : 2);
+      if (internal) expect((renderHtmlToPdfDocument as Fn).mock.calls[2][0]).toContain('<body><div class="doc fit2">');
       expect(files.size).toBe(before);
       expect(pm.dealDocument.create).not.toHaveBeenCalled();
-    }
+    });
+  }
+  it("1ページだけでない書類(媒介契約書)は2ページでもそのまま作る", async () => {
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+    const res = await POST(json("POST", { docType: "mediation", version: 3, options: { kind: "exclusive", requestKind: "sale" } }), ctx);
+    expect(res.status).toBe(201);
+    expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(1);
   });
   it("媒介契約書は型と依頼の内容ごとに版を数え、題名に出す(両手の取引の売却用と購入用)", async () => {
     const res = await POST(json("POST", { docType: "mediation", version: 3, options: { kind: "exclusive", requestKind: "purchase" } }), ctx);

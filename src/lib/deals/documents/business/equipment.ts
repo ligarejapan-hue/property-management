@@ -19,7 +19,7 @@ const CSS = `.equip th,.equip td{font-size:8.5pt;padding:.8mm 1.5mm}
 .blank{display:inline-block;min-width:18mm;border-bottom:1px solid #333;height:1em;vertical-align:bottom}
 .blank.long{min-width:40mm}
 .notes p,.guide p{white-space:pre-wrap;margin:1.5mm 0}
-.sign td{height:12mm;vertical-align:bottom}
+.sign td{height:12mm;vertical-align:bottom}.sign th,.sign td{border:none;background:none}.sign td:nth-child(2){border-bottom:1px solid #333}
 .page{page-break-before:always}`;
 
 const kindOf = (o: FormValues): EquipmentKind => (o.kind === "unit" ? "unit" : "house");

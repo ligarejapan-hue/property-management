@@ -246,13 +246,16 @@ describe("取引完了確認書", () => {
     expect(out.rows).toContainEqual({ label: "売主", value: "架空 一郎<i>" });
     expect(out.rows).toContainEqual({ label: "お引き渡し完了したもの", value: "鍵\n登記識別情報" });
     // 登録した住所・氏名とは別に、手書きの署名の空欄を当事者ごとに出す(@codex)
-    expect(out.html.match(/<td class="sign-blank">署名<\/td>/g)?.length).toBe(2);
-    expect(doc(C).build(ctx({ ...deal, parties: [] }), { handover: null }).html.match(/<td class="sign-blank">署名<\/td>/g)?.length).toBe(2);
-    // 横判でも押せる広さ(2026-11-24 発注者): 署名 75mm×28mm・印 22mm。仲介業者の欄も同じ広さ
-    expect(out.html).toContain(".sign-blank{width:75mm;height:28mm;");
-    expect(out.html).toContain(".seal-blank{width:22mm;height:28mm;");
-    expect(out.html).toContain('<td class="sign-blank-co"></td><td class="seal-blank">印</td>');
-    expect(out.html.match(/<td class="seal-blank">印<\/td>/g)?.length).toBe(3);
+    const SIGN = /<td class="sign-line" colspan="2"><div><span class="lab">署名<\/span><span class="ln"><\/span><span>印<\/span><\/div><\/td>/g;
+    expect(out.html.match(SIGN)?.length).toBe(2);
+    expect(doc(C).build(ctx({ ...deal, parties: [] }), { handover: null }).html.match(SIGN)?.length).toBe(2);
+    // 箱をやめて下線(2026-12-15 発注者)。線の上は横判も押せる高さ 19mm・幅 88mm
+    expect(out.html).toContain(".sign-line div{display:flex;align-items:flex-end;gap:2mm;height:19mm}");
+    expect(out.html).toContain("table.signs td.sign-line{width:88mm;");
+    expect(out.html).not.toContain("sign-blank");
+    // 仲介業者は署名・押印の欄に入れず、司法書士と同じ下の表に載せるだけ(2026-12-15 発注者「仲介業者の署名捺印欄は不要」)
+    expect(out.html).toMatch(/<th style="width:16%">仲介業者<\/th><td>架空県架空市3-3 架空不動産株式会社/);
+    expect(out.html.split('<table class="signs">')[1].split("</table>")[0]).not.toContain("仲介業者");
     // 仲介でない取引(買取再販)には仲介業者の欄を出さない
     expect(doc(C).build(ctx(), { handover: null }).html).not.toContain("仲介業者");
   });

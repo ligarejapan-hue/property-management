@@ -64,7 +64,7 @@ export const optionalYenToSend = (v: unknown) => { const t = yenText(v).replace(
 /** 諸費用の行が出せる形か(項目名があり、金額が 0 以上の整数)。 */
 const costRowOk = (r: CostRow) => r.label.trim() !== "" && /^\d{1,13}$/.test(r.amount.replace(/,/g, ""));
 
-/** 売主の当事者が出す手付金・残金の領収書で、空欄で出る部分の知らせ(発行は止めない・2026-11-05 発注者)。 */
+/** 領収書で空欄で出る部分の知らせ(発行は止めない・2026-11-05 発注者)。精算金・自社発行も同じひな形なので出す(2026-12-15)。 */
 export function PartyReceiptNotes({ notes }: { notes: string[] }) {
   if (!notes.length) return null;
   return (
@@ -422,7 +422,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
         )}
         {receipt && doc.issuers && (
           <>
-            {issuer && values.issuer !== "self" && <PartyReceiptNotes notes={(choices.partyNotes ?? []).map((n) => n.label)} />}
+            {issuer && <PartyReceiptNotes notes={(choices.partyNotes ?? []).map((n) => n.label)} />}
             {doc.issuers.length > 0 && (
               <Field label="発行者(受け取る人)">
                 <select aria-label="発行者" value={str(values.issuer)} onChange={(e) => set("issuer", e.target.value)} className={inputCls}>
