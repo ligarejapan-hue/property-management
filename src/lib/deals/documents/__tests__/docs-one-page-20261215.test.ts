@@ -7,6 +7,7 @@ import { SELLER_SURVEY_FORM } from "../forms/seller-survey";
 import { emptyFormValues } from "../forms/values";
 import { html } from "../html";
 import { BUSINESS_DOCS } from "../registry";
+import { BREAKDOWN_MAX, BREAKDOWN_SEE_STATEMENT, breakdownShown } from "../business/receipts";
 
 const src = (f: string) => readFileSync(join(process.cwd(), "src/lib/deals/documents/business", f), "utf8");
 
@@ -68,5 +69,17 @@ describe("署名・押印の欄は箱ではなく下線(2026-12-15 発注者「�
   it("領収書: 署名・押印は下線(箱の rc-sign は無い)", () => {
     expect(src("receipts.ts")).toContain(".rc-sign { display: flex; align-items: flex-end;");
     expect(src("receipts.ts")).not.toContain(".rc-sign { border:");
+  });
+});
+
+describe("精算金領収書の内訳が長いとき(@codex: 枠の位置が決まった形ははみ出しても2ページにならない)", () => {
+  it(`${BREAKDOWN_MAX} 字までは全部・超えたら「精算書のとおり」`, () => {
+    expect(breakdownShown(null)).toBeNull();
+    expect(breakdownShown("あ".repeat(BREAKDOWN_MAX))).toBe("あ".repeat(BREAKDOWN_MAX));
+    expect(breakdownShown("あ".repeat(BREAKDOWN_MAX + 1))).toBe(BREAKDOWN_SEE_STATEMENT);
+  });
+  it("ひな形は入りきらないと隠さずに伸ばす(overflow:hidden と高さの固定をやめた)", () => {
+    expect(src("receipts.ts")).not.toContain("overflow: hidden");
+    expect(src("receipts.ts")).toContain(".doc { position: relative; width: 210mm; min-height: 296mm;");
   });
 });

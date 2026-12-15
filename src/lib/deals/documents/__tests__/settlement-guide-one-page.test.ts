@@ -15,6 +15,7 @@ import type { BusinessDocContext } from "../business/common";
 import { BUSINESS_DOCS, businessDocOf } from "../registry";
 import { fitDocumentHtml, fitLevelsOf } from "../layout";
 import { POA_MATTERS } from "../business/power-of-attorney";
+import { BREAKDOWN_MAX } from "../business/receipts";
 
 const rateRows: RateTableRow[] = INITIAL_RATE_TABLES.map((t) => ({
   kind: t.kind, validFrom: new Date(`${t.validFrom}T00:00:00Z`), validTo: t.validTo ? new Date(`${t.validTo}T00:00:00Z`) : null, content: t.content,
@@ -155,4 +156,24 @@ describe("1ページだけの書類がみな1枚に入る(実際の PDF)", () =>
     // 法人の売主の属性調査書は2枚(個人のときは1枚)
     expect(items.filter((it) => it.key === "seller_survey").map((it) => it.maxPages)).toEqual([1, 1, 2]);
   }, 300_000);
+});
+
+/** 領収書は枠の位置が決まった形。入りきらないときは隠さずに2ページになる=発行の道が断れる(@codex)。 */
+describe("領収書: 入りきらないと2ページになる(実際の PDF)", () => {
+  const rc = (d: DealView, key = "settlement_receipt") => {
+    const c = ctx(d, { company: COMPANY } as Partial<BusinessDocContext>);
+    return doc(key).build(c, { ...doc(key).defaults(c).values, exempt: "no", receivedOn: "2026-06-30" }).html;
+  };
+  // 内訳が上限ちょうど近く(その他の行で長い名前)
+  const label = (i: number) => `精算の項目その${i}`.padEnd(10, "あ");
+  const others = Array.from({ length: 7 }, (_, i) => ({ label: label(i), sellerToBuyer: 0, buyerToSeller: 1_000 }));
+  const longBreakdown: DealView = { ...SAMPLE, settlementTerms: { ...SAMPLE.settlementTerms, others } };
+  const longPlace = (n: number) => "架空県架空市架空町".repeat(n).slice(0, 300);
+  it.skipIf(!CAN_RENDER)("上限近くの内訳・普通の所在地なら1ページ/所在地と地番が上限いっぱいなら2ページ(=断れる)", async () => {
+    const shown = rc(longBreakdown).match(/<span>内訳<\/span><span>([^<]*)<\/span>/)?.[1] ?? "";
+    expect(shown.length).toBeGreaterThan(BREAKDOWN_MAX - 40);
+    expect(shown.length).toBeLessThanOrEqual(BREAKDOWN_MAX);
+    const land = { ...SAMPLE, propertyKind: "land", hasOc: false, leases: [], propertySnapshot: { ...SAMPLE.propertySnapshot, address: longPlace(40), lotNumber: longPlace(40) } } as DealView;
+    expect(await pagesOf([rc(longBreakdown), rc(SAMPLE, "deposit_receipt"), rc(land, "deposit_receipt")])).toEqual([1, 1, 2]);
+  }, 120_000);
 });

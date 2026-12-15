@@ -92,6 +92,14 @@ export function needsExemptDecision(kind: ReceiptKind, c: BusinessDocContext, is
   return sides ? partiesOf(c.deal, sides.receiver).some((p) => p.id === issuer && !p.isSelf && p.partyType === "individual") : false;
 }
 
+/**
+ * 紙面に出す内訳。ひな形は枠の位置が決まっていて、長い内訳ははみ出しても2ページにならない(発行の道のページ数では気づけない・@codex)。
+ * BREAKDOWN_MAX 字を超えたら「精算書のとおり」だけにする(Excel の行には全部の名前を入れる)。
+ */
+export const BREAKDOWN_MAX = 120;
+export const BREAKDOWN_SEE_STATEMENT = "精算書のとおり";
+export const breakdownShown = (b: string | null): string | null => (b && b.length > BREAKDOWN_MAX ? BREAKDOWN_SEE_STATEMENT : b);
+
 /** 西暦の YYYY-MM-DD → 和暦(令和・平成・昭和。1年は「元年」)。 */
 export function warekiJa(ymd: string): string {
   const y = Number(ymd.slice(0, 4));
@@ -123,11 +131,12 @@ export function partyReceiptNotes(_kind: ReceiptKind, c: BusinessDocContext): st
 
 const PARTY_CSS = `
 @page { size: A4 portrait; margin: 0; }
-.doc { position: relative; width: 210mm; height: 296mm; margin: 0 auto; padding: 0; overflow: hidden; }
-@media screen { .doc { padding: 0; min-height: 0; } }
+/* 入りきらないときは隠さずに縦へ伸ばす=2ページになり、発行の道が断れる(@codex)。 */
+.doc { position: relative; width: 210mm; min-height: 296mm; margin: 0 auto; padding: 25mm; box-sizing: border-box; }
+@media screen { .doc { padding: 25mm; min-height: 296mm; } }
 .rc-outer { position: absolute; inset: 12mm; border: 1mm double #000; }
 .rc-inner { position: absolute; inset: 15mm; border: 0.3mm solid #000; }
-.rc-body { position: absolute; inset: 25mm; font-size: 11pt; color: #000; }
+.rc-body { position: relative; min-height: 246mm; display: flex; flex-direction: column; font-size: 11pt; color: #000; }
 .rc-top { text-align: right; font-size: 10.5pt; }
 .rc-title { font-size: 26pt; letter-spacing: .6em; text-indent: .6em; margin: 12mm 0 10mm; }
 .rc-to { display: flex; justify-content: space-between; width: 110mm; border-bottom: 0.4mm solid #000; font-size: 16pt; padding: 0 2mm 1mm; }
@@ -135,7 +144,7 @@ const PARTY_CSS = `
 .rc-body p { margin: 0 0 3mm; }
 .rc-ki { text-align: center; font-size: 12pt; margin: 8mm 0 4mm; }
 .rc-k { display: inline-block; width: 18mm; }
-.rc-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; }
+.rc-bottom { margin-top: auto; padding-top: 4mm; display: flex; justify-content: space-between; align-items: flex-end; }
 .rc-stamp { width: 30mm; height: 36mm; border: 0.3mm solid #000; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 9pt; padding: 2mm; }
 .rc-issuer { width: 95mm; position: relative; }
 .rc-issuer .seal { position: absolute; right: 0; bottom: 0; max-height: 24mm; max-width: 24mm; height: auto; width: auto; }
@@ -152,7 +161,7 @@ const PARTY_CSS = `
  */
 function buildDecoratedReceipt(
   kind: ReceiptKind, c: BusinessDocContext, o: ReceiptOptions,
-  a: { amount: number; payer: string | null; stamp: number | null; exempt: boolean; issuer: Issuer; breakdown: string | null },
+  a: { amount: number; payer: string | null; stamp: number | null; exempt: boolean; issuer: Issuer; breakdown: string | null; shownBreakdown: string | null },
 ): { html: string; rows: ValueRow[]; issuerLabel: string } {
   const def = RECEIPT_KINDS[kind];
   const contractOn = c.deal.contractAt ? warekiJa(jstDateString(new Date(c.deal.contractAt))) : null;
@@ -189,7 +198,7 @@ ${a.issuer.party.partyType === "corporation" && a.issuer.party.representative ? 
 <p>${tadashi}</p>
 <p>上記の金額を正に領収いたしました。</p>
 <div class="rc-ki">記</div>
-${a.breakdown ? html`<p class="rc-k2"><span>内訳</span><span>${a.breakdown}</span></p>` : null}
+${a.shownBreakdown ? html`<p class="rc-k2"><span>内訳</span><span>${a.shownBreakdown}</span></p>` : null}
 <p><span class="rc-k">${prop.label}</span>${shown}</p>
 <div class="rc-bottom">
 <div class="rc-stamp">${a.stamp === null ? "収入印紙" : a.stamp === 0 ? stampNone : html`収入印紙<br>${yen(a.stamp)}円`}</div>
@@ -228,5 +237,5 @@ export function buildReceipt(kind: ReceiptKind, c: BusinessDocContext, o: Receip
   const breakdown = kind === "settlement_receipt"
     ? [...new Set(c.calc.settlement.rows.map((r) => (r.key === "propertyTaxLand" || r.key === "propertyTaxBuilding" ? "固定資産税・都市計画税" : r.label)))].join("・")
     : null;
-  return buildDecoratedReceipt(kind, c, o, { amount, payer, stamp, exempt, issuer, breakdown });
+  return buildDecoratedReceipt(kind, c, o, { amount, payer, stamp, exempt, issuer, breakdown, shownBreakdown: breakdownShown(breakdown) });
 }
