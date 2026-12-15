@@ -80,7 +80,10 @@ export default function DealMoneyPanel({
       return;
     }
     // 「有」なのに額が無い・総額より多いときは保存しない。受け取る相手でない側(取引態様を変えた)の値は今のまま残す。
-    const incl = brokerageInclOf(nextOverrides.brokerageFee ?? calc?.brokerage?.computedExcl ?? null, taxRateBp);
+    // 画面で比べられるのは、手で直した手数料か、保存済みの売買価格・特例のままのときだけ(手数料の表は画面に無い)。
+    // 売買価格・特例を変えた保存は、保存の道が保存後の値で計算し直して比べる(@codex P2)。
+    const sameBasis = nextOverrides.brokerageFee !== undefined || (parseYen(price) === deal.price && costs.lowCostSpecial === deal.costs.lowCostSpecial);
+    const incl = sameBasis ? brokerageInclOf(nextOverrides.brokerageFee ?? calc?.brokerage?.computedExcl ?? null, taxRateBp) : null;
     const paidOut: Record<BrokerageSide, number | null> = { seller: deal.costs.brokeragePaid?.seller ?? null, buyer: deal.costs.brokeragePaid?.buyer ?? null };
     for (const side of paidSides) {
       const f = paid[side];

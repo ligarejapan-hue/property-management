@@ -26,6 +26,9 @@ import { dealParcelOptions, readTargetParcels } from "@/lib/deals/target-parcels
 import { withMailbox } from "@/lib/deals/mailbox";
 import { withDeliveryBox } from "@/lib/deals/delivery-box";
 import { withDealKeys } from "@/lib/deals/deal-keys";
+import { brokeragePaidOverOf } from "@/lib/deals/brokerage-paid";
+import { computeDealCalc } from "@/lib/deals/calc/deal-calc";
+import { jstDateString } from "@/lib/deals/datetime";
 
 type Ctx = { params: Promise<{ id: string }> };
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -143,6 +146,21 @@ export async function PATCH(request: Request, ctx: Ctx) {
       }
       const res = await tx.deal.updateMany({ where: { id, version }, data: { ...data, version: { increment: 1 } } });
       if (res.count === 0) throw new ApiError(409, DEAL_VERSION_CONFLICT_MESSAGE, "VERSION_CONFLICT");
+      // 契約時に受け取った仲介手数料は、保存した後の売買価格・特例・手で直した手数料で計算した額(税込)を超えたら保存しない
+      // (金額・費用タブの保存=costs を送る保存だけで見る・@codex P2)。超えていれば取引の行の書き込みごと戻す。
+      const paidSent = patch.costs?.brokeragePaid;
+      if (paidSent && (paidSent.seller !== null || paidSent.buyer !== null)) {
+        const saved = await tx.deal.findUnique({ where: { id }, select: DEAL_DETAIL_SELECT });
+        if (saved) {
+          const view = toDealView(saved);
+          const [rateRows, settings] = await Promise.all([tx.dealRateTable.findMany(), loadDealSettings()]);
+          const over = brokeragePaidOverOf(view, computeDealCalc(view, rateRows, settings.propertyKinds, jstDateString(new Date())));
+          if (over) {
+            const who = over.side === "seller" ? "売主から" : "買主から";
+            throw new ApiError(422, `契約時に受け取った仲介手数料(${who})が、仲介手数料(税込 ${over.total.toLocaleString("ja-JP")}円)より多いです。保存していません。`, "BROKERAGE_PAID_OVER");
+          }
+        }
+      }
       if (statusChanges && patch.status) await syncDealDocRetention(tx, id, cur.status, patch.status);
       // 段取りの自動の完了は「変わったとき」だけ(完了を取り消した項目を、ほかの保存で戻さない)。
       event = {

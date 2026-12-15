@@ -41,3 +41,16 @@ export function customerBadgeOf(d: Pick<DealView, "businessType" | "tradeSide">,
   if (d.businessType !== "brokerage" || !d.tradeSide || (role !== "seller" && role !== "buyer")) return null;
   return receivesBrokerageFrom(d, role) ? "ours" : "theirs";
 }
+
+/**
+ * 契約時に受け取った額が仲介手数料(税込)より多い相手(最初の1つ)。保存した後の値で計算した calc と比べる(@codex P2:
+ * 画面は保存前の売買価格・特例で手数料の表を引けないため、保存の道で止める)。総額が出ない取引は比べない。
+ */
+export function brokeragePaidOverOf(d: DealView, calc: DealCalc): { side: BrokerageSide; paid: number; total: number } | null {
+  for (const side of ["seller", "buyer"] as const) {
+    const paid = brokeragePaidOf(d, side);
+    const total = calc.brokerage?.incl ?? null;
+    if (paid !== null && total !== null && paid > total) return { side, paid, total };
+  }
+  return null;
+}
