@@ -34,15 +34,21 @@ tr.total th, tr.total td { font-weight: bold; background: #f9fafb; }
 /** 書類に埋め込めるロゴの形(PNG・JPEG の data: の URL)。それ以外は出さない(外の URL を読ませない)。 */
 const LOGO_DATA_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
-/** 会社欄。ロゴは取引の設定で登録したもの(縦横比は保ったまま、枠の中に収める)。 */
-export function companyBlock(c: CompanyProfile, logo?: string | null): SafeHtml {
+/**
+ * 会社欄。ロゴは取引の設定で登録したもの(縦横比は保ったまま、枠の中に収める)。
+ * joinContact=住所と TEL・FAX を1行に(残金決済のご案内を1ページに収める・2026-12-15。ほかの書類は今のまま)。
+ */
+export function companyBlock(c: CompanyProfile, logo?: string | null, opts: { joinContact?: boolean } = {}): SafeHtml {
   const tel = [c.tel && `TEL ${c.tel}`, c.fax && `FAX ${c.fax}`].filter(Boolean).join(" / ");
+  const contact = opts.joinContact
+    ? html`${[c.address, tel].some(Boolean) ? html`<div>${[c.address, tel].filter(Boolean).join(" / ")}</div>` : null}`
+    : html`${c.address ? html`<div>${c.address}</div>` : null}
+${tel ? html`<div>${tel}</div>` : null}`;
   return html`<div class="company">
 ${logo && LOGO_DATA_URI.test(logo) ? html`<img class="logo" src="${logo}" alt="">` : null}
 <div class="name">${c.nameJa}</div>
 ${c.license ? html`<div>${c.license}</div>` : null}
-${c.address ? html`<div>${c.address}</div>` : null}
-${tel ? html`<div>${tel}</div>` : null}
+${contact}
 </div>`;
 }
 

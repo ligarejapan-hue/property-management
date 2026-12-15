@@ -103,7 +103,7 @@ export async function POST(request: Request, ctx: Ctx) {
     const businessDoc = businessDocOf(docType);
     // 担当者の名前は業務書類(書類確認書の頭)にだけ使う。
     // 書類の種類ごとに、保存済みの入力 → 計算と HTML → Excel を作る(保存・版・後片付けは共通)。
-    let built: { variant: string; inputs: object; calc: object; html: string; compactHtml?: string; xlsx: () => Promise<Buffer> };
+    let built: { variant: string; inputs: object; calc: object; html: string; compactHtml?: string; onePageMessage?: string; xlsx: () => Promise<Buffer> };
     let docRegistry: BusinessDocContext["registry"];
     if (businessDoc) {
       const bctx: BusinessDocContext = {
@@ -130,7 +130,7 @@ export async function POST(request: Request, ctx: Ctx) {
         throw e;
       }
       built = {
-        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, compactHtml: out.compactHtml,
+        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, compactHtml: out.compactHtml, onePageMessage: businessDoc.onePageMessage,
         xlsx: () => buildValuesXlsx({ title: businessDoc.label, dealNo: deal.dealNo, issuedOn: today, rows: out.rows, issuerName: out.issuerName ?? company.nameJa }),
       };
     } else if (docType === "business_plan") {
@@ -154,6 +154,8 @@ export async function POST(request: Request, ctx: Ctx) {
     let pdf = await renderHtmlToPdfDocument(built.html);
     // 精算書: 1枚に収まらなければ、計算の過程を2枚目に回した形で作り直す(段5の読み替え 6)。
     if (built.compactHtml && pdfPageCount(pdf) > 1) pdf = await renderHtmlToPdfDocument(built.compactHtml);
+    // 1ページだけの書類(残金決済のご案内)は、詰めた形でも 2 ページなら出さない(2026-12-15 発注者「2ページにはしない」)。保存の前に断る。
+    if (built.onePageMessage && pdfPageCount(pdf) > 1) throw new ApiError(422, built.onePageMessage, "DOC_TOO_LONG");
     const xlsx = await built.xlsx();
     const { variant, inputs, calc } = built;
     const fileBaseName = dealDocumentBaseName(deal.dealNo, docType, variant, today);

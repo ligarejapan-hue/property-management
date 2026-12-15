@@ -14,6 +14,7 @@ import { useDraftAutosave, useDraftExists, useRestoredDraft } from "@/hooks/use-
 import { DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
 import { dealDocumentDraftKey, parseDealDocumentDraft, sameAsInitial, type DealDocumentDraft } from "@/lib/drafts/screens/deal-document";
 import { CHECKLIST_TEXT_MAX } from "@/lib/deals/checklist";
+import { BELONGINGS_LINES_MAX, SELLER_COST_ROWS_MAX, lineCount } from "@/lib/deals/documents/business/settlement-guide-limits";
 import { dealsApi, dealDocumentFileUrl, DealApiError, errorText, type AvailableDocument } from "@/lib/deals/client";
 import { useIssueCrosscheck } from "./use-issue-crosscheck";
 import { MEDIATION_GUIDE_KEYS, defaultMediationGuides } from "@/lib/deals/documents/mediation-guides";
@@ -98,6 +99,16 @@ export function BelongingsAddNotice({ lines, onAdd }: { lines: string[]; onAdd: 
       <p>今の当事者では{lines.map((l) => `「${l}」`).join("")}も初めの値に入ります。</p>
       <Button variant="secondary" size="sm" onClick={onAdd}>足す</Button>
     </div>
+  );
+}
+
+/** 仲介手数料のお支払い先の欄(残金決済のご案内の買主様・売主様・2026-12-15)。 */
+function BrokeragePayeeField({ value, onChange }: { value: unknown; onChange: (v: string | null) => void }) {
+  return (
+    <Field label="仲介手数料のお支払い先">
+      <textarea value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value || null)} maxLength={300} rows={2} aria-label="仲介手数料のお支払い先" className={inputCls} />
+      <span className="mt-0.5 block text-xs text-gray-500">初めは「お金の受け渡し」の仲介手数料の払い方と口座が入ります。空にすると「(当日までにご案内いたします)」と出します。</span>
+    </Field>
   );
 }
 
@@ -286,6 +297,19 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
   const registrationFee = values.registrationFee === undefined ? doc.defaults.registrationFee : values.registrationFee;
   const cancellationNotice = (values.cancellationNotice === undefined ? doc.defaults.cancellationNotice : values.cancellationNotice) === true;
   const costRows = costRowsOf(values.costs);
+  // 残金決済のご案内(買主様・売主様)は1ページだけ(2026-12-15 発注者「2ページにはしない」)。上限を超えたら出せない。
+  const settlementGuide = doc.docType === "settlement_guide" || doc.docType === "settlement_guide_seller";
+  const tooMany = settlementGuide
+    ? [
+      ...(doc.docType === "settlement_guide_seller" && costRows.length > SELLER_COST_ROWS_MAX
+        ? [`諸費用は${SELLER_COST_ROWS_MAX}行までです(今 ${costRows.length}行)。同じ種類の費用を1行にまとめてください。`] : []),
+      ...(lineCount(str(values.belongings)) > BELONGINGS_LINES_MAX
+        ? [`お持ちいただくものは${BELONGINGS_LINES_MAX}行までです(今 ${lineCount(str(values.belongings))}行)。`] : []),
+    ]
+    : [];
+  // 仲介手数料のお支払い先: 当社がこの相手から受け取る取引だけ欄を出す(初めの値に入っているときだけ)。前の版の控えに無ければ初めの値。
+  const showBrokeragePayee = settlementGuide && "brokeragePayee" in doc.defaults;
+  const brokeragePayee = values.brokeragePayee === undefined ? doc.defaults.brokeragePayee : values.brokeragePayee;
   // 委任状は委任する事項が1つ以上になるまで発行できない(サーバーも 422)。鍵受領書は書きかけの行(番号だけで本数が無いなど)があるうちは出せない。
   // 準備チェックリストは種類を選ぶまで出せない(押せない条件と、出す前の確認の一言で同じものを使う)。
   const needsKind = doc.docType === "prep_checklist" && !str(values.kind);
@@ -293,6 +317,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
     || (doc.docType === "key_receipt" && !keyRows.every(keyRowOk))
     || (doc.docType === "settlement_guide_seller" && !costRows.every(costRowOk))
     || (doc.docType === "settlement_guide" && !optionalYenOk(registrationFee))
+    || tooMany.length > 0
     || needsKind;
   const setCost = (i: number, patch: Partial<CostRow>) => set("costs", costRows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const setKey = (i: number, patch: Partial<KeyRow>) => set("keys", keyRows.map((k, j) => (j === i ? { ...k, ...patch } : k)));
@@ -330,9 +355,12 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
             : doc.docType === "landlord_change_notice"
               ? { ...values, changeOn: str(values.changeOn) || null }
               : doc.docType === "settlement_guide_seller"
-                ? { ...values, costs: costRows.map((r) => ({ label: r.label.trim(), amount: Number(r.amount.replace(/,/g, "")) })), cancellationNotice }
+                ? {
+                  ...values, costs: costRows.map((r) => ({ label: r.label.trim(), amount: Number(r.amount.replace(/,/g, "")) })), cancellationNotice,
+                  ...(showBrokeragePayee ? { brokeragePayee: brokeragePayee ?? null } : {}),
+                }
                 : doc.docType === "settlement_guide"
-                  ? { ...values, registrationFee: optionalYenToSend(registrationFee) }
+                  ? { ...values, registrationFee: optionalYenToSend(registrationFee), ...(showBrokeragePayee ? { brokeragePayee: brokeragePayee ?? null } : {}) }
                 : CHECKLISTS.has(doc.docType)
                   ? { ...values, pay: Object.fromEntries(Object.entries(pay).map(([k, v]) => [k, payEntriesToSend(payEntriesOf(v))])) }
                   : values;
@@ -486,7 +514,8 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
                 <span className="text-sm">円</span>
               </div>
             </Field>
-            <p className="text-xs text-gray-500">登記費用は「決済時のお支払額」には入れず、別の表で出します。金額があれば、合わせた「当日ご用意いただく金額の合計」も出します。</p>
+            <p className="text-xs text-gray-500">登記費用は「決済時のお支払額」には入れず、別の表で出します。「当日ご用意いただく金額の合計」には、決済時のお支払額に登記費用と仲介手数料の当日分(当社が買主様から受け取る取引だけ)を足して出します。</p>
+            {showBrokeragePayee && <BrokeragePayeeField value={brokeragePayee} onChange={(v) => set("brokeragePayee", v)} />}
             <Field label="お振込先">
               <textarea value={str(values.payee)} onChange={(e) => set("payee", e.target.value || null)} maxLength={300} rows={2} aria-label="お振込先" className={inputCls} />
             </Field>
@@ -509,7 +538,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
                   </Button>
                 </div>
               ))}
-              {costRows.length < 30 && (
+              {costRows.length < SELLER_COST_ROWS_MAX && (
                 <Button variant="secondary" size="sm" onClick={() => set("costs", [...costRows, { label: "", amount: "" }])}>
                   <Plus className="h-4 w-4" />
                   諸費用の行を足す
@@ -523,6 +552,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
                 <span className="block text-xs text-gray-500">謄本に抵当権などが残っているか、取引の費用に抹消費用があると、初めからチェックが入ります。金額は、諸費用に「抹消」を含む行があればその金額、無ければ「司法書士よりご案内」と出します。</span>
               </span>
             </label>
+            {showBrokeragePayee && <BrokeragePayeeField value={brokeragePayee} onChange={(v) => set("brokeragePayee", v)} />}
             <Field label="お受け取りの口座(空なら「当日までにお知らせください」)">
               <textarea value={str(values.receiveTo)} onChange={(e) => set("receiveTo", e.target.value || null)} maxLength={300} rows={2} aria-label="お受け取りの口座" className={inputCls} />
             </Field>
@@ -531,6 +561,12 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
             </Field>
             <p className="text-xs text-gray-500">残代金+精算金−諸費用=当日のお受取額を出します。</p>
           </>
+        )}
+        {tooMany.length > 0 && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200" role="alert">
+            <p className="font-medium">このままでは1ページに入りません(残金決済のご案内は1ページで出します)。</p>
+            <ul className="mt-1 list-disc pl-5">{tooMany.map((m) => <li key={m}>{m}</li>)}</ul>
+          </div>
         )}
         {doc.docType === "settlement_guide_parties" && (
           <>

@@ -3,7 +3,7 @@ import type { BusinessDocContext, ValueRow } from "./business/common";
 import { partiesOf, type Choice } from "./business/common";
 import { buildSettlementStatement } from "./business/settlement-statement";
 import {
-  DEFAULT_BELONGINGS, buildSellerSettlementGuide, buildSettlementGuide, defaultCancellationNotice, defaultPayee, defaultReceiveTo, defaultSellerBelongings, defaultSellerCosts,
+  DEFAULT_BELONGINGS, buildSellerSettlementGuide, buildSettlementGuide, defaultBrokeragePayee, defaultCancellationNotice, defaultPayee, defaultReceiveTo, defaultSellerBelongings, defaultSellerCosts,
   sellerGuideOptionsSchema, settlementGuideOptionsSchema,
 } from "./business/settlement-guide";
 import {
@@ -78,6 +78,10 @@ export interface BusinessDocDef {
   options: z.ZodType<Record<string, unknown>>;
   /** 発行のときに選ぶものの初期値と選べる値(画面に渡す)。 */
   defaults(c: BusinessDocContext): { values: Record<string, unknown>; issuers?: IssuerChoice[]; choices?: Record<string, Choice[]> };
+  /**
+   * 1ページだけの書類(2026-12-15 発注者「2ページにはしない」)。compactHtml でも 2 ページ以上なら発行しない(この文で断る)。
+   */
+  onePageMessage?: string;
   /** 組み立て。html = PDF にするもの。compactHtml があれば、html が 2 ページ以上のときにそちらで作り直す。 */
   build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; compactHtml?: string; rows: ValueRow[]; issuerName?: string };
 }
@@ -88,6 +92,14 @@ const disclosureOptionsSchema = formValuesSchema(DISCLOSURE_FORM);
 const equipmentOptionsSchema = formValuesSchema(EQUIPMENT_FORM);
 const need = (pairs: [string, unknown][]) => pairs.filter(([, v]) => v === null || v === undefined || v === "").map(([k]) => k);
 const hasParty = (c: BusinessDocContext, role: "seller" | "buyer") => (partiesOf(c.deal, role).length ? "ok" : null);
+/** 仲介の取引で取引態様が空=当社の顧客が分からない=仲介手数料を載せない(出す前の確認で知らせる・2026-12-15)。 */
+const needTradeSide = (c: BusinessDocContext): [string, unknown][] => (c.deal.businessType === "brokerage" ? [["取引態様", c.deal.tradeSide]] : []);
+/** お支払い先の初期値は、当社がその相手から仲介手数料を受け取るときだけ渡す(無ければ小窓に欄を出さない)。 */
+const brokeragePayeeDefault = (c: BusinessDocContext, side: "seller" | "buyer") => {
+  const v = defaultBrokeragePayee(c, side);
+  return v === null ? {} : { brokeragePayee: v };
+};
+const ONE_PAGE_MESSAGE = "1ページに入りません。諸費用の行・お持ちいただくもの・振込先の文を短くしてから、もう一度出してください";
 
 /** 賃借人のいる部屋が無ければ、お知らせ・調査書は組み立てられない(空のページになる)。 */
 const needTenants = (c: BusinessDocContext) => (occupiedLeases(c).length ? [] : ["賃借人(賃貸条件)"]);
@@ -246,11 +258,14 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     group: "settlement",
     applies: () => true,
     missing: (c) => need([
-      ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["買主", hasParty(c, "buyer")],
+      ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["買主", hasParty(c, "buyer")], ...needTradeSide(c),
     ]),
     blocking: () => [],
+    onePageMessage: ONE_PAGE_MESSAGE,
     options: settlementGuideOptionsSchema as z.ZodType<Record<string, unknown>>,
-    defaults: (c) => ({ values: { payee: defaultPayee(c), belongings: DEFAULT_BELONGINGS, registrationFee: c.deal.costs.registrationFee ?? null } }),
+    defaults: (c) => ({
+      values: { payee: defaultPayee(c), belongings: DEFAULT_BELONGINGS, registrationFee: c.deal.costs.registrationFee ?? null, ...brokeragePayeeDefault(c, "buyer") },
+    }),
     build: (c, o) => buildSettlementGuide(c, settlementGuideOptionsSchema.parse(o)),
   },
   {
@@ -259,12 +274,16 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     group: "settlement",
     applies: () => true,
     missing: (c) => need([
-      ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["売主", hasParty(c, "seller")],
+      ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["売主", hasParty(c, "seller")], ...needTradeSide(c),
     ]),
     blocking: () => [],
+    onePageMessage: ONE_PAGE_MESSAGE,
     options: sellerGuideOptionsSchema as z.ZodType<Record<string, unknown>>,
     defaults: (c) => ({
-      values: { costs: defaultSellerCosts(c), receiveTo: defaultReceiveTo(c), belongings: defaultSellerBelongings(c), cancellationNotice: defaultCancellationNotice(c) },
+      values: {
+        costs: defaultSellerCosts(c), receiveTo: defaultReceiveTo(c), belongings: defaultSellerBelongings(c), cancellationNotice: defaultCancellationNotice(c),
+        ...brokeragePayeeDefault(c, "seller"),
+      },
     }),
     build: (c, o) => buildSellerSettlementGuide(c, sellerGuideOptionsSchema.parse(o)),
   },

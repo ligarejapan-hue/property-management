@@ -10,6 +10,7 @@ import { dealsApi, DealApiError, errorText, type DealOptions } from "@/lib/deals
 import { EMPTY_PARTY_FORM, partyBodyFromForm, partyFormFromView, type PartyForm } from "@/lib/deals/forms";
 import type { DealPartyView, DealView } from "@/lib/deals/view";
 import { DEAL_PARTY_ROLE_LABELS, DEAL_PARTY_TYPE_LABELS } from "@/lib/deals/constants";
+import { customerBadgeOf } from "@/lib/deals/brokerage-paid";
 
 const conflictText = (e: unknown) =>
   e instanceof DealApiError && e.code === "VERSION_CONFLICT"
@@ -82,7 +83,10 @@ export default function DealPartiesPanel({
           {deal.parties.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
               <span className="w-16 text-xs text-gray-500">{DEAL_PARTY_ROLE_LABELS[p.role as keyof typeof DEAL_PARTY_ROLE_LABELS] ?? p.role}</span>
-              <span className="flex-1">{p.name}{p.shareNum && p.shareDen ? `(持分 ${p.shareNum}/${p.shareDen})` : ""}</span>
+              <span className="flex-1">
+                {p.name}{p.shareNum && p.shareDen ? `(持分 ${p.shareNum}/${p.shareDen})` : ""}
+                <CustomerBadge kind={customerBadgeOf(deal, p.role)} />
+              </span>
               <Button variant="ghost" size="sm" onClick={() => open(p)}>直す</Button>
               <Button variant="ghost" size="sm" onClick={() => setDeleting(p)}>
                 <Trash2 className="h-4 w-4" />
@@ -176,4 +180,15 @@ export default function DealPartiesPanel({
       )}
     </div>
   );
+}
+
+/**
+ * 当社の顧客/他社の顧客の札(2026-12-15 発注者・案X)。取引態様から出す表示だけ(押せない・入れる所は取引態様の1か所)。
+ * 仲介の取引で取引態様が入っている売主・買主にだけ出す。
+ */
+function CustomerBadge({ kind }: { kind: "ours" | "theirs" | null }) {
+  if (!kind) return null;
+  return kind === "ours"
+    ? <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">当社の顧客</span>
+    : <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400">他社の顧客</span>;
 }

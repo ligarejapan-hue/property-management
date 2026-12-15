@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Calculator, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { receivesBrokerageFrom, type BrokerageSide } from "@/lib/deals/brokerage-paid";
 import { Field, FreeYenField, OverrideField, YenInput, inputCls } from "./form-parts";
 import { BROKERAGE_QUICK_OPTIONS, brokerageInclOf, brokerageQuick, type BrokerageQuickMode } from "@/lib/deals/calc/brokerage";
 import { stampNote } from "@/lib/deals/calc/stamp";
@@ -18,6 +20,12 @@ const conflictText = (e: unknown) =>
     ? "ほかの人が先に更新しました。画面を読み込み直してから、もう一度入力してください。"
     : errorText(e);
 const s = (n: number | null) => (n === null ? "" : String(n));
+const SIDE_LABEL: Record<BrokerageSide, string> = { seller: "売主から", buyer: "買主から" };
+type PaidForm = Record<BrokerageSide, { on: boolean; amount: string }>;
+const paidFormOf = (c: Costs): PaidForm => {
+  const one = (v: number | null | undefined) => ({ on: v !== null && v !== undefined, amount: v === null || v === undefined ? "" : String(v) });
+  return { seller: one(c.brokeragePaid?.seller), buyer: one(c.brokeragePaid?.buyer) };
+};
 /** 金額・費用(設計 §5)。計算の値は保存したあとの計算結果(サーバー)を出す。 */
 export default function DealMoneyPanel({
   deal, calc, onSaved, property = null,
@@ -35,6 +43,9 @@ export default function DealMoneyPanel({
   const [others, setOthers] = useState(() => deal.costs.others.map((o) => textify(o, ["amount"] as const)));
   const [fees, setFees] = useState({ registrationFee: s(deal.costs.registrationFee), cancellationFee: s(deal.costs.cancellationFee), surveyFee: s(deal.costs.surveyFee) });
   const [overrides, setOverrides] = useState<Overrides>(deal.overrides);
+  // 契約時に受け取った仲介手数料(2026-12-15 発注者)。受け取る相手(当社の顧客=取引態様)ごとにスイッチと金額。
+  const [paid, setPaid] = useState<PaidForm>(() => paidFormOf(deal.costs));
+  const paidSides = (["seller", "buyer"] as const).filter((side) => receivesBrokerageFrom(deal, side));
   const [saving, setSaving] = useState(false);
   // 手で直す欄で読めない文字が入っている欄の名前(@codex 2巡目)。1つでもあれば保存しない。
   const [badOverrides, setBadOverrides] = useState<string[]>([]);
@@ -68,6 +79,18 @@ export default function DealMoneyPanel({
       setError(`${bad.join("・")}は数字で入れてください(例 30000000)。保存していません。`);
       return;
     }
+    // 「有」なのに額が無い・総額より多いときは保存しない。受け取る相手でない側(取引態様を変えた)の値は今のまま残す。
+    const incl = brokerageInclOf(nextOverrides.brokerageFee ?? calc?.brokerage?.computedExcl ?? null, taxRateBp);
+    const paidOut: Record<BrokerageSide, number | null> = { seller: deal.costs.brokeragePaid?.seller ?? null, buyer: deal.costs.brokeragePaid?.buyer ?? null };
+    for (const side of paidSides) {
+      const f = paid[side];
+      if (!f.on) { paidOut[side] = null; continue; }
+      const v = parseYen(f.amount);
+      const name = `契約時に受け取った仲介手数料(${SIDE_LABEL[side]})`;
+      if (v === null) { setError(`${name}の額を数字で入れてください。保存していません。`); return; }
+      if (incl !== null && v > incl) { setError(`${name}が、仲介手数料(税込 ${yenText(incl)}円)より多いです。保存していません。`); return; }
+      paidOut[side] = v;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -78,6 +101,7 @@ export default function DealMoneyPanel({
           ...costs,
           registrationFee: parseYen(fees.registrationFee), cancellationFee: parseYen(fees.cancellationFee), surveyFee: parseYen(fees.surveyFee),
           others: parsedOthers.map((p) => p.value).filter((o) => o.label.trim() !== ""),
+          brokeragePaid: paidOut,
         },
         // ほかのタブ(精算)の上書きは、今の保存済みの値を残す(最終レビュー I-2)。
         overrides: mergeOverrides(deal.overrides, nextOverrides, MONEY_OVERRIDE_KEYS),
@@ -171,6 +195,31 @@ export default function DealMoneyPanel({
           <input type="checkbox" checked={costs.lowCostSpecial} onChange={(e) => setCosts((c) => ({ ...c, lowCostSpecial: e.target.checked }))} />
           低廉な空家等の特例(800万円以下は上限30万円＋税)
         </label>
+        {paidSides.length > 0 && (
+          <div className="space-y-3 border-t border-gray-200 pt-3 dark:border-gray-800">
+            {paidSides.map((side) => {
+              const f = paid[side];
+              const v = f.on ? parseYen(f.amount) : 0;
+              const due = brokerageIncl === null || v === null ? null : Math.max(0, brokerageIncl - v);
+              return (
+                <div key={side} className="space-y-1.5">
+                  <p className="text-sm font-medium text-gray-700 dark:text-gray-300">契約時に受け取った仲介手数料({SIDE_LABEL[side]})</p>
+                  <Switch checked={f.on} onChange={(on) => setPaid((p) => ({ ...p, [side]: { ...p[side], on } }))} label={`契約時に受け取った仲介手数料(${SIDE_LABEL[side]})の有無`} />
+                  {f.on && (
+                    <Field label="受け取った額(税込)">
+                      <YenInput label={`契約時に受け取った仲介手数料(${SIDE_LABEL[side]})`} value={f.amount} onChange={(amount) => setPaid((p) => ({ ...p, [side]: { ...p[side], amount } }))} />
+                    </Field>
+                  )}
+                  <p className="text-xs text-gray-500">
+                    決済時に受け取る額: <b className="tabular-nums">{due === null ? "—" : `${yenText(due)}円`}</b>
+                    {f.on && due !== null && brokerageIncl !== null && v !== null && `(${yenText(brokerageIncl)}円−${yenText(v)}円)`}
+                  </p>
+                </div>
+              );
+            })}
+            <p className="text-xs text-gray-500">決済時に受け取る額は、「お金の受け渡し」の仲介手数料の行と、残金決済のご案内に入ります。「無」で保存すると、受け取った額は消えます。受け取る相手は「基本情報」の取引態様で決まります(売主側=売主・買主側=買主・両手=両方)。</p>
+          </div>
+        )}
       </section>
 
 
