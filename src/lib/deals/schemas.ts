@@ -147,6 +147,11 @@ export const costsSchema = z.object({
   others: z.array(otherCostSchema).max(20),
   /** 低廉な空家等の特例(依頼書 3.1)。 */
   lowCostSpecial: z.boolean(),
+  /**
+   * 契約時に受け取った仲介手数料(税込・2026-12-15 発注者)。相手ごとに null=無・数=有(その額)。
+   * 決済時にもらう額=税込の総額−この額(src/lib/deals/brokerage-paid.ts)。前の取引には無い=省略可。
+   */
+  brokeragePaid: z.object({ seller: yenInt.nullable(), buyer: yenInt.nullable() }).strict().optional(),
 }).strict();
 export type Costs = z.output<typeof costsSchema>;
 export const DEFAULT_COSTS: Costs = {

@@ -342,6 +342,31 @@ describe("業務書類の発行(段5a)", () => {
     expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(2);
     expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain("計算明細");
   });
+  it("残金決済のご案内は1ページだけ: 入らなければ1段詰めた形で作り直し、それでも2ページなら発行しない(2026-12-15 発注者)", async () => {
+    const TWO = "%PDF /Type /Pages /Type /Page /Type /Page";
+    for (const docType of ["settlement_guide", "settlement_guide_seller"]) {
+      const options = docType === "settlement_guide" ? { payee: null, belongings: null } : { costs: [], receiveTo: null, belongings: null };
+      (renderHtmlToPdfDocument as Fn).mockClear();
+      expect((await POST(json("POST", { docType, version: 3, options }), ctx)).status).toBe(201);
+      expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(1);
+      (renderHtmlToPdfDocument as Fn).mockClear();
+      (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+      expect((await POST(json("POST", { docType, version: 3, options }), ctx)).status).toBe(201);
+      expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(2);
+      expect((renderHtmlToPdfDocument as Fn).mock.calls[1][0]).toContain('class="sg tight"');
+      (renderHtmlToPdfDocument as Fn).mockClear();
+      (pm.dealDocument.create as Fn).mockClear();
+      const before = files.size;
+      (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO)).mockResolvedValueOnce(Buffer.from(TWO));
+      const res = await POST(json("POST", { docType, version: 3, options }), ctx);
+      expect(res.status).toBe(422);
+      const body = await res.json();
+      expect(body.error.code).toBe("DOC_TOO_LONG");
+      expect(body.error.message).toContain("1ページに入りません");
+      expect(files.size).toBe(before);
+      expect(pm.dealDocument.create).not.toHaveBeenCalled();
+    }
+  });
   it("媒介契約書は型と依頼の内容ごとに版を数え、題名に出す(両手の取引の売却用と購入用)", async () => {
     const res = await POST(json("POST", { docType: "mediation", version: 3, options: { kind: "exclusive", requestKind: "purchase" } }), ctx);
     expect(res.status).toBe(201);

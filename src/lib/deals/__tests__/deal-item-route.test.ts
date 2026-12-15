@@ -17,6 +17,7 @@ vi.mock("@/lib/prisma", () => {
     dealDocFile: { updateMany: vi.fn(async () => ({ count: 0 })) },
     $queryRaw: vi.fn(async () => [{ id: "locked" }]),
     dealSettings: { findUnique: vi.fn(async () => null) },
+    dealRateTable: { findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn(async () => ({ isActive: true })) },
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
@@ -28,7 +29,8 @@ import { getApiSession, getUserPermissions } from "@/lib/api-helpers";
 import { jsonRequest as json, DEAL_ID, PROP_ID, USER_ID, DEAL_PERMS } from "./route-mocks";
 import { DEFAULT_FUNDING_INPUTS } from "../funding-schema";
 import { DEFAULT_BUSINESS_INPUTS } from "../business-schema";
-import { DEFAULT_TERMS } from "../schemas";
+import { DEFAULT_COSTS, DEFAULT_TERMS } from "../schemas";
+import { INITIAL_RATE_TABLES } from "../rate-tables";
 import { GET, PATCH } from "../../../app/api/deals/[id]/route";
 import { POST as REFRESH } from "../../../app/api/deals/[id]/refresh-property/route";
 import { POST as TARGET } from "../../../app/api/deals/[id]/target-parcels/route";
@@ -41,6 +43,7 @@ const pm = prismaMock as never as {
   dealDocFile: { updateMany: Fn };
   $queryRaw: Fn;
   user: { findUnique: Fn };
+  dealRateTable: { findMany: Fn };
 };
 const ctx = { params: Promise.resolve({ id: DEAL_ID }) };
 const detailRow = {
@@ -558,5 +561,35 @@ describe("この取引の土地・建物(2026-11-06 3回目)", () => {
     await REFRESH(json("POST", { version: 3 }), ctx);
     const snap = pm.deal.updateMany.mock.calls[0][0].data.propertySnapshot;
     expect(snap).toMatchObject({ lotNumber: null, buildingNumber: "架空町二丁目 1番2" });
+  });
+});
+
+describe("PATCH: 契約時に受け取った仲介手数料は、保存後の値で計算した仲介手数料(税込)まで(@codex P2)", () => {
+  const rates = INITIAL_RATE_TABLES.map((t) => ({
+    kind: t.kind, validFrom: new Date(`${t.validFrom}T00:00:00Z`), validTo: t.validTo ? new Date(`${t.validTo}T00:00:00Z`) : null, content: t.content,
+  }));
+  const costs = (seller: number | null) => ({ ...DEFAULT_COSTS, brokeragePaid: { seller, buyer: null } });
+  // 1回目=今の行・2回目=保存した後の行(売買価格を 1,000万円に下げた=仲介手数料(税込)は 396,000円)
+  const afterSave = (price: number, seller: number | null) => {
+    pm.deal.findUnique.mockReset();
+    pm.deal.findUnique.mockResolvedValueOnce(detailRow).mockResolvedValue({ ...detailRow, price: BigInt(price), costs: costs(seller) });
+  };
+  beforeEach(() => pm.dealRateTable.findMany.mockResolvedValue(rates));
+  it("売買価格を下げて受取額が手数料を超えたら 422(行の書き込みごと戻す)", async () => {
+    afterSave(10_000_000, 528_000);
+    const res = await PATCH(json("PATCH", { version: 3, price: 10_000_000, costs: costs(528_000) }), ctx);
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error.code).toBe("BROKERAGE_PAID_OVER");
+    expect(body.error.message).toContain("売主から");
+    expect(body.error.message).toContain("396,000円");
+  });
+  it("手数料の範囲なら保存する・受取が無ければ計算しない", async () => {
+    afterSave(10_000_000, 396_000);
+    expect((await PATCH(json("PATCH", { version: 3, price: 10_000_000, costs: costs(396_000) }), ctx)).status).toBe(200);
+    pm.dealRateTable.findMany.mockClear();
+    afterSave(10_000_000, null);
+    expect((await PATCH(json("PATCH", { version: 3, price: 10_000_000, costs: costs(null) }), ctx)).status).toBe(200);
+    expect(pm.dealRateTable.findMany).not.toHaveBeenCalled();
   });
 });

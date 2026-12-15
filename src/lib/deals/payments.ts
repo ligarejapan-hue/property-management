@@ -15,6 +15,7 @@ import {
 } from "./schemas";
 import type { DealCalc } from "./calc/deal-calc";
 import type { DealView } from "./view";
+import { brokerageDueOf, type BrokerageSide } from "./brokerage-paid";
 
 export const PAYMENT_METHOD_LABELS = { transfer: "振込", cash: "現金", with_balance: "残金と一緒に", undecided: "未定" } as const;
 
@@ -105,9 +106,15 @@ export function paymentRows(d: DealView, calc: DealCalc | null): PaymentRow[] {
   if (d.costs.cancellationFee) rows.push(fixed("cancellation", "抹消費用", seller.name, "司法書士", false, d.costs.cancellationFee));
   if (d.costs.surveyFee) rows.push(fixed("survey", "測量費", seller.name, "測量の会社", false, d.costs.surveyFee));
   if (d.businessType === "brokerage") {
-    const fee = calc?.brokerage?.incl ?? null;
-    if (d.tradeSide === "seller" || d.tradeSide === "both") rows.push(fixed("brokerageSeller", "仲介手数料(売主)", seller.name, SELF, true, fee));
-    if (d.tradeSide === "buyer" || d.tradeSide === "both") rows.push(fixed("brokerageBuyer", "仲介手数料(買主)", buyer.name, SELF, true, fee));
+    // 金額=決済時にもらう額(契約時に受け取った分を除く・2026-12-15 発注者)。受け取った分があれば名前に添える。
+    const push = (key: "brokerageSeller" | "brokerageBuyer", side: BrokerageSide, who: string, from: string) => {
+      const due = brokerageDueOf(d, calc, side);
+      if (!due) return;
+      const label = due.paid ? `仲介手数料(${who}・契約時の受取分を除く)` : `仲介手数料(${who})`;
+      rows.push(fixed(key, label, from, SELF, true, due.due));
+    };
+    push("brokerageSeller", "seller", "売主", seller.name);
+    push("brokerageBuyer", "buyer", "買主", buyer.name);
   } else if (d.businessType === "resale") {
     // 買取再販(当社が売主か買主)は、相手方の仲介会社に当社が払う(2026-11-18 発注者「仲介手数料が入っていない」)。
     // 仲介会社を通さない直接の取引もあるので、仲介会社の名前か手で入れた手数料(0円以外)があるときだけ出す
@@ -249,6 +256,23 @@ export function balancePayeeText(d: DealView, calc: DealCalc, selfAccount: BankA
   return net.direction === "sellerToBuyer"
     ? `${text}\n(残代金から精算金を差し引いた ${yen(pay)}をお振込みください)`
     : `${text}\n(残代金と精算金を合わせて ${yen(pay)}をお振込みください)`;
+}
+
+/** 仲介手数料のお支払い先が決まっていないときの文。 */
+export const BROKERAGE_PAYEE_UNDECIDED = "(当日までにご案内いたします)";
+
+/**
+ * 残金決済のご案内の「仲介手数料のお支払い先」の初期値(2026-12-15 発注者)。「お金の受け渡し」の仲介手数料の行から作る:
+ * 振込=口座(空なら取引の設定の自社の口座)・現金=現金で・未定や口座が出せない=当日までにご案内。
+ * 当社がこの相手から受け取らない(行が無い)なら null=書類に出さない。
+ */
+export function brokeragePayeeText(d: DealView, calc: DealCalc | null, selfAccount: BankAccount, side: BrokerageSide): string | null {
+  const rows = paymentRows(d, calc);
+  const row = rows.find((r) => r.key === (side === "seller" ? "brokerageSeller" : "brokerageBuyer"));
+  if (!row) return null;
+  if (row.entry.method === "cash") return "現金でお支払いください(お振込みは不要です)";
+  if (row.entry.method !== "transfer") return BROKERAGE_PAYEE_UNDECIDED;
+  return formatBankAccount(effectiveAccount(row, rows, selfAccount) ?? row.entry.account) ?? BROKERAGE_PAYEE_UNDECIDED;
 }
 
 /** 残金決済のご案内(売主様)の「お受け取りの口座」の初期値。残金が未定なら null。 */
