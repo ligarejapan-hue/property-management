@@ -28,7 +28,8 @@ export const DISCLOSURE_HEAD_TEXTS: Record<DisclosureKind, string[]> = {
   ],
 };
 
-const CSS = `.sign td{height:12mm;vertical-align:bottom}
+// 署名・押印の欄は箱にせず下線だけ(2026-12-15 発注者「署名押印欄も箱ではなく下線に統一」)。
+const CSS = `.sign td{height:12mm;vertical-align:bottom}.sign th,.sign td{border:none;background:none}.sign td:nth-child(2){border-bottom:1px solid #333}
 .guide p{white-space:pre-wrap;margin:1.5mm 0}
 .page{page-break-before:always}`;
 

@@ -4,10 +4,10 @@ import { yen } from "../../calc/format";
 import { pickRateContent } from "../../calc/deal-calc";
 import { receiptStamp } from "../../calc/stamp";
 import type { DealPartyView } from "../../view";
-import { html, type SafeHtml } from "../html";
+import { html } from "../html";
 import { documentHtml } from "../layout";
 import { jstDateString } from "../../datetime";
-import { dateJa, namesOf, partiesOf, propertyLabel, type BusinessDocContext, type ValueRow } from "./common";
+import { namesOf, partiesOf, type BusinessDocContext, type ValueRow } from "./common";
 import { NEEDS_SELLER_PARTY } from "./receipt-issuer";
 
 export const RECEIPT_KINDS = {
@@ -92,28 +92,13 @@ export function needsExemptDecision(kind: ReceiptKind, c: BusinessDocContext, is
   return sides ? partiesOf(c.deal, sides.receiver).some((p) => p.id === issuer && !p.isSelf && p.partyType === "individual") : false;
 }
 
-const BOX = "border:1px solid #333;padding:3mm;";
-
-function issuerBlock(c: BusinessDocContext, issuer: Issuer): SafeHtml {
-  if (issuer.kind === "self") {
-    const co = c.company;
-    const rep = [c.settings.representativeTitle, c.settings.representativeName].filter(Boolean).join(" ");
-    return html`<div style="position:relative;margin:8mm 0 0 auto;width:95mm;min-height:28mm">
-<div style="font-size:12pt">${co.nameJa}</div>
-${co.address ? html`<div>${co.address}</div>` : null}
-${rep ? html`<div>${rep}</div>` : null}
-${c.seal ? html`<img src="${c.seal}" alt="" style="position:absolute;right:0;top:0;max-height:24mm;max-width:24mm;height:auto;width:auto">` : null}
-</div>`;
-  }
-  // 当事者が発行するとき: 名前・住所だけ。自社の角印は付けない。署名・押印の欄は空欄(計画の読み替え 4)。
-  const p = issuer.party;
-  return html`<div style="margin:8mm 0 0 auto;width:95mm">
-<div>${p.address ?? ""}</div>
-<div style="font-size:12pt">${p.name}</div>
-${p.partyType === "corporation" && p.representative ? html`<div>${p.representative}</div>` : null}
-<div style="${BOX}margin-top:3mm;height:22mm">署名・押印</div>
-</div>`;
-}
+/**
+ * 紙面に出す内訳。ひな形は枠の位置が決まっていて、長い内訳ははみ出しても2ページにならない(発行の道のページ数では気づけない・@codex)。
+ * BREAKDOWN_MAX 字を超えたら「精算書のとおり」だけにする(Excel の行には全部の名前を入れる)。
+ */
+export const BREAKDOWN_MAX = 120;
+export const BREAKDOWN_SEE_STATEMENT = "精算書のとおり";
+export const breakdownShown = (b: string | null): string | null => (b && b.length > BREAKDOWN_MAX ? BREAKDOWN_SEE_STATEMENT : b);
 
 /** 西暦の YYYY-MM-DD → 和暦(令和・平成・昭和。1年は「元年」)。 */
 export function warekiJa(ymd: string): string {
@@ -136,11 +121,9 @@ function partyReceiptProperty(c: BusinessDocContext) {
 }
 
 /**
- * 当事者が発行する手付金・残金の領収書で、空欄で出る部分の知らせ(発行は止めない)。
- * 精算金領収書は今の書式のままなので出さない。自社発行のときは画面が出さない。
+ * 領収書で空欄で出る部分の知らせ(発行は止めない)。手付金・残金・精算金とも同じひな形(2026-12-15 発注者「精算金もそろえる」)。
  */
-export function partyReceiptNotes(kind: ReceiptKind, c: BusinessDocContext): string[] {
-  if (kind === "settlement_receipt") return [];
+export function partyReceiptNotes(_kind: ReceiptKind, c: BusinessDocContext): string[] {
   const out = c.deal.contractAt ? [] : ["契約日が未入力のため、日付は空欄で出ます"];
   for (const [name, v] of partyReceiptProperty(c).parts) if (!v) out.push(`${name}が未入力のため、空欄で出ます`);
   return out;
@@ -148,11 +131,12 @@ export function partyReceiptNotes(kind: ReceiptKind, c: BusinessDocContext): str
 
 const PARTY_CSS = `
 @page { size: A4 portrait; margin: 0; }
-.doc { position: relative; width: 210mm; height: 296mm; margin: 0 auto; padding: 0; overflow: hidden; }
-@media screen { .doc { padding: 0; min-height: 0; } }
+/* 入りきらないときは隠さずに縦へ伸ばす=2ページになり、発行の道が断れる(@codex)。 */
+.doc { position: relative; width: 210mm; min-height: 296mm; margin: 0 auto; padding: 25mm; box-sizing: border-box; }
+@media screen { .doc { padding: 25mm; min-height: 296mm; } }
 .rc-outer { position: absolute; inset: 12mm; border: 1mm double #000; }
 .rc-inner { position: absolute; inset: 15mm; border: 0.3mm solid #000; }
-.rc-body { position: absolute; inset: 25mm; font-size: 11pt; color: #000; }
+.rc-body { position: relative; min-height: 246mm; display: flex; flex-direction: column; font-size: 11pt; color: #000; }
 .rc-top { text-align: right; font-size: 10.5pt; }
 .rc-title { font-size: 26pt; letter-spacing: .6em; text-indent: .6em; margin: 12mm 0 10mm; }
 .rc-to { display: flex; justify-content: space-between; width: 110mm; border-bottom: 0.4mm solid #000; font-size: 16pt; padding: 0 2mm 1mm; }
@@ -160,27 +144,51 @@ const PARTY_CSS = `
 .rc-body p { margin: 0 0 3mm; }
 .rc-ki { text-align: center; font-size: 12pt; margin: 8mm 0 4mm; }
 .rc-k { display: inline-block; width: 18mm; }
-.rc-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; }
+.rc-bottom { margin-top: auto; padding-top: 4mm; display: flex; justify-content: space-between; align-items: flex-end; }
 .rc-stamp { width: 30mm; height: 36mm; border: 0.3mm solid #000; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 9pt; padding: 2mm; }
-.rc-issuer { width: 95mm; }
+.rc-issuer { width: 95mm; position: relative; }
+.rc-issuer .seal { position: absolute; right: 0; bottom: 0; max-height: 24mm; max-width: 24mm; height: auto; width: auto; }
+.rc-k2 { display: flex; } .rc-k2 > span:first-child { flex: 0 0 18mm; }
 .rc-issuer .name { font-size: 13pt; }
-.rc-sign { border: 0.3mm solid #000; padding: 2mm 3mm; margin-top: 3mm; height: 22mm; font-size: 9pt; }
+.rc-sign { display: flex; align-items: flex-end; gap: 2mm; height: 16mm; margin-top: 3mm; font-size: 9pt; }
+.rc-sign .ln { flex: 1; border-bottom: 0.3mm solid #000; }
 `;
 
-/** 手付金・残金の領収書(売主の当事者が発行・A4縦・黒一色・2026-11-05 発注者の見本)。 */
-function buildPartyReceipt(
-  kind: ReceiptKind, c: BusinessDocContext, o: ReceiptOptions, a: { amount: number; payer: string | null; stamp: number | null; exempt: boolean; party: DealPartyView },
+/**
+ * 領収書(A4縦・黒一色・2026-11-05 発注者の見本のひな形)。手付金・残金・精算金とも同じひな形(2026-12-15 発注者「精算金もそろえる」)。
+ * 当事者が発行=名前・住所と署名・押印の下線(2026-12-15 発注者「署名押印欄も箱ではなく下線に」)。自社が発行=会社名・住所・代表者と角印。
+ * 精算金は「記」の下に内訳(項目の名前だけ)。
+ */
+function buildDecoratedReceipt(
+  kind: ReceiptKind, c: BusinessDocContext, o: ReceiptOptions,
+  a: { amount: number; payer: string | null; stamp: number | null; exempt: boolean; issuer: Issuer; breakdown: string | null; shownBreakdown: string | null },
 ): { html: string; rows: ValueRow[]; issuerLabel: string } {
   const def = RECEIPT_KINDS[kind];
   const contractOn = c.deal.contractAt ? warekiJa(jstDateString(new Date(c.deal.contractAt))) : null;
   // 受領日も和暦(但し書きの契約日とそろえる・2026-11-05 発注者)。ほかの書類の日付は西暦のまま。
   const receivedOn = o.receivedOn ? warekiJa(o.receivedOn) : null;
-  const tadashi = `但し　${contractOn ?? BLANK_DATE}付下記記載の不動産売買契約に基づく売買代金（${def.purpose}）として`;
+  const tadashi = kind === "settlement_receipt"
+    ? `但し　${contractOn ?? BLANK_DATE}付下記記載の不動産売買契約に基づく${def.purpose}として`
+    : `但し　${contractOn ?? BLANK_DATE}付下記記載の不動産売買契約に基づく売買代金（${def.purpose}）として`;
   const prop = partyReceiptProperty(c);
   const shown = prop.parts.map(([, v]) => v || BLANK).join(prop.sep);
   const propValue = prop.parts.map(([, v]) => v).filter(Boolean).join(prop.sep) || null;
   const stampNone = a.exempt ? "非課税（営業に関しない受取書）" : "印紙 不要";
-  const p = a.party;
+  const rep = [c.settings.representativeTitle, c.settings.representativeName].filter(Boolean).join(" ");
+  const issuerHtml = a.issuer.kind === "self"
+    ? html`<div class="rc-issuer">
+<div>${c.company.address ?? ""}</div>
+<div class="name">${c.company.nameJa}</div>
+${rep ? html`<div>${rep}</div>` : null}
+${c.seal ? html`<img class="seal" src="${c.seal}" alt="">` : null}
+</div>`
+    : html`<div class="rc-issuer">
+<div>${a.issuer.party.address ?? ""}</div>
+<div class="name">${a.issuer.party.name}</div>
+${a.issuer.party.partyType === "corporation" && a.issuer.party.representative ? html`<div>${a.issuer.party.representative}</div>` : null}
+<div class="rc-sign"><span>署名・押印</span><span class="ln"></span><span>印</span></div>
+</div>`;
+  const issuerLabel = a.issuer.kind === "self" ? c.company.nameJa : a.issuer.party.name;
   const body = html`<div class="rc-outer"></div><div class="rc-inner"></div>
 <div class="rc-body">
 <div class="rc-top">${receivedOn ?? BLANK_DATE}</div>
@@ -190,25 +198,23 @@ function buildPartyReceipt(
 <p>${tadashi}</p>
 <p>上記の金額を正に領収いたしました。</p>
 <div class="rc-ki">記</div>
+${a.shownBreakdown ? html`<p class="rc-k2"><span>内訳</span><span>${a.shownBreakdown}</span></p>` : null}
 <p><span class="rc-k">${prop.label}</span>${shown}</p>
 <div class="rc-bottom">
 <div class="rc-stamp">${a.stamp === null ? "収入印紙" : a.stamp === 0 ? stampNone : html`収入印紙<br>${yen(a.stamp)}円`}</div>
-<div class="rc-issuer">
-<div>${p.address ?? ""}</div>
-<div class="name">${p.name}</div>
-${p.partyType === "corporation" && p.representative ? html`<div>${p.representative}</div>` : null}
-<div class="rc-sign">署名・押印</div>
-</div>
+${issuerHtml}
 </div>
 </div>`;
   return {
     html: documentHtml({ title: def.label, font: "mincho", body, css: PARTY_CSS }),
-    issuerLabel: p.name,
+    issuerLabel,
     rows: [
       { label: "書類", value: def.label }, { label: "宛先", value: a.payer }, { label: "金額", value: a.amount },
-      { label: "但し書き", value: tadashi }, { label: "契約日", value: contractOn }, { label: prop.label, value: propValue },
+      { label: "但し書き", value: tadashi }, { label: "契約日", value: contractOn },
+      ...(a.breakdown ? [{ label: "内訳", value: a.breakdown }] : []),
+      { label: prop.label, value: propValue },
       { label: "受領日", value: receivedOn }, { label: "収入印紙", value: a.stamp === 0 ? stampNone : a.stamp },
-      { label: "発行者", value: p.name },
+      { label: "発行者", value: issuerLabel },
     ],
   };
 }
@@ -227,33 +233,9 @@ export function buildReceipt(kind: ReceiptKind, c: BusinessDocContext, o: Receip
   const stamp = exempt ? 0 : table ? receiptStamp(amount, table, "no").tax : null;
   const sides = receiptSides(kind, c)!;
   const payer = namesOf(partiesOf(c.deal, sides.payer));
-  // 売主の当事者が出す手付金・残金は新しいひな形(2026-11-05 発注者)。精算金と自社発行は下の今の書式のまま。
-  if (kind !== "settlement_receipt" && issuer.kind === "party") return buildPartyReceipt(kind, c, o, { amount, payer, stamp, exempt, party: issuer.party });
   // 内訳は項目の名前だけ。固都税の土地・建物の行は1つの名前にまとめる(細かい内訳は精算書・2026-11-12)。
   const breakdown = kind === "settlement_receipt"
     ? [...new Set(c.calc.settlement.rows.map((r) => (r.key === "propertyTaxLand" || r.key === "propertyTaxBuilding" ? "固定資産税・都市計画税" : r.label)))].join("・")
     : null;
-  const issuerLabel = issuer.kind === "self" ? c.company.nameJa : issuer.party.name;
-  // 0円は「非課税」(個人の事業用でない売買を選んだとき)か「不要」(5万円未満など)。
-  const stampNone = exempt ? "非課税" : "印紙 不要";
-
-  const body = html`
-<h1>領収書</h1>
-<div class="meta"><div class="customer">${payer ?? ""} 様</div><div class="right">${o.receivedOn ? dateJa(o.receivedOn) : "　　年　　月　　日"}</div></div>
-<p style="${BOX}font-size:18pt;text-align:center;margin:6mm 0">金 ${yen(amount)} 円也</p>
-<p>但し、${propertyLabel(c.deal)} の売買代金のうち${def.purpose}として${breakdown ? html`(内訳: ${breakdown})` : null}</p>
-<p>上記の金額を正に領収いたしました。</p>
-<div style="${BOX}width:30mm;text-align:center;font-size:9pt">${stamp === null ? "収入印紙" : stamp === 0 ? stampNone : html`収入印紙<br>${yen(stamp)}円`}</div>
-${issuerBlock(c, issuer)}`;
-  return {
-    html: documentHtml({ title: def.label, font: "mincho", body }),
-    issuerLabel,
-    rows: [
-      { label: "書類", value: def.label }, { label: "宛先", value: payer }, { label: "金額", value: amount },
-      { label: "但し書き", value: `${propertyLabel(c.deal)} の売買代金のうち${def.purpose}として` },
-      ...(breakdown ? [{ label: "内訳", value: breakdown }] : []),
-      { label: "受領日", value: o.receivedOn }, { label: "収入印紙", value: stamp === 0 ? stampNone : stamp },
-      { label: "発行者", value: issuerLabel },
-    ],
-  };
+  return buildDecoratedReceipt(kind, c, o, { amount, payer, stamp, exempt, issuer, breakdown, shownBreakdown: breakdownShown(breakdown) });
 }

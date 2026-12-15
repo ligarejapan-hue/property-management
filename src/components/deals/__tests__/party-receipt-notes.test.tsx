@@ -14,9 +14,9 @@ describe("領収書の小窓の知らせ(2026-11-05 発注者)", () => {
   it("知らせが無ければ何も出さない", () => {
     expect(renderToStaticMarkup(<PartyReceiptNotes notes={[]} />)).toBe("");
   });
-  it("自社を発行者に選んでいる間・選べる発行者がいない間は出さない", () => {
+  it("選べる発行者がいない間は出さない・自社が発行するときも同じひな形なので出す(2026-12-15)", () => {
     const src = readFileSync(join(process.cwd(), "src/components/deals/business-docs-section.tsx"), "utf8");
-    expect(src).toContain('{issuer && values.issuer !== "self" && <PartyReceiptNotes notes={(choices.partyNotes ?? []).map((n) => n.label)} />}');
+    expect(src).toContain("{issuer && <PartyReceiptNotes notes={(choices.partyNotes ?? []).map((n) => n.label)} />}");
   });
 });
 

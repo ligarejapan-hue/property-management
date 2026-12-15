@@ -79,11 +79,12 @@ export interface BusinessDocDef {
   /** 発行のときに選ぶものの初期値と選べる値(画面に渡す)。 */
   defaults(c: BusinessDocContext): { values: Record<string, unknown>; issuers?: IssuerChoice[]; choices?: Record<string, Choice[]> };
   /**
-   * 1ページだけの書類(2026-12-15 発注者「2ページにはしない」)。compactHtml でも 2 ページ以上なら発行しない(この文で断る)。
+   * 1ページだけの書類(2026-12-15 発注者「A4 1枚に」「2ページになるときだけ文字を小さく」)。
+   * 発行の道が普通の形 → 9pt →(社内用 internal は)8.5pt の順に作り、それでも 2 ページ以上なら message で断る。
    */
-  onePageMessage?: string;
-  /** 組み立て。html = PDF にするもの。compactHtml があれば、html が 2 ページ以上のときにそちらで作り直す。 */
-  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; compactHtml?: string; rows: ValueRow[]; issuerName?: string };
+  onePage?: { message: string; internal?: boolean };
+  /** 組み立て。html = PDF にするもの(詰め方の段は発行の道が付ける)。maxPages=onePage の書類で認める枚数(既定 1・法人の属性調査書だけ 2)。 */
+  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number };
 }
 
 const emptyOptions = z.object({}).strict();
@@ -100,6 +101,8 @@ const brokeragePayeeDefault = (c: BusinessDocContext, side: "seller" | "buyer") 
   return v === null ? {} : { brokeragePayee: v };
 };
 const ONE_PAGE_MESSAGE = "1ページに入りません。諸費用の行・お持ちいただくもの・振込先の文を短くしてから、もう一度出してください";
+/** 1ページに入らないときの文(書類ごとに、何を短くすればよいか・2026-12-15 発注者「A4 1枚に」)。 */
+const tooLong = (what: string) => `1ページに入りません。${what}を短くしてから、もう一度出してください`;
 
 /** 賃借人のいる部屋が無ければ、お知らせ・調査書は組み立てられない(空のページになる)。 */
 const needTenants = (c: BusinessDocContext) => (occupiedLeases(c).length ? [] : ["賃借人(賃貸条件)"]);
@@ -113,6 +116,8 @@ function ocDef(key: string, label: string, d: Pick<BusinessDocDef, "missing" | "
 function checklistDef(phase: ChecklistPhase, key: string, label: string): BusinessDocDef {
   return {
     key, label, group: "checklist", applies: () => true,
+    // 項目は取引の設定で100個まで足せる=全部は入らない(社内用=8.5pt まで詰める)。
+    onePage: { message: tooLong("取引の設定の書類確認書の項目・注意事項"), internal: true },
     missing: (c) => checklistMissing(phase, c), blocking: () => [],
     options: checklistOptionsSchema as z.ZodType<Record<string, unknown>>,
     defaults: (c) => checklistDefaults(phase, c),
@@ -127,6 +132,7 @@ function receiptDef(kind: ReceiptKind): BusinessDocDef {
   return {
     key: kind,
     label: RECEIPT_KINDS[kind].label,
+    onePage: { message: tooLong("物件の名前・住所") },
     group: receiptGroupOf(kind),
     // 精算金は差引が 0 のときは出さない(計画の読み替え 8)。手付金・残金はいつも出す(金額が無ければ確認に出す)。
     applies: (c) => kind !== "settlement_receipt" || receiptSides(kind, c) !== null,
@@ -171,6 +177,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   },
   {
     key: "seller_survey",
+    onePage: { message: tooLong("書き込んだ文"), internal: true },
     label: SELLER_SURVEY_TITLE,
     group: "contract",
     remember: true,
@@ -185,6 +192,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   },
   {
     key: "buyer_survey",
+    onePage: { message: tooLong("書き込んだ文"), internal: true },
     label: BUYER_SURVEY_TITLE,
     group: "contract",
     remember: true,
@@ -240,6 +248,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   receiptDef("deposit_receipt"),
   {
     key: "settlement_statement",
+    onePage: { message: tooLong("精算のその他の行") },
     label: "精算書",
     group: "settlement",
     applies: () => true,
@@ -261,7 +270,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
       ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["買主", hasParty(c, "buyer")], ...needTradeSide(c),
     ]),
     blocking: () => [],
-    onePageMessage: ONE_PAGE_MESSAGE,
+    onePage: { message: ONE_PAGE_MESSAGE },
     options: settlementGuideOptionsSchema as z.ZodType<Record<string, unknown>>,
     defaults: (c) => ({
       values: { payee: defaultPayee(c), belongings: DEFAULT_BELONGINGS, registrationFee: c.deal.costs.registrationFee ?? null, ...brokeragePayeeDefault(c, "buyer") },
@@ -277,7 +286,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
       ["決済日時", c.deal.settlementAt], ["決済場所", c.deal.settlementPlace], ["売買価格", c.deal.price], ["売主", hasParty(c, "seller")], ...needTradeSide(c),
     ]),
     blocking: () => [],
-    onePageMessage: ONE_PAGE_MESSAGE,
+    onePage: { message: ONE_PAGE_MESSAGE },
     options: sellerGuideOptionsSchema as z.ZodType<Record<string, unknown>>,
     defaults: (c) => ({
       values: {
@@ -289,6 +298,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   },
   {
     key: "settlement_guide_parties",
+    onePage: { message: tooLong("宛名・当日の流れ・関係者の行") },
     label: "残金決済のご案内(他関係者用)",
     group: "settlement",
     remember: true,
@@ -303,6 +313,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   receiptDef("settlement_receipt"),
   {
     key: "completion_confirmation",
+    onePage: { message: tooLong("お引き渡し完了したものの行") },
     label: "取引完了確認書",
     group: "settlement",
     remember: true,
@@ -315,6 +326,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   },
   {
     key: "power_of_attorney",
+    onePage: { message: tooLong("その他の委任する事項") },
     label: "委任状",
     group: "other",
     applies: () => true,
@@ -332,6 +344,7 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
   },
   {
     key: "key_receipt",
+    onePage: { message: tooLong("鍵の行") },
     label: "鍵受領書",
     group: "other",
     applies: () => true,

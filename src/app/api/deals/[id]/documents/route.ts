@@ -21,6 +21,7 @@ import { businessDocOf } from "@/lib/deals/documents/registry";
 import { DocOptionError } from "@/lib/deals/documents/business/receipts";
 import { buildValuesXlsx } from "@/lib/deals/documents/business/values-xlsx";
 import { pdfPageCount } from "@/lib/deals/documents/business/pdf-pages";
+import { fitDocumentHtml, fitLevelsOf } from "@/lib/deals/documents/layout";
 import type { BusinessDocContext } from "@/lib/deals/documents/business/common";
 import { computeDealCalc } from "@/lib/deals/calc/deal-calc";
 import { loadDealStaffNames } from "@/lib/deals/staff-names";
@@ -103,7 +104,7 @@ export async function POST(request: Request, ctx: Ctx) {
     const businessDoc = businessDocOf(docType);
     // 担当者の名前は業務書類(書類確認書の頭)にだけ使う。
     // 書類の種類ごとに、保存済みの入力 → 計算と HTML → Excel を作る(保存・版・後片付けは共通)。
-    let built: { variant: string; inputs: object; calc: object; html: string; compactHtml?: string; onePageMessage?: string; xlsx: () => Promise<Buffer> };
+    let built: { variant: string; inputs: object; calc: object; html: string; onePage?: { message: string; internal?: boolean }; maxPages?: number; xlsx: () => Promise<Buffer> };
     let docRegistry: BusinessDocContext["registry"];
     if (businessDoc) {
       const bctx: BusinessDocContext = {
@@ -130,7 +131,7 @@ export async function POST(request: Request, ctx: Ctx) {
         throw e;
       }
       built = {
-        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, compactHtml: out.compactHtml, onePageMessage: businessDoc.onePageMessage,
+        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, onePage: businessDoc.onePage, maxPages: out.maxPages,
         xlsx: () => buildValuesXlsx({ title: businessDoc.label, dealNo: deal.dealNo, issuedOn: today, rows: out.rows, issuerName: out.issuerName ?? company.nameJa }),
       };
     } else if (docType === "business_plan") {
@@ -151,11 +152,17 @@ export async function POST(request: Request, ctx: Ctx) {
     if (!isChromiumAvailable()) {
       throw new ApiError(503, "PDF を作る仕組みが使えません(サーバーの設定)", "PDF_UNAVAILABLE");
     }
+    // 1ページだけの書類は、普通の形で 2 ページになるときだけ字を小さくして作り直す(9pt・社内用は 8.5pt まで)。
+    // それでも 2 ページなら出さない(2026-12-15 発注者「A4 1枚に」「2ページになるときだけ文字を小さく」)。保存の前に断る。
     let pdf = await renderHtmlToPdfDocument(built.html);
-    // 精算書: 1枚に収まらなければ、計算の過程を2枚目に回した形で作り直す(段5の読み替え 6)。
-    if (built.compactHtml && pdfPageCount(pdf) > 1) pdf = await renderHtmlToPdfDocument(built.compactHtml);
-    // 1ページだけの書類(残金決済のご案内)は、詰めた形でも 2 ページなら出さない(2026-12-15 発注者「2ページにはしない」)。保存の前に断る。
-    if (built.onePageMessage && pdfPageCount(pdf) > 1) throw new ApiError(422, built.onePageMessage, "DOC_TOO_LONG");
+    if (built.onePage) {
+      const maxPages = built.maxPages ?? 1;
+      for (const level of fitLevelsOf(!!built.onePage.internal).slice(1)) {
+        if (pdfPageCount(pdf) <= maxPages) break;
+        pdf = await renderHtmlToPdfDocument(fitDocumentHtml(built.html, level));
+      }
+      if (pdfPageCount(pdf) > maxPages) throw new ApiError(422, built.onePage.message, "DOC_TOO_LONG");
+    }
     const xlsx = await built.xlsx();
     const { variant, inputs, calc } = built;
     const fileBaseName = dealDocumentBaseName(deal.dealNo, docType, variant, today);

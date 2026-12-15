@@ -2,7 +2,7 @@ import { yen } from "../../calc/format";
 import type { SettlementRow } from "../../calc/settlement";
 import { html, type SafeHtml } from "../html";
 import { companyBlock, documentHtml } from "../layout";
-import { honorNamesOf, DASH, dateJa, dateTimeJa, headTable, money, partiesOf, propertyLabel, type BusinessDocContext, type ValueRow } from "./common";
+import { honorNamesOf, dateJa, dateTimeJa, headTable, money, partiesOf, propertyLabel, type BusinessDocContext, type ValueRow } from "./common";
 
 const cell = (n: number) => (n ? `${yen(n)}円` : "");
 /** 計算式の欄。手で直した行は、元の計算式を金額の根拠に見せない(@codex)。 */
@@ -53,33 +53,15 @@ ${depositLine(c, 3)}
 </table>`;
 }
 
-/** 1枚目(項目と金額と合計だけ)+2枚目「計算明細」。 */
-function compactTables(c: BusinessDocContext): { first: SafeHtml; detail: SafeHtml } {
-  const rows = rowsOf(c);
-  return {
-    first: html`<table>
-<tr><th>項目</th><th class="num">売主→買主</th><th class="num">買主→売主</th></tr>
-${rows.map((r) => html`<tr><td>${r.label}${r.note ? html`(${r.note})` : null}</td><td class="num">${cell(r.sellerToBuyer)}</td><td class="num">${cell(r.buyerToSeller)}</td></tr>`)}
-${totals(c, 1)}
-${depositLine(c, 1)}
-</table>
-<p class="notes">計算の過程は2枚目の「計算明細」をご覧ください。</p>`,
-    detail: html`<div style="page-break-before:always"><h1>計算明細</h1><table>
-<tr><th>項目</th><th>計算期間</th><th>計算式</th></tr>
-${rows.map((r) => html`<tr><td>${r.label}</td><td>${r.period ?? DASH}</td><td>${formulaOf(r) ?? DASH}</td></tr>`)}
-</table></div>`,
-  };
-}
-
 /**
- * 精算書(決済で1枚にまとめる・依頼書 4.4・計画の読み替え 6)。html=計算の過程入りの1枚の形、compactHtml=2枚目に回した形。
- * 発行の道が html で PDF を作ってページ数を数え、2ページ以上なら compactHtml で作り直す。
+ * 精算書(決済で1枚にまとめる・依頼書 4.4)。計算の過程入りの1枚の形だけ。
+ * 2ページになるときは、発行の道が字を小さくして作り直し、それでも入らなければ発行しない
+ * (2026-12-15 発注者「精算書も必ず1ページ」。前は計算明細を2枚目に回していた)。
  */
-export function buildSettlementStatement(c: BusinessDocContext): { html: string; compactHtml: string; rows: ValueRow[] } {
+export function buildSettlementStatement(c: BusinessDocContext): { html: string; rows: ValueRow[] } {
   const title = "精算書";
   const top = html`<h1>${title}</h1><div class="meta"><div></div><div class="right">作成日 ${dateJa(c.today)}</div></div>${head(c)}<h2>精算項目</h2>`;
   const tail = companyBlock(c.company, c.logo);
-  const compact = compactTables(c);
   const s = c.calc.settlement;
   const rows: ValueRow[] = [
     { label: "物件", value: propertyLabel(c.deal) }, { label: "売買価格", value: c.deal.price },
@@ -95,7 +77,6 @@ export function buildSettlementStatement(c: BusinessDocContext): { html: string;
   ];
   return {
     html: documentHtml({ title, body: html`${top}${fullTable(c)}${summary(c)}${tail}` }),
-    compactHtml: documentHtml({ title, body: html`${top}${compact.first}${summary(c)}${tail}${compact.detail}` }),
     rows,
   };
 }

@@ -73,21 +73,11 @@ describe("精算書", () => {
   it("土地には管理費の行が無い", () => {
     expect(doc("settlement_statement").build(ctx({ ...deal, propertyKind: "land" }), {}).html).not.toContain("管理費・修繕積立金等");
   });
-  it("2枚目に回す形: 1枚目に各項目の金額と合計、2枚目「計算明細」に計算式", () => {
-    const c = ctx();
-    const out = doc("settlement_statement").build(c, {});
-    const compact = out.compactHtml!;
-    const [first, second] = compact.split("page-break-before:always");
-    expect(second).toContain("計算明細");
-    for (const r of c.calc.settlement.rows) {
-      expect(first).toContain(r.label);
-      if (r.formula) {
-        expect(second).toContain(r.formula);
-        expect(first).not.toContain(r.formula);
-      }
-    }
-    expect(first).toContain("合計");
-    expect(first).toContain(c.calc.settlement.netLine);
+  it("2枚目に回す形は作らない(必ず1ページ・2026-12-15 発注者)", () => {
+    const out = doc("settlement_statement").build(ctx(), {}) as { html: string; compactHtml?: string };
+    expect(out.compactHtml).toBeUndefined();
+    expect(out.html).not.toContain("page-break-before");
+    expect(out.html).not.toContain("計算明細");
   });
 });
 
@@ -206,8 +196,8 @@ describe("領収書", () => {
     const s = c.calc.settlement;
     expect(s.net.direction).toBe("buyerToSeller");
     expect(html).toContain(`金 ${s.net.amount.toLocaleString("ja-JP")} 円也`);
-    expect(html).toContain("内訳: 固定資産税・都市計画税・管理費・修繕積立金等");
-    expect(html).toContain("架空 花子 様");
+    expect(html).toContain("<span>内訳</span><span>固定資産税・都市計画税・管理費・修繕積立金等</span>");
+    expect(html).toContain('<div class="rc-to"><span>架空 花子</span><span>様</span></div>');
   });
   describe("固都税を土地・建物ごとに入れた取引(2026-11-12)", () => {
     const item = (kind: "land" | "building", fixedTax: number, cityTax: number) => ({
@@ -225,7 +215,7 @@ describe("領収書", () => {
     });
     it("精算金領収書の内訳は固都税を1つの名前にまとめる(消費税額・登録番号は書かない)", () => {
       const { html } = doc("settlement_receipt").build(ctx(itemsDeal), { issuer: "self", exempt: null, receivedOn: null });
-      expect(html).toContain("内訳: 固定資産税・都市計画税・建物分の消費税・管理費・修繕積立金等");
+      expect(html).toContain("<span>内訳</span><span>固定資産税・都市計画税・建物分の消費税・管理費・修繕積立金等</span>");
       expect(html).not.toContain("登録番号");
     });
   });
@@ -265,7 +255,7 @@ describe("最終レビューの直し", () => {
 });
 
 describe("@codex の直し", () => {
-  it("手で直した精算額は「手で直した金額」と出し、元の計算式を根拠に見せない(1枚の形・計算明細・Excel)", () => {
+  it("手で直した精算額は「手で直した金額」と出し、元の計算式を根拠に見せない(1枚の形・Excel)", () => {
     const d = { ...deal, overrides: { "settlement.propertyTax": 12_345 } };
     const c = ctx(d);
     const row = c.calc.settlement.rows.find((r) => r.key === "propertyTax")!;
@@ -273,8 +263,6 @@ describe("@codex の直し", () => {
     const out = doc("settlement_statement").build(c, {});
     expect(out.html).toContain(`手で直した金額(元の計算: ${row.formula})`);
     expect(out.html).not.toContain(`<td>${row.formula}</td>`);
-    const detail = out.compactHtml!.split("page-break-before:always")[1];
-    expect(detail).toContain(`手で直した金額(元の計算: ${row.formula})`);
     expect(out.rows.some((r) => r.label === "固定資産税・都市計画税・手で直した金額(買主→売主)")).toBe(true);
   });
   it("非課税を選んだら、印紙の表が無くても「非課税」と出す", () => {

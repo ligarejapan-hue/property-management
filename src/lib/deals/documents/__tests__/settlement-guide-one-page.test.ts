@@ -12,7 +12,10 @@ import { resolveDealSettings } from "../../settings";
 import type { DealPartyView, DealView } from "../../view";
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
 import type { BusinessDocContext } from "../business/common";
-import { businessDocOf } from "../registry";
+import { BUSINESS_DOCS, businessDocOf } from "../registry";
+import { fitDocumentHtml, fitLevelsOf } from "../layout";
+import { POA_MATTERS } from "../business/power-of-attorney";
+import { BREAKDOWN_MAX } from "../business/receipts";
 
 const rateRows: RateTableRow[] = INITIAL_RATE_TABLES.map((t) => ({
   kind: t.kind, validFrom: new Date(`${t.validFrom}T00:00:00Z`), validTo: t.validTo ? new Date(`${t.validTo}T00:00:00Z`) : null, content: t.content,
@@ -83,6 +86,20 @@ async function pagesOf(htmls: string[]): Promise<number[]> {
   }
 }
 
+/** 発行の道と同じ順(普通 → 9pt →(社内用)8.5pt)で作り、入った段の枚数(どの段でも入らなければ最後の段の枚数)。 */
+async function fitPagesOf(items: { html: string; internal: boolean; maxPages: number }[]): Promise<number[]> {
+  const out: number[] = [];
+  for (const it of items) {
+    let n = 0;
+    for (const level of fitLevelsOf(it.internal)) {
+      [n] = await pagesOf([fitDocumentHtml(it.html, level)]);
+      if (n <= it.maxPages) break;
+    }
+    out.push(n);
+  }
+  return out;
+}
+
 describe("残金決済のご案内の3種類が1ページ(実際の PDF)", () => {
   it.skipIf(!CAN_RENDER)("見本の取引で、仲介手数料の表あり(両手)/なし(買取再販)とも1ページ", async () => {
     const htmls: string[] = [];
@@ -96,7 +113,7 @@ describe("残金決済のご案内の3種類が1ページ(実際の PDF)", () =>
     expect(htmls[3]).not.toContain("仲介手数料のお支払い");
     expect(await pagesOf(htmls)).toEqual([1, 1, 1, 1, 1, 1]);
   }, 120_000);
-  it.skipIf(!CAN_RENDER)("上限ちょうど(売主様: 諸費用14行/持ち物24行)なら、普通の形か1段詰めた形で1ページ", async () => {
+  it.skipIf(!CAN_RENDER)("上限ちょうど(売主様: 諸費用14行/持ち物24行)なら、普通の形か字を小さくした形で1ページ", async () => {
     const c = ctx(SAMPLE, { company: COMPANY, registry: { activeRights: 1 } } as Partial<BusinessDocContext>);
     const base = doc("settlement_guide_seller").defaults(c).values;
     const rows = Array.from({ length: 14 }, (_, i) => ({ label: `諸費用 ${i + 1}`, amount: 10_000 }));
@@ -104,9 +121,59 @@ describe("残金決済のご案内の3種類が1ページ(実際の PDF)", () =>
     const buyerLines = doc("settlement_guide").build(c, { ...doc("settlement_guide").defaults(c).values, belongings: lines });
     const a = doc("settlement_guide_seller").build(c, { ...base, costs: rows });
     const b = doc("settlement_guide_seller").build(c, { ...base, belongings: lines });
-    const [an, ac, bn, bc, xn, xc] = await pagesOf([a.html, a.compactHtml!, b.html, b.compactHtml!, buyerLines.html, buyerLines.compactHtml!]);
-    expect(Math.min(an, ac)).toBe(1);
-    expect(Math.min(bn, bc)).toBe(1);
-    expect(Math.min(xn, xc)).toBe(1);
+    expect(await fitPagesOf([a, b, buyerLines].map((x) => ({ html: x.html, internal: false, maxPages: 1 })))).toEqual([1, 1, 1]);
+  }, 120_000);
+});
+
+/**
+ * 1ページだけの書類(2026-12-15 発注者「A4 1枚に」)が、見本の取引と当事者の多い取引で本当に1枚に入るか。
+ * 法人の属性調査書だけは「法人の確認」から2枚目(2枚まで)。
+ */
+describe("1ページだけの書類がみな1枚に入る(実際の PDF)", () => {
+  const sellers = [SELLER, party({ id: "p-seller2", role: "seller", name: "架空 次郎", address: "架空県架空市9-9-9 架空ハイツ101", sortOrder: 1 })];
+  const buyers = [party({ id: "p-buyer", role: "buyer", name: "架空 花子", address: "架空県架空市7-7" }), party({ id: "p-buyer2", role: "buyer", name: "架空 三子", address: "架空県架空市8-8", sortOrder: 1 })];
+  const HEAVY: DealView = { ...SAMPLE, parties: [...sellers, ...buyers] };
+  const optionsOf = (key: string, c: BusinessDocContext): Record<string, unknown> => {
+    const v = { ...doc(key).defaults(c).values } as Record<string, unknown>;
+    if (key === "power_of_attorney") v.matters = Object.keys(POA_MATTERS);
+    if (key === "deposit_receipt" || key === "balance_receipt" || key === "settlement_receipt") { v.exempt = "no"; v.receivedOn = "2026-06-30"; }
+    return v;
+  };
+  it.skipIf(!CAN_RENDER)("見本の取引・当事者4人の取引・法人の売主", async () => {
+    const items: { key: string; html: string; internal: boolean; maxPages: number }[] = [];
+    const defs = BUSINESS_DOCS.filter((d) => d.onePage);
+    for (const d of [SAMPLE, HEAVY, { ...SAMPLE, parties: [{ ...SELLER, partyType: "corporation", representative: "代表取締役 架空 太郎" }, BUYER] } as DealView]) {
+      const c = ctx(d, { company: COMPANY, registry: { activeRights: 1 } } as Partial<BusinessDocContext>);
+      for (const def of defs) {
+        if (!def.applies(c) || def.blocking(c).length) continue;
+        const out = def.build(c, optionsOf(def.key, c));
+        items.push({ key: def.key, html: out.html, internal: !!def.onePage!.internal, maxPages: out.maxPages ?? 1 });
+      }
+    }
+    expect(items.length).toBeGreaterThan(30);
+    const pages = await fitPagesOf(items);
+    expect(items.map((it, i) => `${it.key}:${pages[i]}`)).toEqual(items.map((it) => `${it.key}:${it.maxPages}`));
+    // 法人の売主の属性調査書は2枚(個人のときは1枚)
+    expect(items.filter((it) => it.key === "seller_survey").map((it) => it.maxPages)).toEqual([1, 1, 2]);
+  }, 300_000);
+});
+
+/** 領収書は枠の位置が決まった形。入りきらないときは隠さずに2ページになる=発行の道が断れる(@codex)。 */
+describe("領収書: 入りきらないと2ページになる(実際の PDF)", () => {
+  const rc = (d: DealView, key = "settlement_receipt") => {
+    const c = ctx(d, { company: COMPANY } as Partial<BusinessDocContext>);
+    return doc(key).build(c, { ...doc(key).defaults(c).values, exempt: "no", receivedOn: "2026-06-30" }).html;
+  };
+  // 内訳が上限ちょうど近く(その他の行で長い名前)
+  const label = (i: number) => `精算の項目その${i}`.padEnd(10, "あ");
+  const others = Array.from({ length: 7 }, (_, i) => ({ label: label(i), sellerToBuyer: 0, buyerToSeller: 1_000 }));
+  const longBreakdown: DealView = { ...SAMPLE, settlementTerms: { ...SAMPLE.settlementTerms, others } };
+  const longPlace = (n: number) => "架空県架空市架空町".repeat(n).slice(0, 300);
+  it.skipIf(!CAN_RENDER)("上限近くの内訳・普通の所在地なら1ページ/所在地と地番が上限いっぱいなら2ページ(=断れる)", async () => {
+    const shown = rc(longBreakdown).match(/<span>内訳<\/span><span>([^<]*)<\/span>/)?.[1] ?? "";
+    expect(shown.length).toBeGreaterThan(BREAKDOWN_MAX - 40);
+    expect(shown.length).toBeLessThanOrEqual(BREAKDOWN_MAX);
+    const land = { ...SAMPLE, propertyKind: "land", hasOc: false, leases: [], propertySnapshot: { ...SAMPLE.propertySnapshot, address: longPlace(40), lotNumber: longPlace(40) } } as DealView;
+    expect(await pagesOf([rc(longBreakdown), rc(SAMPLE, "deposit_receipt"), rc(land, "deposit_receipt")])).toEqual([1, 1, 2]);
   }, 120_000);
 });

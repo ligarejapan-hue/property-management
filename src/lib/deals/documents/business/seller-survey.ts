@@ -7,7 +7,7 @@ import { formValuesSchema } from "../forms/schema";
 import { dropHiddenValues, emptyFormValues } from "../forms/values";
 import { formValueRows, renderFormHtml } from "../forms/render";
 import type { FormDef, FormValues } from "../forms/types";
-import { DASH, dateJa, headTable, partiesOf, propertyLabel, type BusinessDocContext, type ValueRow } from "./common";
+import { DASH, dateJa, headTable2, partiesOf, propertyLabel, type BusinessDocContext, type ValueRow } from "./common";
 
 export const SELLER_SURVEY_TITLE = "売主属性調査書(社内用)";
 export const BUYER_SURVEY_TITLE = "買主属性調査書(社内用)";
@@ -58,26 +58,30 @@ const share = (n: number | null, d: number | null) => (n && d ? `${n}/${d}` : ""
 /** 属性調査書の組み立て(売主・買主で共通)。項目は項目の表から(選ばなければ □ の空欄・法人の欄は法人のときだけ)。 */
 function buildPartySurvey(
   c: BusinessDocContext, o: FormValues,
-  p: { title: string; role: "seller" | "buyer"; label: string; form: FormDef; registry: boolean },
-): { html: string; rows: ValueRow[] } {
+  p: { title: string; role: "seller" | "buyer"; label: string; form: FormDef; registry: boolean; typeKey: string },
+): { html: string; rows: ValueRow[]; maxPages: number } {
+  // 法人のときは「法人の確認(犯罪収益移転防止法)」の欄が長く1枚に入らないので、そこから2枚目(2枚まで)。個人は1枚。
+  const corporate = o[p.typeKey] === "corporation";
   const d = c.deal;
   const parties = partiesOf(d, p.role);
   const head: [string, string | null][] = [
     ["取引番号", d.dealNo], ["物件", propertyLabel(d)], ["記入日", dateJa(c.today)], ["営業担当", c.staff?.sales ?? null],
     ...(p.registry ? [["謄本の登記の状況", registryStatusText(c)] as [string, string]] : []),
   ];
+  // 1ページに収める(2026-12-15 発注者): 上の表は2列・項目は詰めた並べ方・社内の印の枠(枠のまま)は注意事項の右に。
+  const stamps = html`<table><tr><th style="width:33%">営業担当</th><th style="width:33%">業務担当</th><th>承認</th></tr>
+<tr><td style="height:16mm"></td><td></td><td></td></tr></table>`;
   const body = html`
 <h1>${p.title}</h1>
-<p class="right" style="font-size:8.5pt">社内用の書類です(お客様にはお渡ししません)</p>
-${headTable(head)}
+<p class="right" style="font-size:8.5pt;margin:0 0 1mm">社内用の書類です(お客様にはお渡ししません)</p>
+${headTable2(head, ["物件", "謄本の登記の状況"])}
 <h2>${p.label}</h2>
 <table><tr><th style="width:30%">名前</th><th>住所</th><th style="width:14%">持分</th></tr>
 ${parties.map((x) => html`<tr><td>${x.name} 様</td><td>${x.address ?? ""}</td><td>${share(x.shareNum, x.shareDen)}</td></tr>`)}</table>
-${renderFormHtml(p.form, o)}
-<table style="margin-top:6mm"><tr><th style="width:33%">営業担当</th><th style="width:33%">業務担当</th><th>承認</th></tr>
-<tr><td style="height:16mm"></td><td></td><td></td></tr></table>`;
+${renderFormHtml(p.form, o, { compact: true, aside: { key: "remarks", html: stamps }, ...(corporate ? { breakBeforeKey: "corpBusiness" } : {}) })}`;
   return {
     html: documentHtml({ title: p.title, font: "gothic", body }),
+    maxPages: corporate ? 2 : 1,
     rows: [
       { label: "書類", value: p.title },
       ...head.map(([label, value]) => ({ label, value: value ?? DASH })),
@@ -90,10 +94,10 @@ ${renderFormHtml(p.form, o)}
 
 /** 売主属性調査書(社内用・設計 第2段階 §4.2)。 */
 export function buildSellerSurvey(c: BusinessDocContext, o: FormValues): { html: string; rows: ValueRow[] } {
-  return buildPartySurvey(c, o, { title: SELLER_SURVEY_TITLE, role: "seller", label: "売主", form: SELLER_SURVEY_FORM, registry: true });
+  return buildPartySurvey(c, o, { title: SELLER_SURVEY_TITLE, role: "seller", label: "売主", form: SELLER_SURVEY_FORM, registry: true, typeKey: "sellerType" });
 }
 
 /** 買主属性調査書(社内用・2026-12-07)。謄本の状況は売主の話なので載せない。 */
 export function buildBuyerSurvey(c: BusinessDocContext, o: FormValues): { html: string; rows: ValueRow[] } {
-  return buildPartySurvey(c, o, { title: BUYER_SURVEY_TITLE, role: "buyer", label: "買主", form: BUYER_SURVEY_FORM, registry: false });
+  return buildPartySurvey(c, o, { title: BUYER_SURVEY_TITLE, role: "buyer", label: "買主", form: BUYER_SURVEY_FORM, registry: false, typeKey: "buyerType" });
 }

@@ -29,14 +29,16 @@ export function completionMissing(c: BusinessDocContext): string[] {
 const BLANK_DATE = "　　年　　月　　日";
 const lines = (s: string | null) => (s ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
 // 登録した住所・氏名とは別に、手書きの署名の欄を空けて出す(設計 第2段階 §3.4)。
-// 2026-11-24 発注者: 横判(社名・住所の横長のゴム印)でも押せるよう、署名の欄を幅75mm・高さ28mm、印の欄を幅22mmに広げた。
-const SIGN = html`<td class="sign-blank">署名</td><td class="seal-blank">印</td>`;
+// 2026-12-15 発注者「署名押印欄も箱ではなく下線に統一」: 箱をやめて下線に。線の上は高さ19mm・幅88mm を空け、
+// 横判(社名・住所の横長のゴム印)も押せるようにする(2026-11-24 の 75×28mm の箱の代わり)。
+const SIGN = html`<td class="sign-line" colspan="2"><div><span class="lab">署名</span><span class="ln"></span><span>印</span></div></td>`;
 const signRow = (role: string, p: DealPartyView): SafeHtml =>
   html`<tr><th style="width:12%">${role}</th><td>住所 ${p.address ?? ""}<br>氏名 ${p.name}</td>${SIGN}</tr>`;
 const blankSignRow = (role: string): SafeHtml =>
   html`<tr><th style="width:12%">${role}</th><td>住所<br>氏名</td>${SIGN}</tr>`;
 
-/** 取引完了確認書(仲介用・設計 第2段階 §4.3)。署名・押印の欄は空欄。角印は付けない。 */
+/** 取引完了確認書(仲介用・設計 第2段階 §4.3)。署名・押印の欄は空欄。角印は付けない。
+ * 仲介業者は署名・押印の欄に入れず、司法書士と同じ下の表に載せるだけ(2026-12-15 発注者「仲介業者の署名捺印欄は不要」)。 */
 export function buildCompletion(c: BusinessDocContext, o: CompletionOptions): { html: string; rows: ValueRow[] } {
   const d = c.deal;
   const sellers = partiesOf(d, "seller");
@@ -49,7 +51,7 @@ export function buildCompletion(c: BusinessDocContext, o: CompletionOptions): { 
   const brokerage = d.businessType === "brokerage";
   const title = "取引完了確認書";
   const body = html`
-<style>.sign-blank{width:75mm;height:28mm;vertical-align:top;font-size:8pt;color:#666}.sign-blank-co{width:75mm;height:28mm}.seal-blank{width:22mm;height:28mm;text-align:center;font-size:8pt;color:#666}</style>
+<style>table.signs th,table.signs td{border:none;border-bottom:1px solid #ddd}table.signs td.sign-line{width:88mm;padding-bottom:1.5mm}.sign-line div{display:flex;align-items:flex-end;gap:2mm;height:19mm}.sign-line .lab{font-size:8pt;color:#666}.sign-line .ln{flex:1;border-bottom:1px solid #333}</style>
 <h1>${title}</h1>
 <div class="right">${settledOn ?? BLANK_DATE}</div>
 <p class="greeting">売主 ${honorNamesOf(sellers) ?? "　　　　　　 様"} と買主 ${honorNamesOf(buyers) ?? "　　　　　　 様"} との間で${contractOn ?? BLANK_DATE}付で締結した下記不動産の売買契約について、残代金及び精算金の授受、物件の引渡し及び所有権移転登記の申請手続きが本日完了したことを確認します。</p>
@@ -58,12 +60,13 @@ export function buildCompletion(c: BusinessDocContext, o: CompletionOptions): { 
 <h2>お引き渡し完了したもの</h2>
 ${items.length ? html`<table>${items.map((i) => html`<tr><td>□ ${i}</td></tr>`)}</table>` : null}
 <h2>署名・押印</h2>
-<table>
+<table class="signs">
 ${sellers.length ? sellers.map((p) => signRow("売主", p)) : blankSignRow("売主")}
 ${buyers.length ? buyers.map((p) => signRow("買主", p)) : blankSignRow("買主")}
-${brokerage ? html`<tr><th>仲介業者</th><td>${c.company.address ?? ""}<br>${c.company.nameJa}${c.company.license ? html`<br>${c.company.license}` : null}</td><td class="sign-blank-co"></td><td class="seal-blank">印</td></tr>` : null}
 </table>
-<table style="margin-top:3mm"><tr><th style="width:16%">司法書士</th><td>${scrivener ?? ""}</td></tr></table>`;
+<table style="margin-top:3mm">
+${brokerage ? html`<tr><th style="width:16%">仲介業者</th><td>${[c.company.address, c.company.nameJa].filter(Boolean).join(" ")}${c.company.license ? html`<br>${c.company.license}` : null}</td></tr>` : null}
+<tr><th style="width:16%">司法書士</th><td>${scrivener ?? ""}</td></tr></table>`;
   return {
     html: documentHtml({ title, font: "mincho", body }),
     rows: [
