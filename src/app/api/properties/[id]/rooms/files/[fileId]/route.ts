@@ -12,6 +12,7 @@ import { getStorage } from "@/lib/storage";
 import { ROOM_FILE_KIND, roomModelFormatFromName, roomVideoFormatFromName } from "@/lib/rooms/constants";
 import {
   chunkedByteStream,
+  isChunkedKind,
   isServableChunkedKind,
   isUuid,
   parseByteRange,
@@ -33,7 +34,8 @@ export async function GET(request: NextRequest, { params }: Ctx) {
       where: { id: fileId, propertyId: id },
       select: { storageKey: true, thumbKey: true, mimeType: true, fileName: true, kind: true, fileSize: true },
     });
-    if (!file || file.kind === ROOM_FILE_KIND.modelUpload || file.kind === ROOM_FILE_KIND.videoUpload) {
+    // 送っている途中・仕上げ中のものは開けない(撮った場所を消す前の動画を配らない)。
+    if (!file || (isChunkedKind(file.kind) && !isServableChunkedKind(file.kind))) {
       throw new ApiError(404, "ファイルが見つかりません", "NOT_FOUND");
     }
     const download = request.nextUrl.searchParams.get("download") === "1";

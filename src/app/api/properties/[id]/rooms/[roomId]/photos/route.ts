@@ -76,7 +76,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         const room = await tx.propertyRoom.findFirst({ where: { id: roomId, propertyId: id }, select: { id: true } });
         if (!room) throw roomNotFound();
         const count = await tx.propertyRoomFile.count({
-          where: { roomId, kind: { in: [ROOM_FILE_KIND.photo, ROOM_FILE_KIND.video, ROOM_FILE_KIND.videoUpload] } },
+          where: { roomId, kind: { in: [ROOM_FILE_KIND.photo, ROOM_FILE_KIND.video, ROOM_FILE_KIND.videoUpload, ROOM_FILE_KIND.videoFinalizing] } },
         });
         if (count >= MAX_MEDIA_PER_ROOM) {
           throw new ApiError(422, `写真と動画は合わせて 1部屋 ${MAX_MEDIA_PER_ROOM}個までです`, "VALIDATION_ERROR");

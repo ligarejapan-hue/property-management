@@ -10,7 +10,7 @@
  */
 
 // 撮った場所が入る入れ物だけ中を見る(moov・trak の udta と meta)。mdia などは見ない=本物の動画を読めないと誤って断らない。
-const CONTAINERS = new Set(["moov", "trak", "udta"]);
+const CONTAINERS = new Set(["moov", "trak", "udta", "moof", "traf"]);
 const LOCATION_UDTA_TYPES = new Set(["©xyz", "loci", "XMP_"]);
 const FREE = Buffer.from("free", "latin1");
 /** XMP の uuid(BE7ACFCB-97A9-42E8-9C71-999491E3AFAC)。 */
@@ -150,6 +150,11 @@ function walk(buf: Buffer, from: number, to: number, depth: number): number {
     }
   }
   return n;
+}
+
+/** 箱(moov・一番外の meta/udta/moof)を丸ごと受け取り、撮った場所を消す。書き換えた数を返す。読めなければ LocationScanError。 */
+export function scrubBoxLocation(box: Buffer): number {
+  return walk(box, 0, box.length, 0);
 }
 
 /** moov 箱の中身(箱ごと)から撮った場所を消す。書き換えた数を返す(buf をその場で書き換える)。読めなければ LocationScanError。 */

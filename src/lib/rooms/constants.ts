@@ -39,6 +39,8 @@ export const ROOM_FILE_KIND = {
   video: "video",
   /** 動画を送っている途中。 */
   videoUpload: "video_upload",
+  /** 動画を送り終え、撮った場所を消している途中(新しい部分は受け付けない)。 */
+  videoFinalizing: "video_finalizing",
 } as const;
 
 // ---------------------------------------------------------------

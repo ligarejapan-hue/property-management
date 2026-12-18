@@ -144,7 +144,18 @@ beforeEach(() => {
   );
   db.propertyRoomFile.create.mockResolvedValue({ id: F });
   db.propertyRoomFile.updateMany.mockResolvedValue({ count: 1 });
+  db.propertyRoomFile.deleteMany.mockResolvedValue({ count: 1 });
 });
+
+/** できあがりの名前(2回目の updateMany=仕上げ中→動画 の storageKey)。 */
+function finalBase(): string {
+  return db.propertyRoomFile.updateMany.mock.calls[1][0].data.storageKey;
+}
+function readAt(base: string, size: number): Buffer {
+  const parts: Buffer[] = [];
+  for (let i = 0; i * CHUNK < size; i++) parts.push(blobs.get(chunkKey(base, i)) as Buffer);
+  return Buffer.concat(parts);
+}
 
 describe("分けて置いた動画から撮った場所を消す", () => {
   it("moov が 8MB の境目をまたいでも、撮った場所だけ消す(大きさ・映像の部分は変えない)", async () => {
@@ -198,7 +209,7 @@ describe("動画を送る", () => {
     db.propertyRoomFile.count.mockResolvedValue(60);
     const res = await videoStart.POST(jsonReq({ fileName: "walk.mov", fileSize: 10 }), roomCtx);
     expect(res.status).toBe(422);
-    expect(db.propertyRoomFile.count.mock.calls[0][0].where.kind).toEqual({ in: ["photo", "video", "video_upload"] });
+    expect(db.propertyRoomFile.count.mock.calls[0][0].where.kind).toEqual({ in: ["photo", "video", "video_upload", "video_finalizing"] });
   });
   it("500MB を超える・動画でない名前は 422", async () => {
     expect((await videoStart.POST(jsonReq({ fileName: "a.mov", fileSize: 500 * 1024 * 1024 + 1 }), roomCtx)).status).toBe(422);
@@ -220,29 +231,74 @@ describe("動画を送る", () => {
     expect(res.status).toBe(422);
     expect(storage.upload).not.toHaveBeenCalled();
   });
-  it("送り終えると撮った場所を消してから動画にする・並びは最後・監査に消した数(ファイル名なし)", async () => {
+  it("送り終えると、仕上げ中にして・別の名前に写して撮った場所を消し・元の部分を消してから動画にする", async () => {
     const video = putVideo(iphoneMoov());
     db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, fileSize: video.length, fileName: "LDK walk.mov" });
     const res = await videoComplete.POST({} as never, fileCtx);
     expect(res.status).toBe(200);
-    expect(readVideo(video.length).toString("latin1")).not.toContain("+35.6812");
     expect(lockPropertyRecordForWrite).toHaveBeenCalled();
     expect(db.propertyRoomFile.updateMany.mock.calls[0][0]).toEqual({
       where: { id: F, roomId: R, propertyId: P, kind: "video_upload" },
-      data: { kind: "video", sortOrder: 5 },
+      data: { kind: "video_finalizing" },
     });
+    const base = finalBase();
+    expect(base).not.toBe(BASE);
+    expect(db.propertyRoomFile.updateMany.mock.calls[1][0]).toEqual({
+      where: { id: F, roomId: R, propertyId: P, kind: "video_finalizing" },
+      data: { kind: "video", storageKey: base, sortOrder: 5 },
+    });
+    expect(readAt(base, video.length).toString("latin1")).not.toContain("+35.6812");
+    expect(readAt(base, video.length).length).toBe(video.length);
+    // 撮った場所の残った元の部分は消す
+    expect(blobs.has(chunkKey(BASE, 0))).toBe(false);
+    expect(blobs.has(chunkKey(BASE, 1))).toBe(false);
     const audit = (writeAuditLog as Mock).mock.calls[0][0];
     expect(audit.action).toBe("room_video_upload");
     expect(audit.detail).toMatchObject({ format: "mov", locationRemoved: 3 });
     expect(JSON.stringify(audit)).not.toContain("walk");
   });
-  it("動画として読めなければ 422(動画にしない)", async () => {
+  it("動画として読めなければ 422・行と置いたものを全部消す(動画にしない)", async () => {
     const junk = Buffer.concat([box("ftyp", Buffer.from("isom")), box("mdat", Buffer.alloc(10))]);
     blobs.set(chunkKey(BASE, 0), junk);
     db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, fileSize: junk.length, fileName: "a.mp4" });
     const res = await videoComplete.POST({} as never, fileCtx);
     expect(res.status).toBe(422);
-    expect(db.propertyRoomFile.updateMany).not.toHaveBeenCalled();
+    expect(db.propertyRoomFile.updateMany).toHaveBeenCalledTimes(1); // 仕上げ中にしただけ
+    expect(db.propertyRoomFile.deleteMany.mock.calls.at(-1)![0].where).toEqual({ id: F, propertyId: P, kind: "video_finalizing" });
+    expect(blobs.size).toBe(0);
+  });
+  it("一番外に知らない箱があれば断る", async () => {
+    const video = Buffer.concat([box("ftyp", Buffer.from("isom")), box("abcd", Buffer.from("+35.6812")), box("moov", box("mvhd", Buffer.alloc(10)))]);
+    blobs.set(chunkKey(BASE, 0), video);
+    await expect(scrubChunkedVideoLocation(BASE, video.length)).rejects.toBeInstanceOf(VideoUnreadableError);
+  });
+  it("一番外の udta・meta の撮った場所も消す", async () => {
+    const udta = box("udta", box("\u00a9xyz", Buffer.from("+35.6812+139.7671/")));
+    const video = Buffer.concat([box("ftyp", Buffer.from("isom")), udta, box("moov", box("mvhd", Buffer.alloc(10)))]);
+    blobs.set(chunkKey(BASE, 0), video);
+    expect(await scrubChunkedVideoLocation(BASE, video.length)).toBe(1);
+    expect((blobs.get(chunkKey(BASE, 0)) as Buffer).toString("latin1")).not.toContain("+35.6812");
+  });
+  it("小さな箱がたくさんあっても、同じ部分を何度も読み直さない", async () => {
+    const many = Array.from({ length: 200 }, () => box("free", Buffer.alloc(4)));
+    const video = Buffer.concat([box("ftyp", Buffer.from("isom")), ...many, box("moov", box("mvhd", Buffer.alloc(10)))]);
+    blobs.set(chunkKey(BASE, 0), video);
+    await scrubChunkedVideoLocation(BASE, video.length);
+    expect(storage.read).toHaveBeenCalledTimes(1);
+  });
+  it("仕上げ中・できあがったあとに遅れて届いた送り直しは置かない(撮った場所を消したあとを元に戻させない)", async () => {
+    const body = Buffer.concat([box("ftyp", Buffer.from("qt  ")), Buffer.alloc(8)]);
+    db.propertyRoomFile.findFirst
+      .mockResolvedValueOnce({ id: F, storageKey: BASE, fileSize: body.length, fileName: "walk.mov" }) // 受け取る前=送っている途中
+      .mockResolvedValueOnce(null); // 置いたあと=もう「送っている途中」ではない
+    const req = {
+      headers: { get: (n: string) => (n.toLowerCase() === "content-length" ? String(body.length) : null) },
+      arrayBuffer: async () => body,
+    } as unknown as Parameters<typeof videoChunk.PUT>[0];
+    const res = await videoChunk.PUT(req, { params: Promise.resolve({ id: P, roomId: R, fileId: F, index: "0" }) });
+    expect(res.status).toBe(404);
+    expect(db.propertyRoomFile.findFirst.mock.calls[1][0].where).toEqual({ id: F, propertyId: P, kind: "video_upload", storageKey: BASE });
+    expect(blobs.has(chunkKey(BASE, 0))).toBe(false);
   });
 });
 
@@ -393,24 +449,22 @@ describe("配る・後始末・部屋の情報", () => {
 });
 
 describe("撮った場所を消している間に取り消されたとき", () => {
-  it("行が無くなっていたら、書き戻した部分を置き場から消す", async () => {
+  it("仕上げの最後で行が無くなっていたら、写した方を消す(元の部分は取り消し側が消す)", async () => {
     const video = putVideo(iphoneMoov());
-    db.propertyRoomFile.findFirst
-      .mockResolvedValueOnce({ storageKey: BASE, fileSize: video.length, fileName: "a.mov" })
-      .mockResolvedValueOnce(null);
-    db.propertyRoomFile.updateMany.mockResolvedValue({ count: 0 });
+    db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, fileSize: video.length, fileName: "a.mov" });
+    db.propertyRoomFile.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    db.propertyRoomFile.deleteMany.mockResolvedValue({ count: 0 });
     const res = await videoComplete.POST({} as never, fileCtx);
     expect(res.status).toBe(404);
-    expect(blobs.size).toBe(0);
+    const base = finalBase();
+    expect([...blobs.keys()].some((k) => k.startsWith(base))).toBe(false);
   });
-  it("別の「完了」が先に済んでいた(行がある)なら消さない", async () => {
+  it("先に取り消されていた(仕上げ中にできない)なら何も写さない", async () => {
     const video = putVideo(iphoneMoov());
-    db.propertyRoomFile.findFirst
-      .mockResolvedValueOnce({ storageKey: BASE, fileSize: video.length, fileName: "a.mov" })
-      .mockResolvedValueOnce({ id: F });
+    db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, fileSize: video.length, fileName: "a.mov" });
     db.propertyRoomFile.updateMany.mockResolvedValue({ count: 0 });
     const res = await videoComplete.POST({} as never, fileCtx);
     expect(res.status).toBe(404);
-    expect(blobs.size).toBe(2);
+    expect(storage.upload).not.toHaveBeenCalled();
   });
 });

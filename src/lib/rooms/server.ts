@@ -114,7 +114,8 @@ export function isChunkedKind(kind: string): boolean {
     kind === ROOM_FILE_KIND.model ||
     kind === ROOM_FILE_KIND.modelUpload ||
     kind === ROOM_FILE_KIND.video ||
-    kind === ROOM_FILE_KIND.videoUpload
+    kind === ROOM_FILE_KIND.videoUpload ||
+    kind === ROOM_FILE_KIND.videoFinalizing
   );
 }
 

@@ -46,13 +46,15 @@ import {
   storageKeysOfFiles,
   type FileKeysRow,
 } from "./server";
-import { LocationScanError, isVideoHeader, listBoxes, scrubMoovLocation, scrubTopLevelBox } from "./video-location";
+import { LocationScanError, isVideoHeader, scrubBoxLocation, scrubTopLevelBox } from "./video-location";
 import { z } from "zod";
 import { firstIssueMessage } from "./input";
 
 type CategoryConfig = {
   kind: string;
   uploadKind: string;
+  /** 送り終えて仕上げている途中の種類(動画だけ=撮った場所を消している間)。 */
+  finalizingKind?: string;
   /** 1部屋の数を数える種類と上限。 */
   countKinds: string[];
   maxPerRoom: number;
@@ -88,7 +90,8 @@ export const CHUNKED_CATEGORIES = {
   video: {
     kind: ROOM_FILE_KIND.video,
     uploadKind: ROOM_FILE_KIND.videoUpload,
-    countKinds: [ROOM_FILE_KIND.photo, ROOM_FILE_KIND.video, ROOM_FILE_KIND.videoUpload],
+    finalizingKind: ROOM_FILE_KIND.videoFinalizing,
+    countKinds: [ROOM_FILE_KIND.photo, ROOM_FILE_KIND.video, ROOM_FILE_KIND.videoUpload, ROOM_FILE_KIND.videoFinalizing],
     maxPerRoom: MAX_MEDIA_PER_ROOM,
     maxBytes: MAX_ROOM_VIDEO_BYTES,
     label: "動画",
@@ -140,7 +143,7 @@ async function sweepStaleUploads(
   const rows: Array<FileKeysRow & { id: string }> = await tx.propertyRoomFile.findMany({
     where: {
       propertyId,
-      kind: { in: [ROOM_FILE_KIND.modelUpload, ROOM_FILE_KIND.videoUpload] },
+      kind: { in: [ROOM_FILE_KIND.modelUpload, ROOM_FILE_KIND.videoUpload, ROOM_FILE_KIND.videoFinalizing] },
       createdAt: { lt: new Date(Date.now() - ROOM_UPLOAD_STALE_MS) },
     },
     select: { id: true, ...FILE_KEYS_SELECT },
@@ -244,8 +247,15 @@ export async function putChunk(
     const key = chunkKey(upload.storageKey, index);
     await getStorage().upload(body, { key, mimeType: "application/octet-stream", fileName: "chunk" });
     // 送っている間に取り消された(行が消えた)なら、置いたものを消す(取り消し側は commit の前に名前を拾い終えている)。
-    // ⚠行が残っていれば消さない: 同じ番目の送り直しが「完了」のあとに届いても、できあがったものの一部を消さない(中身は同じ部分)。
-    const still = await prisma.propertyRoomFile.findFirst({ where: { id: fileId, propertyId: id }, select: { id: true } });
+    // 3D: 行が残っていれば消さない=「完了」のあとに届いた同じ番目の送り直しは中身が同じ部分。
+    // 動画: 「送っている途中」でなくなっていたら消す=仕上げは別の名前に写してから撮った場所を消すので、
+    //   ここで置いた部分はできあがりに入らない(撮った場所の残った元の部分を、消したあとに上書きさせない)。
+    const still = await prisma.propertyRoomFile.findFirst({
+      where: c.finalizingKind
+        ? { id: fileId, propertyId: id, kind: c.uploadKind, storageKey: upload.storageKey }
+        : { id: fileId, propertyId: id },
+      select: { id: true },
+    });
     if (!still) {
       await deleteStorageKeysBestEffort([key], route);
       throw uploadNotFound(c);
@@ -256,56 +266,76 @@ export async function putChunk(
   }
 }
 
-/** 分けて置いたファイルの [start, start+length) を読む(必要な部分だけ)。 */
-async function readChunkedRange(baseKey: string, fileSize: number, start: number, length: number): Promise<Buffer> {
-  const storage = getStorage();
-  const out = Buffer.alloc(length);
-  let written = 0;
-  while (written < length) {
-    const pos = start + written;
-    const index = Math.floor(pos / ROOM_UPLOAD_CHUNK_BYTES);
-    const read = await storage.read(chunkKey(baseKey, index));
-    const expected = expectedChunkLength(fileSize, index);
-    if (!read || read.body.length !== expected) throw new Error("room file chunk missing");
-    const from = pos - index * ROOM_UPLOAD_CHUNK_BYTES;
-    const n = Math.min(length - written, read.body.length - from);
-    read.body.copy(out, written, from, from + n);
-    written += n;
-  }
-  return out;
-}
+/**
+ * 分けて置いたファイルを読む道具。直前に読んだ部分(8MB)を覚えておき、同じ部分を何度も読み直さない
+ * (小さな箱がたくさん並ぶ動画でも、1つの部分を読むのは1回)。
+ */
+class ChunkedFile {
+  private cache: { index: number; body: Buffer } | null = null;
+  constructor(
+    readonly baseKey: string,
+    readonly fileSize: number,
+  ) {}
 
-/** 分けて置いたファイルの start から data を書き戻す(関わる部分だけ置き直す)。 */
-async function writeChunkedRange(baseKey: string, fileSize: number, start: number, data: Buffer): Promise<void> {
-  const storage = getStorage();
-  const first = Math.floor(start / ROOM_UPLOAD_CHUNK_BYTES);
-  const last = Math.floor((start + data.length - 1) / ROOM_UPLOAD_CHUNK_BYTES);
-  for (let index = first; index <= last; index++) {
-    const key = chunkKey(baseKey, index);
-    const read = await storage.read(key);
-    if (!read || read.body.length !== expectedChunkLength(fileSize, index)) throw new Error("room file chunk missing");
-    const chunk = Buffer.from(read.body);
-    const chunkStart = index * ROOM_UPLOAD_CHUNK_BYTES;
-    const from = Math.max(start, chunkStart);
-    const to = Math.min(start + data.length, chunkStart + chunk.length);
-    data.copy(chunk, from - chunkStart, from - start, to - start);
-    await storage.upload(chunk, { key, mimeType: "application/octet-stream", fileName: "chunk" });
+  private async chunk(index: number): Promise<Buffer> {
+    if (this.cache?.index === index) return this.cache.body;
+    const read = await getStorage().read(chunkKey(this.baseKey, index));
+    if (!read || read.body.length !== expectedChunkLength(this.fileSize, index)) throw new Error("room file chunk missing");
+    this.cache = { index, body: Buffer.from(read.body) };
+    return this.cache.body;
+  }
+
+  /** [start, start+length) を読む(必要な部分だけ)。 */
+  async read(start: number, length: number): Promise<Buffer> {
+    const out = Buffer.alloc(length);
+    let written = 0;
+    while (written < length) {
+      const pos = start + written;
+      const index = Math.floor(pos / ROOM_UPLOAD_CHUNK_BYTES);
+      const body = await this.chunk(index);
+      const from = pos - index * ROOM_UPLOAD_CHUNK_BYTES;
+      const n = Math.min(length - written, body.length - from);
+      body.copy(out, written, from, from + n);
+      written += n;
+    }
+    return out;
+  }
+
+  /** start から data を書き戻す(関わる部分だけ置き直す)。 */
+  async write(start: number, data: Buffer): Promise<void> {
+    const first = Math.floor(start / ROOM_UPLOAD_CHUNK_BYTES);
+    const last = Math.floor((start + data.length - 1) / ROOM_UPLOAD_CHUNK_BYTES);
+    for (let index = first; index <= last; index++) {
+      const chunk = Buffer.from(await this.chunk(index));
+      const chunkStart = index * ROOM_UPLOAD_CHUNK_BYTES;
+      const from = Math.max(start, chunkStart);
+      const to = Math.min(start + data.length, chunkStart + chunk.length);
+      data.copy(chunk, from - chunkStart, from - start, to - start);
+      await getStorage().upload(chunk, { key: chunkKey(this.baseKey, index), mimeType: "application/octet-stream", fileName: "chunk" });
+      this.cache = { index, body: chunk };
+    }
   }
 }
 
 export class VideoUnreadableError extends Error {}
 
+/** 一番外にあってよい、中を見なくてよい箱(映像・音声の中身・目次・空き)。 */
+const TOP_LEVEL_SKIP = new Set(["ftyp", "mdat", "free", "skip", "wide", "pdin", "sidx", "ssix", "styp", "mfra", "prft"]);
+/** 一番外にあって、撮った場所が入りうるので中を見て消す箱。 */
+const TOP_LEVEL_SCRUB = new Set(["moov", "meta", "udta", "moof"]);
+
 /**
- * 分けて置いた動画から撮った場所を消す(一番外の箱をたどり、moov と XMP の uuid だけ読んで書き戻す)。
- * 書き換えた数を返す。動画として読めなければ VideoUnreadableError。
+ * 分けて置いた動画から撮った場所を消す(一番外の箱をたどる)。書き換えた数を返す。
+ * ⚠知らない箱・読めない入れ物があれば VideoUnreadableError=断る(黙って通すと撮った場所が残りうる)。
  */
 export async function scrubChunkedVideoLocation(baseKey: string, fileSize: number): Promise<number> {
+  const file = new ChunkedFile(baseKey, fileSize);
   let offset = 0;
   let count = 0;
   let sawMoov = false;
   for (let guard = 0; offset < fileSize; guard++) {
     if (guard > 10_000) throw new VideoUnreadableError("too many boxes");
-    const head = await readChunkedRange(baseKey, fileSize, offset, Math.min(32, fileSize - offset));
+    const head = await file.read(offset, Math.min(32, fileSize - offset));
     if (head.length < 8) throw new VideoUnreadableError("short header");
     let size = head.readUInt32BE(0);
     const type = head.toString("latin1", 4, 8);
@@ -320,37 +350,49 @@ export async function scrubChunkedVideoLocation(baseKey: string, fileSize: numbe
       size = fileSize - offset;
     }
     if (size < headerSize || offset + size > fileSize) throw new VideoUnreadableError("bad box size");
-    if (type === "moov") {
-      if (size > MAX_VIDEO_MOOV_BYTES) throw new VideoUnreadableError("moov too large");
-      sawMoov = true;
-      const moov = await readChunkedRange(baseKey, fileSize, offset, size);
-      // moov の中が箱として読めること(壊れた入れ物を「消した」とみなさない)
-      if (!listBoxes(moov, headerSize, size)) throw new VideoUnreadableError("bad moov");
+    if (TOP_LEVEL_SCRUB.has(type)) {
+      if (size > MAX_VIDEO_MOOV_BYTES) throw new VideoUnreadableError("metadata box too large");
+      if (type === "moov") sawMoov = true;
+      const box = await file.read(offset, size);
       let n: number;
       try {
-        n = scrubMoovLocation(moov);
+        n = scrubBoxLocation(box);
       } catch (e) {
-        if (e instanceof LocationScanError) throw new VideoUnreadableError("bad moov contents");
+        if (e instanceof LocationScanError) throw new VideoUnreadableError("bad metadata box");
         throw e;
       }
-      if (n > 0) await writeChunkedRange(baseKey, fileSize, offset, moov);
+      if (n > 0) await file.write(offset, box);
       count += n;
-    } else if (type === "uuid" && size >= headerSize + 16) {
-      const hdr = await readChunkedRange(baseKey, fileSize, offset, headerSize + 16);
-      if (scrubTopLevelBox(hdr, { type, start: 0, headerSize, size })) {
-        if (size > MAX_VIDEO_MOOV_BYTES) throw new VideoUnreadableError("xmp too large");
-        // 種類を free に・中身(XMP=撮った場所が入りうる)を 0 で塗る。
-        const zeroed = Buffer.alloc(size);
-        hdr.copy(zeroed, 0, 0, headerSize);
-        await writeChunkedRange(baseKey, fileSize, offset, zeroed);
-        count++;
-      }
+    } else if (type === "uuid") {
+      if (size < headerSize + 16) throw new VideoUnreadableError("bad uuid box");
+      const hdr = await file.read(offset, headerSize + 16);
+      // XMP だけ受け付ける(種類を free に・中身を 0 で塗る)。ほかの uuid は中身が分からない=断る。
+      if (!scrubTopLevelBox(hdr, { type, start: 0, headerSize, size })) throw new VideoUnreadableError("unknown uuid box");
+      if (size > MAX_VIDEO_MOOV_BYTES) throw new VideoUnreadableError("xmp too large");
+      const zeroed = Buffer.alloc(size);
+      hdr.copy(zeroed, 0, 0, headerSize);
+      await file.write(offset, zeroed);
+      count++;
+    } else if (!TOP_LEVEL_SKIP.has(type)) {
+      throw new VideoUnreadableError("unknown top-level box");
     }
     offset += size;
   }
   if (!sawMoov) throw new VideoUnreadableError("no moov");
   return count;
 }
+
+/** 分けて置いたファイルを、別の名前へ写す(部分ごと)。 */
+async function copyChunks(fromBase: string, toBase: string, fileSize: number): Promise<void> {
+  const storage = getStorage();
+  for (let i = 0; i < chunkCountFor(fileSize); i++) {
+    const read = await storage.read(chunkKey(fromBase, i));
+    if (!read || read.body.length !== expectedChunkLength(fileSize, i)) throw new Error("room file chunk missing");
+    await storage.upload(read.body, { key: chunkKey(toBase, i), mimeType: "application/octet-stream", fileName: "chunk" });
+  }
+}
+
+const COMPLETE_ROUTE = "POST /api/properties/[id]/rooms/[roomId]/videos/[fileId]/complete";
 
 export async function completeChunkedUpload(category: ChunkedCategory, params: FileParams) {
   const c: CategoryConfig = CHUNKED_CATEGORIES[category];
@@ -375,41 +417,19 @@ export async function completeChunkedUpload(category: ChunkedCategory, params: F
       }
     }
 
-    // 動画は、できあがりにする前に撮った場所を消す(2026-12-18 発注者)。読めない動画は入れない。
     let locationRemoved: number | undefined;
-    try {
-      if (category === "video") {
-        try {
-          locationRemoved = await scrubChunkedVideoLocation(upload.storageKey, upload.fileSize);
-        } catch (e) {
-          if (e instanceof VideoUnreadableError) {
-            throw new ApiError(422, "動画として読み取れませんでした(壊れているか、対応していない形式です)", "VALIDATION_ERROR");
-          }
-          throw e;
-        }
-      }
+    if (category !== "video" || !c.finalizingKind) {
       await prisma.$transaction(async (tx) => {
         await lockPropertyRecordForWrite(tx, id, session);
         const res = await tx.propertyRoomFile.updateMany({
           where: { id: fileId, roomId, propertyId: id, kind: c.uploadKind },
-          data: category === "video" ? { kind: c.kind, sortOrder: await nextMediaSortOrder(tx, roomId) } : { kind: c.kind },
+          data: { kind: c.kind },
         });
         if (res.count !== 1) throw uploadNotFound(c);
         await tx.propertyRoom.update({ where: { id: roomId }, data: { updatedAt: new Date() } });
       });
-    } catch (e) {
-      // 撮った場所を消している間に取り消された(行が無い)なら、書き戻した部分が置き場に残らないよう消す。
-      // ⚠行が残っている(別の「完了」が先に済んだ・読めない動画で断っただけ)なら消さない=できあがったものを壊さない。
-      if (category === "video") {
-        const still = await prisma.propertyRoomFile.findFirst({ where: { id: fileId, propertyId: id }, select: { id: true } });
-        if (!still) {
-          await deleteStorageKeysBestEffort(
-            storageKeysOfFiles([{ storageKey: upload.storageKey, thumbKey: null, kind: c.uploadKind, fileSize: upload.fileSize }]),
-            "POST /api/properties/[id]/rooms/[roomId]/videos/[fileId]/complete",
-          );
-        }
-      }
-      throw e;
+    } else {
+      locationRemoved = await finalizeVideo(c, c.finalizingKind, { id, roomId, fileId }, session, upload);
     }
 
     await writeAuditLog({
@@ -431,6 +451,66 @@ export async function completeChunkedUpload(category: ChunkedCategory, params: F
   } catch (error) {
     return handleApiError(error);
   }
+}
+
+/**
+ * 動画の仕上げ(2026-12-18 発注者「入れるときにサーバーで位置情報の部分だけ消す」):
+ *   1) 行を「仕上げ中」に変える=これ以降、新しい部分は受け付けない
+ *   2) 別の名前へ写し、写した方から撮った場所を消す=遅れて届いた送り直しが、消したあとを元に戻せない
+ *   3) 行をできあがり(新しい名前)に変え、元の部分を消す
+ * 途中で失敗したら、行と置いたものを全部消す(読めない動画は 422=入れない)。
+ */
+async function finalizeVideo(
+  c: CategoryConfig,
+  finalizingKind: string,
+  ids: { id: string; roomId: string; fileId: string },
+  session: Awaited<ReturnType<typeof requireRoomProperty>>["session"],
+  upload: { storageKey: string; fileSize: number; fileName: string },
+): Promise<number> {
+  const { id, roomId, fileId } = ids;
+  const flipped = await prisma.$transaction(async (tx) => {
+    await lockPropertyRecordForWrite(tx, id, session);
+    const res = await tx.propertyRoomFile.updateMany({
+      where: { id: fileId, roomId, propertyId: id, kind: c.uploadKind },
+      data: { kind: finalizingKind },
+    });
+    return res.count;
+  });
+  if (flipped !== 1) throw uploadNotFound(c);
+
+  const format = c.formatOf(upload.fileName) ?? "bin";
+  const finalBase = roomStorageKey(id, roomId, format);
+  const chunksOf = (storageKey: string, kind: string) =>
+    storageKeysOfFiles([{ storageKey, thumbKey: null, kind, fileSize: upload.fileSize }]);
+  let removed: number;
+  try {
+    await copyChunks(upload.storageKey, finalBase, upload.fileSize);
+    removed = await scrubChunkedVideoLocation(finalBase, upload.fileSize);
+    await prisma.$transaction(async (tx) => {
+      await lockPropertyRecordForWrite(tx, id, session);
+      const res = await tx.propertyRoomFile.updateMany({
+        where: { id: fileId, roomId, propertyId: id, kind: finalizingKind },
+        data: { kind: c.kind, storageKey: finalBase, sortOrder: await nextMediaSortOrder(tx, roomId) },
+      });
+      if (res.count !== 1) throw uploadNotFound(c);
+      await tx.propertyRoom.update({ where: { id: roomId }, data: { updatedAt: new Date() } });
+    });
+  } catch (e) {
+    // 写した方は必ず消す。行がまだ仕上げ中なら行と元の部分も消す(取り消し側が消した後なら、元の部分は取り消し側が消している)。
+    await deleteStorageKeysBestEffort(chunksOf(finalBase, c.kind), COMPLETE_ROUTE);
+    const dropped = await prisma.$transaction(async (tx) => {
+      await lockPropertyRecordForWrite(tx, id, session);
+      return (await tx.propertyRoomFile.deleteMany({ where: { id: fileId, propertyId: id, kind: finalizingKind } })).count;
+    });
+    if (dropped > 0) await deleteStorageKeysBestEffort(chunksOf(upload.storageKey, c.uploadKind), COMPLETE_ROUTE);
+    if (e instanceof VideoUnreadableError) {
+      throw new ApiError(422, "動画として読み取れませんでした(壊れているか、対応していない形式です)。もう一度入れるときは、撮ったままの動画を選んでください", "VALIDATION_ERROR");
+    }
+    throw e;
+  }
+  // 元の部分(撮った場所が残っている)を消す。
+  await deleteStorageKeysBestEffort(chunksOf(upload.storageKey, c.uploadKind), COMPLETE_ROUTE);
+  return removed;
 }
 
 /** 写真と動画の並びの次の番号(部屋の中で)。 */
@@ -460,7 +540,13 @@ export async function deleteChunkedFile(category: ChunkedCategory, request: Next
       const room = await tx.propertyRoom.findFirst({ where: { id: roomId, propertyId: id }, select: { id: true } });
       if (!room) throw roomNotFound();
       const file = await tx.propertyRoomFile.findFirst({
-        where: { id: fileId, roomId, kind: uploadOnly ? c.uploadKind : { in: [c.kind, c.uploadKind] } },
+        where: {
+          id: fileId,
+          roomId,
+          kind: {
+            in: [...(uploadOnly ? [] : [c.kind]), c.uploadKind, ...(c.finalizingKind ? [c.finalizingKind] : [])],
+          },
+        },
         select: FILE_KEYS_SELECT,
       });
       if (!file) throw notFound();
