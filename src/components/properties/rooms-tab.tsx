@@ -3,10 +3,12 @@
 /**
  * 物件の「間取り・3D」タブ(2026-12-18 発注者)。
  * 第1弾=部屋と間取り図(PanoRoom の PDF)。部屋名は手入力・面積は PDF から読み取る(読めなければ手入力)・
- * 帖数=面積÷1.62 を小数第1位で切り捨て・物件ごとの合計・注記。3D・写真と動画・公開リンクは続きで足す。
+ * 帖数=面積÷1.62 を小数第1位で切り捨て・物件ごとの合計・注記。
+ * 第2弾=3D(Scaniverse など・GLB/USDZ/PLY/SPZ)。部屋の編集の中で入れる・回して見る・ダウンロード・削除。
+ * 写真と動画・公開リンクは続きで足す。
  */
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Download, FileText, Loader2, Pencil, Plus, Trash2, ZoomIn, ZoomOut } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Box, Download, Eye, FileText, Loader2, Pencil, Plus, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
@@ -14,27 +16,217 @@ import { ModalShell } from "@/components/ui/modal-shell";
 import { centsFromAreaString, centsFromTotalAreaString, displayArea, parseAreaInput, tatamiFromCents } from "@/lib/rooms/area";
 import {
   MAX_FLOORPLAN_PDF_BYTES,
+  MAX_ROOM_MODEL_BYTES,
   ROOM_AREA_CAUTION,
   ROOM_AREA_SOURCE,
+  ROOM_MODEL_ACCEPT,
+  ROOM_MODEL_FORMATS,
+  ROOM_MODEL_FORMATS_LABEL,
   ROOM_NAME_MAX,
+  formatBytes,
   roomFileUrl,
 } from "@/lib/rooms/constants";
+import RoomModelViewer from "@/components/properties/room-model-viewer";
 import {
   createRoom,
   deleteFloorplan,
+  deleteModel,
   deleteRoom,
   ensureFloorplanPages,
   fetchRooms,
   floorplanFileError,
+  modelFileError,
   reorderRooms,
   updateRoom,
   uploadFloorplan,
+  uploadModel,
   type RoomDto,
+  type RoomModelDto,
   type RoomPageDto,
   type RoomsResponse,
 } from "@/lib/rooms/client";
 
 const PDF_ACCEPT = "application/pdf,.pdf";
+const MODEL_HINT = `${ROOM_MODEL_FORMATS_LABEL} / 1つ ${MAX_ROOM_MODEL_BYTES / 1024 / 1024}MB まで(PLY・SPZ はスプラット表示・USDZ は iPhone/iPad の AR で開く)`;
+
+/** iPhone・iPad(AR Quick Look が使える)か。iPad は「Mac」と名乗ることがあるので、指で触れるかも見る。 */
+function isAppleTouchDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+/** 部屋の一覧に出す 3D の札(🧊=形のある 3D・🌐=スプラット)。 */
+function modelChip(m: RoomModelDto): string {
+  return `${m.format === "ply" || m.format === "spz" ? "🌐" : "🧊"} 3D(${ROOM_MODEL_FORMATS[m.format].label})`;
+}
+
+/** 部屋の編集の「3D」の欄。ファイルを落とした時点で送る(保存ボタンを待たない=大きいため)。 */
+function RoomModelsSection({
+  propertyId,
+  room,
+  busy,
+  onRoom,
+  onBusy,
+  onError,
+}: {
+  propertyId: string;
+  room: RoomDto | null;
+  busy: boolean;
+  onRoom: (room: RoomDto) => Promise<void>;
+  onBusy: (text: string | null) => void;
+  onError: (message: string | null) => void;
+}) {
+  const models = room?.models ?? [];
+  const viewable = models.filter((m) => m.format !== "usdz");
+  const [shownId, setShownId] = useState<string | null>(viewable[0]?.id ?? null);
+  const [progress, setProgress] = useState<{ name: string; sent: number; total: number } | null>(null);
+  const [confirmModel, setConfirmModel] = useState<RoomModelDto | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const apple = isAppleTouchDevice();
+  const shown = viewable.find((m) => m.id === shownId) ?? null;
+
+  const upload = async (files: File[]) => {
+    const file = files[0];
+    if (!file || !room) return;
+    const err = modelFileError(file);
+    onError(err);
+    if (err) return;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setProgress({ name: file.name, sent: 0, total: file.size });
+    onBusy("3D を送っています…");
+    try {
+      const updated = await uploadModel(propertyId, room.id, file, {
+        signal: ctrl.signal,
+        onProgress: (sent, total) => setProgress({ name: file.name, sent, total }),
+      });
+      await onRoom(updated);
+      const added = updated.models.find((m) => !models.some((old) => old.id === m.id));
+      if (added && added.format !== "usdz") setShownId(added.id);
+    } catch (e) {
+      onError(ctrl.signal.aborted ? "3D を送るのを取り消しました" : e instanceof Error ? e.message : "3D を入れられませんでした");
+    } finally {
+      abortRef.current = null;
+      setProgress(null);
+      onBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!room || !confirmModel) return;
+    onBusy("3D を削除しています…");
+    onError(null);
+    try {
+      await onRoom(await deleteModel(propertyId, room.id, confirmModel.id));
+      if (shownId === confirmModel.id) setShownId(null);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "削除できませんでした");
+    } finally {
+      setConfirmModel(null);
+      onBusy(null);
+    }
+  };
+
+  return (
+    <div className="border-t border-gray-200 pt-3 dark:border-gray-700">
+      <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">3D(Scaniverse など)</span>
+      {!room ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">部屋を一度保存すると、3D を入れられます。</p>
+      ) : (
+        <div className="space-y-2">
+          {shown && <RoomModelViewer key={shown.id} url={roomFileUrl(propertyId, shown.id)} format={shown.format as "glb" | "ply" | "spz"} />}
+          {models.length > 0 && (
+            <ul className="divide-y divide-gray-100 rounded-md border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
+              {models.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+                  <Box className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">
+                    {m.fileName}
+                    <span className="ml-2 text-gray-500 dark:text-gray-400">
+                      {ROOM_MODEL_FORMATS[m.format].label}・{formatBytes(m.fileSize)}
+                    </span>
+                  </span>
+                  {m.format === "usdz" ? (
+                    apple ? (
+                      <a
+                        rel="ar"
+                        href={roomFileUrl(propertyId, m.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+                      >
+                        {/* AR Quick Look は「a rel=ar」の中に画像が1つ要る */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="" width={1} height={1} />
+                        AR で見る
+                      </a>
+                    ) : (
+                      <span className="text-gray-500 dark:text-gray-400">iPhone・iPad で開くと AR で見られます</span>
+                    )
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setShownId(m.id)}
+                      disabled={shown?.id === m.id}
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                      {shown?.id === m.id ? "表示中" : "表示"}
+                    </Button>
+                  )}
+                  <a
+                    href={roomFileUrl(propertyId, m.id, { download: true })}
+                    className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />ダウンロード
+                  </a>
+                  <Button variant="secondary" size="sm" className="text-red-700 dark:text-red-300" onClick={() => setConfirmModel(m)} disabled={busy}>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />削除
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {progress ? (
+            <div className="rounded-md border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" role="status">
+              <div className="flex items-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">
+                  「{progress.name}」を送っています {formatBytes(progress.sent)} / {formatBytes(progress.total)}(
+                  {Math.floor((progress.sent / Math.max(1, progress.total)) * 100)}%)
+                </span>
+                <Button variant="secondary" size="sm" onClick={() => abortRef.current?.abort()}>
+                  <X className="h-3.5 w-3.5" aria-hidden />取り消す
+                </Button>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded bg-gray-100 dark:bg-gray-800">
+                <div className="h-full bg-teal-600" style={{ width: `${(progress.sent / Math.max(1, progress.total)) * 100}%` }} />
+              </div>
+            </div>
+          ) : (
+            <FileDropZone
+              size="sm"
+              icon={Box}
+              accept={ROOM_MODEL_ACCEPT}
+              disabled={busy}
+              title="3D をここにドラッグ＆ドロップ(入れるとすぐ送ります)"
+              hint={MODEL_HINT}
+              onFiles={(files) => void upload(files)}
+              onNoneAccepted={() => onError(`入れられない形式です。対応している形式: ${ROOM_MODEL_FORMATS_LABEL}`)}
+            />
+          )}
+        </div>
+      )}
+      {confirmModel && (
+        <ConfirmDialog
+          title="3D を削除しますか?"
+          message={`「${confirmModel.fileName}」を消します。この操作は取り消せません。`}
+          busy={busy}
+          onCancel={() => setConfirmModel(null)}
+          onConfirm={() => void remove()}
+        />
+      )}
+    </div>
+  );
+}
 const PDF_HINT = `PanoRoom で書き出した PDF(複数ページ可・1つ ${MAX_FLOORPLAN_PDF_BYTES / 1024 / 1024}MB まで)`;
 
 function areaLabel(areaSqm: string | null): { area: string; tatami: string } | null {
@@ -407,6 +599,18 @@ function RoomEditDialog({
             {newPdf && fp && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">保存すると、今の間取り図(PDF とページの画像)は消えて、選んだ PDF に入れ替わります。</p>}
           </div>
 
+          <RoomModelsSection
+            propertyId={propertyId}
+            room={room}
+            busy={!!busy}
+            onRoom={async (r) => {
+              setRoom(r);
+              await onChanged();
+            }}
+            onBusy={setBusy}
+            onError={setError}
+          />
+
           {busy && <p className="text-xs text-gray-600 dark:text-gray-400" role="status">{busy}</p>}
           {notice && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{notice}</p>}
           {error && <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
@@ -417,7 +621,7 @@ function RoomEditDialog({
           title={confirm === "room" ? `「${room.name || "部屋名が未入力"}」を削除しますか?` : "間取り図を削除しますか?"}
           message={
             confirm === "room"
-              ? "部屋と、この部屋の間取り図(PDF とページの画像)を全部消します。この操作は取り消せません。"
+              ? "部屋と、この部屋の間取り図(PDF とページの画像)・3D を全部消します。この操作は取り消せません。"
               : `PDF とページの画像を消します。${room.areaSource === ROOM_AREA_SOURCE.pdf ? "PDF から読み取った面積も消えます。" : ""}この操作は取り消せません。`
           }
           busy={!!busy}
@@ -622,10 +826,17 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
                   ) : (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">面積が入っていません{room.floorplan ? "(PDF から読み取れませんでした)" : ""}</p>
                   )}
-                  {room.floorplan && (
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      📄 間取り図 {room.floorplan.pageCount}ページ
-                      {room.floorplan.pages.length < room.floorplan.pageCount ? `(画像 ${room.floorplan.pages.length}ページ分)` : ""}
+                  {(room.floorplan || room.models.length > 0) && (
+                    <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-gray-500 dark:text-gray-400">
+                      {room.floorplan && (
+                        <span>
+                          📄 間取り図 {room.floorplan.pageCount}ページ
+                          {room.floorplan.pages.length < room.floorplan.pageCount ? `(画像 ${room.floorplan.pages.length}ページ分)` : ""}
+                        </span>
+                      )}
+                      {room.models.map((m) => (
+                        <span key={m.id}>{modelChip(m)}</span>
+                      ))}
                     </p>
                   )}
                 </div>

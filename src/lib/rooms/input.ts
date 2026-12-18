@@ -3,7 +3,7 @@
  */
 import { z } from "zod";
 import { parseAreaInput } from "./area";
-import { ROOM_NAME_MAX } from "./constants";
+import { MAX_ROOM_MODEL_BYTES, ROOM_MODEL_FORMATS_LABEL, ROOM_NAME_MAX, roomModelFormatFromName } from "./constants";
 
 /** 部屋名: 前後の空白を取る・改行などの制御文字は入れない・40文字まで。空でもよい(あとで入れる)。 */
 export const roomNameSchema = z
@@ -57,6 +57,24 @@ export const reorderRoomsSchema = z
   .refine((b) => new Set(b.roomIds).size === b.roomIds.length, { message: "同じ部屋が2回入っています" });
 
 /** zod のエラーの最初の文。 */
+/** 3D を送り始める: { fileName, fileSize }(中身はこのあと分けて送る)。 */
+export const startModelUploadSchema = z
+  .object({
+    fileName: z
+      .string()
+      .min(1, { message: "ファイル名がありません" })
+      .max(255, { message: "ファイル名が長すぎます" })
+      .refine((n) => roomModelFormatFromName(n) !== null, {
+        message: `入れられない形式です。対応している形式: ${ROOM_MODEL_FORMATS_LABEL}`,
+      }),
+    fileSize: z
+      .number()
+      .int({ message: "ファイルの大きさが正しくありません" })
+      .positive({ message: "空のファイルです" })
+      .max(MAX_ROOM_MODEL_BYTES, { message: `3D のファイルは 1つ ${MAX_ROOM_MODEL_BYTES / 1024 / 1024}MB までです` }),
+  })
+  .strict();
+
 export function firstIssueMessage(error: z.ZodError): string {
   return error.issues[0]?.message ?? "入力が正しくありません";
 }

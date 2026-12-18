@@ -11,7 +11,14 @@ import { hasPermission } from "@/lib/permissions";
 import { canAccessPropertyRecord } from "@/lib/property-access";
 import { getStorage } from "@/lib/storage";
 import { centsFromDecimal, areaStringFromCents, sumAreaCents, tatamiFromCents } from "./area";
-import { ROOM_FILE_KIND, ROOM_STORAGE_PREFIX } from "./constants";
+import {
+  ROOM_FILE_KIND,
+  ROOM_STORAGE_PREFIX,
+  ROOM_UPLOAD_CHUNK_BYTES,
+  chunkCountFor,
+  roomModelFormatFromName,
+  type RoomModelFormat,
+} from "./constants";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -70,21 +77,126 @@ export async function deleteStorageKeysBestEffort(keys: Iterable<string | null |
   }
 }
 
+/** 分けて置くファイル(3D など)の index 番目(0から)の置き場。 */
+export function chunkKey(baseKey: string, index: number): string {
+  return `${baseKey}.part${String(index).padStart(4, "0")}`;
+}
+
+/** 分けて置く種類か(置き場の名前は storageKey そのものではなく chunkKey の並び)。 */
+export function isChunkedKind(kind: string): boolean {
+  return kind === ROOM_FILE_KIND.model || kind === ROOM_FILE_KIND.modelUpload;
+}
+
+/** 置き場の名前を消す用に拾うときに要る欄。 */
+export const FILE_KEYS_SELECT = { storageKey: true, thumbKey: true, kind: true, fileSize: true } as const;
+export type FileKeysRow = { storageKey: string; thumbKey: string | null; kind: string; fileSize: number };
+
 /** 物件を消す前に、その物件の部屋のファイルの置き場の名前を拾う(行は Cascade で消える・実体は commit のあとで消す)。 */
 export async function collectRoomFileKeys(
-  tx: { propertyRoomFile: { findMany(args: { where: { propertyId: { in: string[] } }; select: { storageKey: true; thumbKey: true } }): Promise<{ storageKey: string; thumbKey: string | null }[]> } },
+  tx: {
+    propertyRoomFile: {
+      findMany(args: { where: { propertyId: { in: string[] } }; select: typeof FILE_KEYS_SELECT }): Promise<FileKeysRow[]>;
+    };
+  },
   propertyIds: string[],
 ): Promise<string[]> {
   if (propertyIds.length === 0) return [];
   const rows = await tx.propertyRoomFile.findMany({
     where: { propertyId: { in: propertyIds } },
-    select: { storageKey: true, thumbKey: true },
+    select: FILE_KEYS_SELECT,
   });
   return storageKeysOfFiles(rows);
 }
 
-export function storageKeysOfFiles(files: ReadonlyArray<{ storageKey: string; thumbKey: string | null }>): string[] {
-  return files.flatMap((f) => [f.storageKey, f.thumbKey].filter((k): k is string => !!k));
+/** 行の置き場の名前を全部(分けて置いたものは分けた全部・送っている途中で無いものが混じっても消すのは無害)。 */
+export function storageKeysOfFiles(files: ReadonlyArray<FileKeysRow>): string[] {
+  return files.flatMap((f) => {
+    const keys = isChunkedKind(f.kind)
+      ? Array.from({ length: chunkCountFor(f.fileSize) }, (_, i) => chunkKey(f.storageKey, i))
+      : [f.storageKey];
+    if (f.thumbKey) keys.push(f.thumbKey);
+    return keys;
+  });
+}
+
+/**
+ * 3D のファイルの先頭の印(形式と中身が合わないものを入れさせない)。
+ * GLB="glTF"・USDZ=zip("PK\x03\x04")・PLY="ply" と改行・SPZ=gzip か zstd か "NGSP"(作る道具の版で違う)。
+ */
+export function isModelHeader(format: RoomModelFormat, head: Buffer): boolean {
+  const starts = (...bytes: number[]) => head.length >= bytes.length && bytes.every((b, i) => head[i] === b);
+  switch (format) {
+    case "glb":
+      return starts(0x67, 0x6c, 0x54, 0x46);
+    case "usdz":
+      return starts(0x50, 0x4b, 0x03, 0x04);
+    case "ply":
+      return starts(0x70, 0x6c, 0x79, 0x0a) || starts(0x70, 0x6c, 0x79, 0x0d, 0x0a);
+    case "spz":
+      return starts(0x1f, 0x8b) || starts(0x28, 0xb5, 0x2f, 0xfd) || starts(0x4e, 0x47, 0x53, 0x50);
+  }
+}
+
+/** バイトの範囲 [start, end](end を含む)を、分けて置いたどの部分のどこからどこまで読むかに直す。 */
+export function planChunkSlices(
+  fileSize: number,
+  start: number,
+  end: number,
+): Array<{ index: number; from: number; to: number }> {
+  const out: Array<{ index: number; from: number; to: number }> = [];
+  if (fileSize <= 0 || start > end || start < 0 || end >= fileSize) return out;
+  for (let i = Math.floor(start / ROOM_UPLOAD_CHUNK_BYTES); i <= Math.floor(end / ROOM_UPLOAD_CHUNK_BYTES); i++) {
+    const chunkStart = i * ROOM_UPLOAD_CHUNK_BYTES;
+    out.push({
+      index: i,
+      from: Math.max(start, chunkStart) - chunkStart,
+      // to は含まない(Buffer.subarray の終わり)
+      to: Math.min(end, chunkStart + ROOM_UPLOAD_CHUNK_BYTES - 1) - chunkStart + 1,
+    });
+  }
+  return out;
+}
+
+/** 「Range: bytes=a-b」を読む(1つの範囲だけ)。無い=null・読めない/範囲の外="invalid"。 */
+export function parseByteRange(header: string | null, fileSize: number): { start: number; end: number } | null | "invalid" {
+  if (header === null || header.trim() === "") return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return "invalid";
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    const suffix = Number(m[2]);
+    if (suffix === 0) return "invalid";
+    start = Math.max(0, fileSize - suffix);
+    end = fileSize - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? fileSize - 1 : Math.min(Number(m[2]), fileSize - 1);
+  }
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= fileSize) return "invalid";
+  return { start, end };
+}
+
+/** 分けて置いたファイルの範囲を、1つずつ読みながら流す(全部をメモリに読まない)。 */
+export function chunkedByteStream(baseKey: string, fileSize: number, start: number, end: number): ReadableStream<Uint8Array> {
+  const slices = planChunkSlices(fileSize, start, end);
+  const storage = getStorage();
+  let next = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const slice = slices[next++];
+      if (!slice) {
+        controller.close();
+        return;
+      }
+      const read = await storage.read(chunkKey(baseKey, slice.index));
+      if (!read || read.body.length < slice.to) {
+        controller.error(new Error("room file chunk missing"));
+        return;
+      }
+      controller.enqueue(new Uint8Array(read.body.subarray(slice.from, slice.to)));
+    },
+  });
 }
 
 export type RoomPageDto = { id: string; pageNo: number; width: number | null; height: number | null; hasThumb: boolean };
@@ -97,6 +209,7 @@ export type RoomFloorplanDto = {
   pages: RoomPageDto[];
   createdAt: string;
 };
+export type RoomModelDto = { id: string; fileName: string; fileSize: number; format: RoomModelFormat; createdAt: string };
 export type RoomDto = {
   id: string;
   name: string;
@@ -105,6 +218,7 @@ export type RoomDto = {
   sortOrder: number;
   updatedAt: string;
   floorplan: RoomFloorplanDto | null;
+  models: RoomModelDto[];
 };
 export type RoomsResponse = { rooms: RoomDto[]; totalAreaSqm: string; totalTatami: string; roomsWithoutArea: number };
 
@@ -186,6 +300,14 @@ export function toRoomDto(room: RoomRow): RoomDto {
           createdAt: pdf.createdAt.toISOString(),
         }
       : null,
+    models: room.files
+      .filter((f) => f.kind === ROOM_FILE_KIND.model)
+      .flatMap((f) => {
+        const format = roomModelFormatFromName(f.fileName);
+        return format
+          ? [{ id: f.id, fileName: f.fileName, fileSize: f.fileSize, format, createdAt: f.createdAt.toISOString() }]
+          : [];
+      }),
   };
 }
 

@@ -1,11 +1,17 @@
 /**
  * 「間取り・3D」タブの画面から呼ぶ API(2026-12-18 発注者)。
  */
-import type { RoomDto, RoomPageDto, RoomsResponse } from "./server";
-import { roomFileUrl, MAX_FLOORPLAN_PDF_BYTES } from "./constants";
+import type { RoomDto, RoomModelDto, RoomPageDto, RoomsResponse } from "./server";
+import {
+  MAX_FLOORPLAN_PDF_BYTES,
+  MAX_ROOM_MODEL_BYTES,
+  ROOM_MODEL_FORMATS_LABEL,
+  roomFileUrl,
+  roomModelFormatFromName,
+} from "./constants";
 import { renderPdfPages } from "./pdf-render-client";
 
-export type { RoomDto, RoomPageDto, RoomsResponse };
+export type { RoomDto, RoomModelDto, RoomPageDto, RoomsResponse };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -125,4 +131,75 @@ export async function uploadFloorplan(propertyId: string, roomId: string, file: 
     failedPages = Array.from({ length: room.floorplan?.pageCount ?? 0 }, (_, i) => i + 1);
   }
   return { room, failedPages };
+}
+
+// ---------------------------------------------------------------
+// 3D(第2弾)
+// ---------------------------------------------------------------
+
+/** 画面で先に確かめる(サーバーも同じ確かめをする)。 */
+export function modelFileError(file: File): string | null {
+  if (!roomModelFormatFromName(file.name)) {
+    return `「${file.name}」は入れられません。対応している形式: ${ROOM_MODEL_FORMATS_LABEL}`;
+  }
+  if (file.size === 0) return "空のファイルです";
+  if (file.size > MAX_ROOM_MODEL_BYTES) return `3D のファイルは 1つ ${MAX_ROOM_MODEL_BYTES / 1024 / 1024}MB までです`;
+  return null;
+}
+
+const CHUNK_RETRIES = 3;
+
+/**
+ * 3D を入れる: 送り始める → 8MB ずつ送る(失敗したら3回まで送り直す)→ 送り終える。
+ * 途中で失敗・中止したら、送っている途中のものを取り消す(サーバーに残さない)。
+ */
+export async function uploadModel(
+  propertyId: string,
+  roomId: string,
+  file: File,
+  opts: { onProgress?: (sentBytes: number, totalBytes: number) => void; signal?: AbortSignal } = {},
+): Promise<RoomDto> {
+  const err = modelFileError(file);
+  if (err) throw new Error(err);
+  const roomBase = `${base(propertyId)}/${encodeURIComponent(roomId)}/models`;
+  const started = await call<{ id: string; chunkSize: number; chunkCount: number }>(
+    roomBase,
+    json("POST", { fileName: file.name, fileSize: file.size }),
+  );
+  const fileBase = `${roomBase}/${encodeURIComponent(started.id)}`;
+  try {
+    let sent = 0;
+    opts.onProgress?.(0, file.size);
+    for (let i = 0; i < started.chunkCount; i++) {
+      const part = file.slice(i * started.chunkSize, Math.min(file.size, (i + 1) * started.chunkSize));
+      for (let attempt = 1; ; attempt++) {
+        if (opts.signal?.aborted) throw new Error("取り消しました");
+        try {
+          await call(`${fileBase}/chunks/${i}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: part,
+            signal: opts.signal,
+          });
+          break;
+        } catch (e) {
+          const status = (e as { status?: number }).status;
+          // 中身の間違い(422)・見つからない(404)は送り直しても直らない。
+          if (attempt >= CHUNK_RETRIES || status === 422 || status === 404 || opts.signal?.aborted) throw e;
+        }
+      }
+      sent += part.size;
+      opts.onProgress?.(sent, file.size);
+    }
+    return await call<RoomDto>(`${fileBase}/complete`, { method: "POST" });
+  } catch (e) {
+    await call(fileBase, { method: "DELETE" }).catch(() => undefined);
+    throw e;
+  }
+}
+
+export function deleteModel(propertyId: string, roomId: string, fileId: string): Promise<RoomDto> {
+  return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/models/${encodeURIComponent(fileId)}`, {
+    method: "DELETE",
+  });
 }

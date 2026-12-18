@@ -29,7 +29,65 @@ export const MAX_FLOORPLAN_PAGE_EDGE = 4096;
 export const ROOM_FILE_KIND = {
   floorplanPdf: "floorplan_pdf",
   floorplanPage: "floorplan_page",
+  /** 3D(Scaniverse など)。置き場には 8MB ずつに分けて置く(下の ROOM_UPLOAD_CHUNK_BYTES)。 */
+  model: "model",
+  /** 3D を送っている途中(全部届いたら model に変える・1日たったら掃除する)。 */
+  modelUpload: "model_upload",
 } as const;
+
+// ---------------------------------------------------------------
+// 3D(第2弾・2026-12-18 発注者)
+// ---------------------------------------------------------------
+
+/** 3D のファイルの上限(1つ)。 */
+export const MAX_ROOM_MODEL_BYTES = 300 * 1024 * 1024;
+/** 1物件の部屋のファイルの合計の上限(間取り図・3D・写真・動画を合わせて)。 */
+export const MAX_PROPERTY_ROOM_BYTES = 3 * 1024 * 1024 * 1024;
+/** 1部屋の 3D の数の上限。 */
+export const MAX_MODELS_PER_ROOM = 10;
+/**
+ * 大きなファイルは、この大きさに分けて1つずつ送り、そのまま分けて置く。
+ * nginx(12MB)と proxy(10MB)の上限の内側=どちらの設定も変えずに済む。⚠置いたあとで変えない(分け方が変わると読めなくなる)。
+ */
+export const ROOM_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+/** 送っている途中のまま、この時間がたったものは掃除する。 */
+export const ROOM_UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
+
+export const ROOM_MODEL_FORMATS = {
+  glb: { label: "GLB", mimeType: "model/gltf-binary" },
+  usdz: { label: "USDZ", mimeType: "model/vnd.usdz+zip" },
+  ply: { label: "PLY", mimeType: "application/octet-stream" },
+  spz: { label: "SPZ", mimeType: "application/octet-stream" },
+} as const;
+export type RoomModelFormat = keyof typeof ROOM_MODEL_FORMATS;
+export const ROOM_MODEL_ACCEPT = ".glb,.usdz,.ply,.spz";
+export const ROOM_MODEL_FORMATS_LABEL = "GLB・USDZ・PLY・SPZ";
+
+/** ファイル名の拡張子から 3D の形式(対応していなければ null)。 */
+export function roomModelFormatFromName(fileName: string): RoomModelFormat | null {
+  const m = /\.([a-z0-9]+)$/i.exec(fileName.trim());
+  const ext = m ? m[1].toLowerCase() : "";
+  return Object.prototype.hasOwnProperty.call(ROOM_MODEL_FORMATS, ext) ? (ext as RoomModelFormat) : null;
+}
+
+/** 分けた数。 */
+export function chunkCountFor(fileSize: number): number {
+  return Math.ceil(fileSize / ROOM_UPLOAD_CHUNK_BYTES);
+}
+
+/** index 番目(0から)の大きさ。範囲の外なら null。 */
+export function expectedChunkLength(fileSize: number, index: number): number | null {
+  const count = chunkCountFor(fileSize);
+  if (!Number.isInteger(index) || index < 0 || index >= count) return null;
+  return index < count - 1 ? ROOM_UPLOAD_CHUNK_BYTES : fileSize - ROOM_UPLOAD_CHUNK_BYTES * (count - 1);
+}
+
+/** 大きさの表示(12.3MB など)。 */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)}GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}
 
 export type RoomFileKind = (typeof ROOM_FILE_KIND)[keyof typeof ROOM_FILE_KIND];
 
