@@ -1,3 +1,4 @@
+import { collectRoomFileKeys, deleteStorageKeysBestEffort } from "@/lib/rooms/server";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { writeAuditLog } from "@/lib/audit";
@@ -406,6 +407,7 @@ export async function POST(
     }
 
     let deletedCount = 0;
+    const roomFileKeys: string[] = [];
     let restoredPropertyCount = 0;
     let restoredFieldCount = 0;
     let buildingCleanup: BuildingCleanupResult = { deletedBuildingIds: [], keptBuildings: [] };
@@ -472,6 +474,8 @@ export async function POST(
         // 実際に削除する id(申込が付いて生き残る物件を除いたもの)だけ後始末する。
         const actualDeleteIds = deleteIds.filter((id) => !inquiryPropertyIds.has(id));
         if (actualDeleteIds.length > 0) {
+          // 部屋のファイル(間取り図など・2026-12-18)は Cascade で行だけ消えるので、置き場の名前を先に拾う(実体は commit のあと)。
+          roomFileKeys.push(...(await collectRoomFileKeys(tx, actualDeleteIds)));
           await deleteEditLocksFor(
             tx,
             actualDeleteIds.map((id) => ({
@@ -591,6 +595,7 @@ export async function POST(
         data: { status: "rolled_back" },
       });
     });
+    await deleteStorageKeysBestEffort(roomFileKeys, "POST /api/import/jobs/[jobId]/rollback");
 
     // ChangeLog: 復元自体も Property の変更として、source=api で記録（rollback 実行者の API 操作）
     for (const payload of restoreRecordPayloads) {

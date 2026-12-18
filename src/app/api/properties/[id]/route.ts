@@ -1,5 +1,6 @@
 import { assertNoAgentNameOwnersForDmSend, assertOwnersForDmSend } from "@/lib/dm-owner-judge/guard";
 import { savedTextValue } from "@/lib/notation";
+import { collectRoomFileKeys, deleteStorageKeysBestEffort } from "@/lib/rooms/server";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import {
@@ -863,6 +864,8 @@ export async function DELETE(
     // cascade 前に fileUrl を捕捉しないと storage 側だけ orphan になる。
     // 取得と Property 削除は同一 transaction で atomic に行う。
     const photoFileUrls: string[] = [];
+    // 部屋のファイル(間取り図など・2026-12-18)も Cascade で行だけ消えるので、置き場の名前を先に拾う。
+    const roomFileKeys: string[] = [];
     await prisma.$transaction(async (tx) => {
       // ⚠親の物件行を最初にロックする(書き込み規約+#364 R9): 子行(DMログ等)を先に
       // 触ってから親を消すと、個別取消(親FOR UPDATE→子delete)と逆順になり 40P01 の
@@ -923,8 +926,10 @@ export async function DELETE(
       // 消える物件に鍵が残ると誰も外せなくなるため、削除の直前(行ロックの後・
       // 削除の前)に鍵の後始末をする(Task 8)。
       await deleteEditLocksFor(tx, [{ resourceType: "property", resourceId: id }]);
+      roomFileKeys.push(...(await collectRoomFileKeys(tx, [id])));
       await tx.property.delete({ where: { id } });
     });
+    await deleteStorageKeysBestEffort(roomFileKeys, "DELETE /api/properties/[id]");
 
     // best-effort: transaction 外で実体ファイル削除。失敗は orphan を残すだけで
     // 既存成功レスポンスは維持する（DB が source of truth）。

@@ -393,6 +393,7 @@ const rb = vi.hoisted(() => {
     importJob: { findUnique: vi.fn(), update: vi.fn() },
     dmInquiry: { count: vi.fn() },
     dmRecipientDraft: { findMany: vi.fn() },
+    propertyRoomFile: { findMany: vi.fn(async () => []) },
     agentInquiry: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
     property: { delete: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },

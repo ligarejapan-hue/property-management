@@ -245,6 +245,8 @@ model User {
   dealDocumentsIssued     DealDocument[]          @relation("DealDocumentIssuedBy")
   dealDocLinksCreated     DealDocLink[]           @relation("DealDocLinkCreatedBy")
   photoSharesCreated      PropertyPhotoShare[]    @relation("PropertyPhotoShareCreatedBy")
+  propertyRoomsCreated    PropertyRoom[]          @relation("PropertyRoomCreatedBy")
+  propertyRoomFilesCreated PropertyRoomFile[]     @relation("PropertyRoomFileCreatedBy")
   dealDocRequestsReviewed DealDocRequest[]        @relation("DealDocRequestReviewedBy")
   dealDocReviewEvents     DealDocReviewEvent[]    @relation("DealDocReviewEventReviewedBy")
 
@@ -512,6 +514,8 @@ model Property {
   propertyOwners     PropertyOwner[]
   photos             PropertyPhoto[]
   photoShares        PropertyPhotoShare[]
+  rooms              PropertyRoom[]
+  roomFiles          PropertyRoomFile[]
   matchCandidatesA   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyA")
   matchCandidatesB   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyB")
   investigationLogs  PropertyInvestigationLog[]
@@ -768,6 +772,62 @@ model PropertyPhotoShareItem {
   @@id([shareId, photoId])
   @@index([photoId])
   @@map("property_photo_share_items")
+}
+
+/// 物件の「間取り・3D」タブの部屋(2026-12-18 発注者)。src/lib/rooms/。
+/// 面積はスキャンの数値(PanoRoom の PDF から読み取るか手で入れる)。広告・契約には使わない(画面に注記)。
+/// areaSource: "pdf"=PDF から読み取った値 / "manual"=手で入れた値 / null=面積なし。
+model PropertyRoom {
+  id          String   @id @default(uuid()) @db.Uuid
+  propertyId  String   @map("property_id") @db.Uuid
+  name        String   @default("")
+  areaSqm     Decimal? @map("area_sqm") @db.Decimal(8, 2)
+  areaSource  String?  @map("area_source")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  property  Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdBy User               @relation("PropertyRoomCreatedBy", fields: [createdById], references: [id])
+  files     PropertyRoomFile[]
+
+  @@index([propertyId, sortOrder])
+  @@map("property_rooms")
+}
+
+/// 部屋のファイル。kind: "floorplan_pdf"=間取り図の PDF(1部屋に1つ) / "floorplan_page"=その PDF のページの画像(parentId=PDF の行)。
+/// 3D・写真・動画も同じ表に kind を足して入れる予定。置き場は property-rooms/<物件>/<部屋>/…(/uploads からは配らない=専用の道だけ)。
+model PropertyRoomFile {
+  id             String    @id @default(uuid()) @db.Uuid
+  roomId         String    @map("room_id") @db.Uuid
+  propertyId     String    @map("property_id") @db.Uuid
+  kind           String
+  storageKey     String    @map("storage_key")
+  thumbKey       String?   @map("thumb_key")
+  fileName       String    @map("file_name")
+  fileSize       Int       @map("file_size")
+  mimeType       String    @map("mime_type")
+  parentId       String?   @map("parent_id") @db.Uuid
+  pageNo         Int?      @map("page_no")
+  pageCount      Int?      @map("page_count")
+  width          Int?
+  height         Int?
+  areaCandidates Decimal[] @default([]) @map("area_candidates") @db.Decimal(8, 2)
+  sortOrder      Int       @default(0) @map("sort_order")
+  createdById    String    @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  room      PropertyRoom       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  property  Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  parent    PropertyRoomFile?  @relation("PropertyRoomFilePages", fields: [parentId], references: [id], onDelete: Cascade)
+  pages     PropertyRoomFile[] @relation("PropertyRoomFilePages")
+  createdBy User               @relation("PropertyRoomFileCreatedBy", fields: [createdById], references: [id])
+
+  @@unique([parentId, pageNo])
+  @@index([roomId, kind, sortOrder])
+  @@index([propertyId])
+  @@map("property_room_files")
 }
 
 model BuildingPhoto {

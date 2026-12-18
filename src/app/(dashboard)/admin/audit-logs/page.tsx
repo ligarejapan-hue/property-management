@@ -50,6 +50,12 @@ const ACTION_LABELS: Record<string, string> = {
   photo_share_extend: "写真の共有リンクの期限を延長",
   photo_share_revoke: "写真の共有リンクを無効化",
   photo_share_rotate: "写真の共有リンクを作り直し",
+  room_create: "部屋を追加(間取り・3D)",
+  room_update: "部屋を編集(間取り・3D)",
+  room_delete: "部屋を削除(間取り・3D)",
+  room_reorder: "部屋の並び順を変更(間取り・3D)",
+  room_floorplan_upload: "間取り図の PDF を登録",
+  room_floorplan_delete: "間取り図を削除",
   photo_delete: "写真削除",
   photo_thumbnail_backfill: "写真のサムネイル作成",
   permission_update: "権限変更",
@@ -348,6 +354,7 @@ const TARGET_TABLE_LABELS: Record<string, string> = {
   user_permissions: "権限",
   property_photos: "写真",
   property_photo_shares: "写真の共有リンク",
+  property_rooms: "部屋(間取り・3D)",
   property_investigation_logs: "調査ログ",
   // B-5(@codex): action 側の日本語化に合わせ、実際に記録される対象テーブル名も
   // 日本語で収載する(未知の値は従来どおり生表示フォールバック)。

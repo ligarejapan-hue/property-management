@@ -26,6 +26,7 @@ import {
 import { isValidStorageKey } from "@/lib/storage/key-validation";
 import { isDealDocumentStorageKey } from "@/lib/deals/documents/issue";
 import { isDealSettingsStorageKey } from "@/lib/deals/branding";
+import { isPropertyRoomStorageKey } from "@/lib/rooms/constants";
 import { getStorage } from "@/lib/storage";
 import { isUnderOwnPhotoPrefix, thumbnailKeyFor, type PhotoOwnerKind } from "@/lib/photo-thumbnail-rules";
 import type { ApiSession, PermissionEntry } from "@/lib/api-helpers";
@@ -233,6 +234,8 @@ export async function authorizeUploadAccess(
   if (isDealDocumentStorageKey(key)) return "not_found";
   // 取引の設定のロゴ・角印も同じ。見本は管理者だけの道(/api/admin/deal-settings/images/[kind])から出す。
   if (isDealSettingsStorageKey(key)) return "not_found";
+  // 物件の部屋のファイル(間取り図・3D など・2026-12-18)も、部屋の道(/api/properties/[id]/rooms/files/[fileId])だけから開く。
+  if (isPropertyRoomStorageKey(key)) return "not_found";
 
   // DB 候補絞り込みは LIKE-literal で。最終判定は下の JS 側で正規化 key の
   // 完全一致を要求するため、escape 漏れがあっても認可 bypass にはならないが、
