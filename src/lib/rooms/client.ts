@@ -193,7 +193,8 @@ export async function uploadModel(
     }
     return await call<RoomDto>(`${fileBase}/complete`, { method: "POST" });
   } catch (e) {
-    await call(fileBase, { method: "DELETE" }).catch(() => undefined);
+    // 送っている途中のものだけ取り消す(「送り終える」が届いていて返事だけ消えたときに、できあがった 3D を消さない)。
+    await call(`${fileBase}?upload=1`, { method: "DELETE" }).catch(() => undefined);
     throw e;
   }
 }

@@ -157,15 +157,19 @@ export function planChunkSlices(
   return out;
 }
 
-/** 「Range: bytes=a-b」を読む(1つの範囲だけ)。無い=null・読めない/範囲の外="invalid"。 */
+/**
+ * 「Range: bytes=a-b」を読む(1つの範囲だけ)。
+ * 無い・書き方が読めない(複数の範囲など)=null(全部を返す・RFC 9110 どおり無視)・範囲の外="invalid"(416)。
+ */
 export function parseByteRange(header: string | null, fileSize: number): { start: number; end: number } | null | "invalid" {
   if (header === null || header.trim() === "") return null;
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m || (m[1] === "" && m[2] === "")) return "invalid";
+  if (!m || (m[1] === "" && m[2] === "")) return null;
   let start: number;
   let end: number;
   if (m[1] === "") {
     const suffix = Number(m[2]);
+    if (!Number.isSafeInteger(suffix)) return null;
     if (suffix === 0) return "invalid";
     start = Math.max(0, fileSize - suffix);
     end = fileSize - 1;
@@ -173,7 +177,10 @@ export function parseByteRange(header: string | null, fileSize: number): { start
     start = Number(m[1]);
     end = m[2] === "" ? fileSize - 1 : Math.min(Number(m[2]), fileSize - 1);
   }
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= fileSize) return "invalid";
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
+  // 「9-0」のように終わりが始まりより前=書き方の間違い=無視
+  if (m[1] !== "" && m[2] !== "" && Number(m[2]) < start) return null;
+  if (start >= fileSize || start > end) return "invalid";
   return { start, end };
 }
 

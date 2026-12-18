@@ -195,10 +195,12 @@ describe("分け方(純関数)", () => {
     expect(parseByteRange("bytes=-10", 100)).toEqual({ start: 90, end: 99 });
     expect(parseByteRange("bytes=50-500", 100)).toEqual({ start: 50, end: 99 });
     expect(parseByteRange("bytes=100-", 100)).toBe("invalid");
-    expect(parseByteRange("bytes=9-0", 100)).toBe("invalid");
-    expect(parseByteRange("bytes=0-1,3-4", 100)).toBe("invalid");
     expect(parseByteRange("bytes=-0", 100)).toBe("invalid");
-    expect(parseByteRange("items=0-1", 100)).toBe("invalid");
+    // 書き方が読めないものは無視して全部を返す(RFC 9110)
+    expect(parseByteRange("bytes=9-0", 100)).toBeNull();
+    expect(parseByteRange("bytes=0-1,3-4", 100)).toBeNull();
+    expect(parseByteRange("items=0-1", 100)).toBeNull();
+    expect(parseByteRange("bytes=-", 100)).toBeNull();
   });
   it("送り始めの入力: 形式・大きさ", () => {
     expect(startModelUploadSchema.safeParse({ fileName: "a.glb", fileSize: 10 }).success).toBe(true);
@@ -411,9 +413,17 @@ describe("送り終える(POST complete)", () => {
 });
 
 describe("消す(DELETE models/[fileId])", () => {
+  const delReq = (query = "") => ({ nextUrl: new URL(`http://x/api${query}`) }) as never;
+  it("?upload=1 は送っている途中のものだけ探す(できあがった 3D は消さない)", async () => {
+    db.propertyRoomFile.findFirst.mockResolvedValue(null);
+    const res = await modelRoute.DELETE(delReq("?upload=1"), fileCtx);
+    expect(res.status).toBe(404);
+    expect(db.propertyRoomFile.findFirst.mock.calls[0][0].where.kind).toBe("model_upload");
+    expect(db.propertyRoomFile.delete).not.toHaveBeenCalled();
+  });
   it("行を消してから、分けて置いたもの全部を消す・監査", async () => {
     db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, thumbKey: null, kind: "model", fileSize: CHUNK + 3 });
-    const res = await modelRoute.DELETE({} as never, fileCtx);
+    const res = await modelRoute.DELETE(delReq(), fileCtx);
     expect(res.status).toBe(200);
     expect(db.propertyRoomFile.delete).toHaveBeenCalledWith({ where: { id: F } });
     expect(storage.delete.mock.calls.map((c) => c[0])).toEqual([chunkKey(BASE, 0), chunkKey(BASE, 1)]);
@@ -421,13 +431,13 @@ describe("消す(DELETE models/[fileId])", () => {
   });
   it("送っている途中の取り消しは監査に残さない", async () => {
     db.propertyRoomFile.findFirst.mockResolvedValue({ storageKey: BASE, thumbKey: null, kind: "model_upload", fileSize: 3 });
-    const res = await modelRoute.DELETE({} as never, fileCtx);
+    const res = await modelRoute.DELETE(delReq(), fileCtx);
     expect(res.status).toBe(200);
     expect(writeAuditLog).not.toHaveBeenCalled();
   });
   it("間取り図などほかの種類は消せない=404", async () => {
     db.propertyRoomFile.findFirst.mockResolvedValue(null);
-    const res = await modelRoute.DELETE({} as never, fileCtx);
+    const res = await modelRoute.DELETE(delReq(), fileCtx);
     expect(res.status).toBe(404);
     expect(db.propertyRoomFile.findFirst.mock.calls[0][0].where.kind).toEqual({ in: ["model", "model_upload"] });
     expect(storage.delete).not.toHaveBeenCalled();
@@ -470,6 +480,11 @@ describe("配る(GET files/[fileId])", () => {
     });
     const res = await fileRoute.GET(getReq(), fileCtx);
     expect(res.status).toBe(404);
+  });
+  it("読めない書き方の Range は無視して全部(200)", async () => {
+    const res = await fileRoute.GET(getReq("bytes=0-1,5-6"), fileCtx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-length")).toBe(String(size));
   });
   it("全部をつなげて流す", async () => {
     const res = await fileRoute.GET(getReq(), fileCtx);
