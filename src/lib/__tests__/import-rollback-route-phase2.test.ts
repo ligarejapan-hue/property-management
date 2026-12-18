@@ -393,6 +393,8 @@ const rb = vi.hoisted(() => {
     importJob: { findUnique: vi.fn(), update: vi.fn() },
     dmInquiry: { count: vi.fn() },
     dmRecipientDraft: { findMany: vi.fn() },
+    propertyRoomFile: { findMany: vi.fn(async () => []) },
+    propertyRoom: { findMany: vi.fn() },
     agentInquiry: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
     property: { delete: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
@@ -451,7 +453,7 @@ describe("rollback: 査定申込がある物件は削除しない(has_dm_inquiri
   const completedAt = new Date("2026-09-01T00:00:00Z");
   const zeroCounts = {
     photos: 0, attachments: 0, propertyOwners: 0, comments: 0, nextActions: 0, dmLogs: 0,
-    investigationLogs: 0, dmRecipientDrafts: 0, agentInquiries: 0,
+    investigationLogs: 0, dmRecipientDrafts: 0, agentInquiries: 0, rooms: 0,
   };
   const row = (n: number, createdId: string) => ({
     id: `r${n}`, rowNumber: n, status: "success", createdId, errorMessage: null,
@@ -495,6 +497,7 @@ describe("rollback: 査定申込がある物件は削除しない(has_dm_inquiri
       rb.order.push(`delete:${where.id}`);
     });
     rb.tx.agentInquiry.findMany.mockResolvedValue([]);
+    rb.tx.propertyRoom.findMany.mockResolvedValue([]);
   });
 
   const AGENT_REASON = "業者からの反響があるため削除できません (has_agent_inquiries)";
@@ -525,6 +528,40 @@ describe("rollback: 査定申込がある物件は削除しない(has_dm_inquiri
     expect(rb.tx.property.delete.mock.calls.map((c) => c[0].where.id).sort()).toEqual(["p-late", "p-ok"]);
     expect(json.blockedDetails).toEqual([{ rowNumber: 1, action: "delete", reason: AGENT_REASON }]);
     expect(rb.tx.$queryRaw.mock.calls[1][2]).toEqual(["p-ok", "p-late"]);
+  });
+
+  it("事前分類: 取込のあとに部屋(間取り・3D)が足された物件は消さない(@codex #852 P1)", async () => {
+    rb.propertyFindMany.mockResolvedValue([
+      { id: "p-inq", updatedAt: completedAt, _count: { ...zeroCounts, rooms: 1 } },
+      { id: "p-ok", updatedAt: completedAt, _count: zeroCounts },
+      { id: "p-late", updatedAt: completedAt, _count: zeroCounts },
+    ]);
+    const json = await (await call(true)).json();
+    expect(json.blockedDetails).toEqual([
+      { rowNumber: 1, action: "delete", reason: "子データ(写真/添付/所有者/部屋など)があるため削除できません" },
+    ]);
+    expect(rb.propertyFindMany.mock.calls[0][0].select._count.select.rooms).toBe(true);
+  });
+
+  it("実行: 事前分類のあとに部屋が足された物件も、行ロックの後に拾って消さない(@codex #852 P1)", async () => {
+    rb.propertyFindMany.mockResolvedValue([
+      { id: "p-inq", updatedAt: completedAt, _count: zeroCounts },
+      { id: "p-ok", updatedAt: completedAt, _count: zeroCounts },
+      { id: "p-late", updatedAt: completedAt, _count: zeroCounts },
+    ]);
+    rb.tx.dmRecipientDraft.findMany.mockResolvedValue([]);
+    rb.tx.agentInquiry.findMany.mockResolvedValue([]);
+    rb.tx.propertyRoom.findMany.mockResolvedValue([{ propertyId: "p-inq" }]);
+    const json = await (await call(false)).json();
+    expect(rb.tx.propertyRoom.findMany).toHaveBeenCalledWith({
+      where: { propertyId: { in: ["p-inq", "p-ok", "p-late"] } },
+      select: { propertyId: true },
+      distinct: ["propertyId"],
+    });
+    expect(rb.tx.property.delete.mock.calls.map((c) => c[0].where.id).sort()).toEqual(["p-late", "p-ok"]);
+    expect(json.blockedDetails).toEqual([
+      { rowNumber: 1, action: "delete", reason: "取込のあとに部屋(間取り・3D)が足されたため削除できません (has_rooms)" },
+    ]);
   });
 
   it("事前分類: 申込のある物件は blocked(has_dm_inquiries)で、申込の有無は宛先の件数(申込あり)で数える", async () => {

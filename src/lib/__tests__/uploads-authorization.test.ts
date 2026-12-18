@@ -172,6 +172,18 @@ describe("authorizeUploadAccess", () => {
     }
   });
 
+  it("物件の部屋のファイル(property-rooms/・間取り図など)は、写真や添付として登録し直されていても /uploads からは開けない(404)", async () => {
+    for (const key of ["property-rooms/p1/r1/1-a.pdf", "Property-Rooms/p1/r1/1-a.png", "property-rooms/p1/r1/1-a.jpg"]) {
+      const prisma = makeDb({
+        photos: [{ fileUrl: `/uploads/${key}`, propertyId: "p1" }],
+        attachments: [{ fileUrl: `/uploads/${key}`, isDeleted: false, targetType: "property", targetId: "p1", propertyId: "p1" }],
+        properties: [{ id: "p1", createdBy: "u-admin", assignedTo: null }],
+      });
+      const decision = await authorizeUploadAccess({ key, session: admin, permissions: permsWithOwnerRead, prisma });
+      expect(decision, key).toBe("not_found");
+    }
+  });
+
   describe("物件・棟の写真のサムネイル(2026-12-03 案A)", () => {
     const fileUrl = "/uploads/properties/p1/photos/1.jpg";
     const thumbKey = "properties/p1/photos/1-thumb.jpg";

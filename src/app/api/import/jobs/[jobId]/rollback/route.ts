@@ -1,3 +1,4 @@
+import { collectRoomFileKeys, deleteStorageKeysBestEffort } from "@/lib/rooms/server";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { writeAuditLog } from "@/lib/audit";
@@ -50,6 +51,8 @@ const TOLERANCE_MS = 5000;
 const HAS_DM_INQUIRIES_REASON = "査定申込があるため削除できません (has_dm_inquiries)";
 // 業者からの反響(agent_inquiries.property_id も RESTRICT)も同じ理由で削除対象から外す(@codex #454 R8)。
 const HAS_AGENT_INQUIRIES_REASON = "業者からの反響があるため削除できません (has_agent_inquiries)";
+/** 取込のあとに「間取り・3D」タブで部屋が足された物件(2026-12-18・@codex #852 P1)。 */
+const HAS_ROOMS_REASON = "取込のあとに部屋(間取り・3D)が足されたため削除できません (has_rooms)";
 
 export async function POST(
   req: NextRequest,
@@ -136,6 +139,8 @@ export async function POST(
                   nextActions: true,
                   dmLogs: true,
                   investigationLogs: true,
+                  // 「間取り・3D」タブの部屋(2026-12-18・@codex #852 P1): 取込のあとに足した部屋・間取り図を消さない。
+                  rooms: true,
                   // 申込が1件でもある宛先の数(申込の中身は読まない)。
                   dmRecipientDrafts: { where: { inquiries: { some: {} } } },
                   agentInquiries: true,
@@ -183,12 +188,13 @@ export async function POST(
         c.comments > 0 ||
         c.nextActions > 0 ||
         c.dmLogs > 0 ||
-        c.investigationLogs > 0;
+        c.investigationLogs > 0 ||
+        c.rooms > 0;
       if (hasRelated) {
         blockedDetails.push({
           rowNumber: row.rowNumber,
           action: "delete",
-          reason: "子データ(写真/添付/所有者など)があるため削除できません",
+          reason: "子データ(写真/添付/所有者/部屋など)があるため削除できません",
         });
         continue;
       }
@@ -406,6 +412,7 @@ export async function POST(
     }
 
     let deletedCount = 0;
+    const roomFileKeys: string[] = [];
     let restoredPropertyCount = 0;
     let restoredFieldCount = 0;
     let buildingCleanup: BuildingCleanupResult = { deletedBuildingIds: [], keptBuildings: [] };
@@ -469,9 +476,21 @@ export async function POST(
         for (const a of withAgentInquiries) {
           if (!inquiryPropertyIds.has(a.propertyId)) inquiryPropertyIds.set(a.propertyId, HAS_AGENT_INQUIRIES_REASON);
         }
+        // 事前分類の後に部屋が足された物件も、行ロックの後に拾って外す(@codex #852 P1)。
+        // 部屋の書き込みはどれも物件の行ロックを取ってから書くので、ここで数えた後に増えない。
+        const withRooms = await tx.propertyRoom.findMany({
+          where: { propertyId: { in: deleteIds } },
+          select: { propertyId: true },
+          distinct: ["propertyId"],
+        });
+        for (const r of withRooms) {
+          if (!inquiryPropertyIds.has(r.propertyId)) inquiryPropertyIds.set(r.propertyId, HAS_ROOMS_REASON);
+        }
         // 実際に削除する id(申込が付いて生き残る物件を除いたもの)だけ後始末する。
         const actualDeleteIds = deleteIds.filter((id) => !inquiryPropertyIds.has(id));
         if (actualDeleteIds.length > 0) {
+          // 部屋のファイル(間取り図など・2026-12-18)は Cascade で行だけ消えるので、置き場の名前を先に拾う(実体は commit のあと)。
+          roomFileKeys.push(...(await collectRoomFileKeys(tx, actualDeleteIds)));
           await deleteEditLocksFor(
             tx,
             actualDeleteIds.map((id) => ({
@@ -591,6 +610,7 @@ export async function POST(
         data: { status: "rolled_back" },
       });
     });
+    await deleteStorageKeysBestEffort(roomFileKeys, "POST /api/import/jobs/[jobId]/rollback");
 
     // ChangeLog: 復元自体も Property の変更として、source=api で記録（rollback 実行者の API 操作）
     for (const payload of restoreRecordPayloads) {

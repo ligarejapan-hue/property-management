@@ -55,6 +55,9 @@ import AttachmentTab from "@/components/properties/attachment-tab";
 import HistoryTab from "@/components/properties/history-tab";
 import HistoryTimeline from "@/components/history-timeline/history-timeline";
 import PhotoTab from "@/components/properties/photo-tab";
+import dynamic from "next/dynamic";
+// 「間取り・3D」タブはブラウザだけで読む(PDF を画像にする部品 pdfjs-dist をサーバー側の画面の組み立てに入れない・2026-12-18)。
+const RoomsTab = dynamic(() => import("@/components/properties/rooms-tab"), { ssr: false });
 import CandidateList from "@/components/properties/candidate-list";
 import ActionBar, { usePropertyAction } from "@/components/properties/action-bar";
 import { MenuButton, type MenuItem } from "@/components/ui/menu-button";
@@ -191,6 +194,7 @@ const tabs = [
   { key: "basic", label: "基本情報" },
   { key: "owner", label: "所有者情報" },
   { key: "photos", label: "写真" },
+  { key: "rooms", label: "間取り・3D" },
   { key: "investigation", label: "調査情報" },
   { key: "actions", label: "ネクストアクション" },
   { key: "inquiries", label: "反響" },
@@ -1250,6 +1254,9 @@ export default function PropertyDetailPage({
               propertyEditLockHeld ? undefined : () => void openEditForm()
             }
           />
+        )}
+        {activeTab === "rooms" && (
+          <RoomsTab propertyId={property.id} canWrite={canWriteProperty} />
         )}
         {activeTab === "investigation" && (
           <InvestigationTab propertyId={property.id} onFetched={refreshPropertyQuietly} />

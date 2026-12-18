@@ -91,6 +91,8 @@ function makeTx() {
   return {
     importJob: { findUnique: vi.fn(async () => ({ status: "completed" })), update: vi.fn(async () => ({})) },
     dmRecipientDraft: { findMany: vi.fn(async () => []) },
+    propertyRoomFile: { findMany: vi.fn(async () => []) },
+    propertyRoom: { findMany: vi.fn(async () => []) },
     agentInquiry: { findMany: vi.fn(async () => []) },
     property: {
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
