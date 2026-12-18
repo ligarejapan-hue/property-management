@@ -13,7 +13,7 @@ import type { DealPartyView, DealView } from "../../view";
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
 import type { BusinessDocContext } from "../business/common";
 import { BUSINESS_DOCS, businessDocOf } from "../registry";
-import { fitDocumentHtml, fitLevelsOf } from "../layout";
+import { onePageDocumentHtml, onePageStepsOf } from "../layout";
 import { POA_MATTERS } from "../business/power-of-attorney";
 import { BREAKDOWN_MAX } from "../business/receipts";
 
@@ -86,13 +86,13 @@ async function pagesOf(htmls: string[]): Promise<number[]> {
   }
 }
 
-/** 発行の道と同じ順(普通 → 9pt →(社内用)8.5pt)で作り、入った段の枚数(どの段でも入らなければ最後の段の枚数)。 */
-async function fitPagesOf(items: { html: string; internal: boolean; maxPages: number }[]): Promise<number[]> {
+/** 発行の道と同じ順(A4 の普通 → 9pt →(社内用)8.5pt →(A3 を使える書類)A3 の段)・余白のバランス取り込みで作り、入った段の枚数。 */
+async function fitPagesOf(items: { html: string; internal: boolean; maxPages: number; a3?: boolean }[]): Promise<number[]> {
   const out: number[] = [];
   for (const it of items) {
     let n = 0;
-    for (const level of fitLevelsOf(it.internal)) {
-      [n] = await pagesOf([fitDocumentHtml(it.html, level)]);
+    for (const step of onePageStepsOf({ internal: it.internal, a3: it.a3 })) {
+      [n] = await pagesOf([onePageDocumentHtml(it.html, step)]);
       if (n <= it.maxPages) break;
     }
     out.push(n);
@@ -140,14 +140,14 @@ describe("1ページだけの書類がみな1枚に入る(実際の PDF)", () =>
     return v;
   };
   it.skipIf(!CAN_RENDER)("見本の取引・当事者4人の取引・法人の売主", async () => {
-    const items: { key: string; html: string; internal: boolean; maxPages: number }[] = [];
+    const items: { key: string; html: string; internal: boolean; maxPages: number; a3?: boolean }[] = [];
     const defs = BUSINESS_DOCS.filter((d) => d.onePage);
     for (const d of [SAMPLE, HEAVY, { ...SAMPLE, parties: [{ ...SELLER, partyType: "corporation", representative: "代表取締役 架空 太郎" }, BUYER] } as DealView]) {
       const c = ctx(d, { company: COMPANY, registry: { activeRights: 1 } } as Partial<BusinessDocContext>);
       for (const def of defs) {
         if (!def.applies(c) || def.blocking(c).length) continue;
         const out = def.build(c, optionsOf(def.key, c));
-        items.push({ key: def.key, html: out.html, internal: !!def.onePage!.internal, maxPages: out.maxPages ?? 1 });
+        items.push({ key: def.key, html: out.html, internal: !!def.onePage!.internal, maxPages: out.maxPages ?? 1, a3: def.onePage!.a3 });
       }
     }
     expect(items.length).toBeGreaterThan(30);
@@ -175,5 +175,22 @@ describe("領収書: 入りきらないと2ページになる(実際の PDF)", (
     expect(shown.length).toBeLessThanOrEqual(BREAKDOWN_MAX);
     const land = { ...SAMPLE, propertyKind: "land", hasOc: false, leases: [], propertySnapshot: { ...SAMPLE.propertySnapshot, address: longPlace(40), lotNumber: longPlace(40) } } as DealView;
     expect(await pagesOf([rc(longBreakdown), rc(SAMPLE, "deposit_receipt"), rc(land, "deposit_receipt")])).toEqual([1, 1, 2]);
+  }, 120_000);
+});
+
+describe("準備チェックリストの A3(実際の PDF)", () => {
+  it.skipIf(!CAN_RENDER)("A3 の段(9pt)は用紙が A3(842×1191pt)で1ページ", async () => {
+    const c = ctx(SAMPLE, { company: COMPANY, registry: { activeRights: 1 } } as Partial<BusinessDocContext>);
+    const h = doc("prep_checklist").build(c, { kind: "land" }).html;
+    const browser = await chromium.launch(CHANNEL ? { channel: CHANNEL } : {});
+    try {
+      const page = await browser.newPage();
+      await page.setContent(onePageDocumentHtml(h, { level: 1, paper: "a3" }), { waitUntil: "load" });
+      const pdf = new Uint8Array(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+      expect(pdfPageCount(pdf)).toBe(1);
+      expect(Buffer.from(pdf).toString("latin1")).toMatch(/MediaBox \[0 0 84[12](\.\d+)? 119[01](\.\d+)?\]/);
+    } finally {
+      await browser.close();
+    }
   }, 120_000);
 });

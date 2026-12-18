@@ -21,7 +21,7 @@ import { businessDocOf } from "@/lib/deals/documents/registry";
 import { DocOptionError } from "@/lib/deals/documents/business/receipts";
 import { buildValuesXlsx } from "@/lib/deals/documents/business/values-xlsx";
 import { pdfPageCount } from "@/lib/deals/documents/business/pdf-pages";
-import { fitDocumentHtml, fitLevelsOf } from "@/lib/deals/documents/layout";
+import { onePageStepsOf, onePageDocumentHtml } from "@/lib/deals/documents/layout";
 import type { BusinessDocContext } from "@/lib/deals/documents/business/common";
 import { computeDealCalc } from "@/lib/deals/calc/deal-calc";
 import { loadDealStaffNames } from "@/lib/deals/staff-names";
@@ -104,7 +104,7 @@ export async function POST(request: Request, ctx: Ctx) {
     const businessDoc = businessDocOf(docType);
     // 担当者の名前は業務書類(書類確認書の頭)にだけ使う。
     // 書類の種類ごとに、保存済みの入力 → 計算と HTML → Excel を作る(保存・版・後片付けは共通)。
-    let built: { variant: string; inputs: object; calc: object; html: string; onePage?: { message: string; internal?: boolean }; maxPages?: number; xlsx: () => Promise<Buffer> };
+    let built: { variant: string; inputs: object; calc: object; html: string; onePage?: { message: string; internal?: boolean; a3?: boolean }; maxPages?: number; xlsx: () => Promise<Buffer> };
     let docRegistry: BusinessDocContext["registry"];
     if (businessDoc) {
       const bctx: BusinessDocContext = {
@@ -154,14 +154,19 @@ export async function POST(request: Request, ctx: Ctx) {
     }
     // 1ページだけの書類は、普通の形で 2 ページになるときだけ字を小さくして作り直す(9pt・社内用は 8.5pt まで)。
     // それでも 2 ページなら出さない(2026-12-15 発注者「A4 1枚に」「2ページになるときだけ文字を小さく」)。保存の前に断る。
-    let pdf = await renderHtmlToPdfDocument(built.html);
+    // 余白があれば自動でバランスを取る(2026-12-15 発注者)。A4 で入らなければ、A3 を使える書類だけ A3 で同じ順に試す。
+    let pdf: Buffer;
     if (built.onePage) {
       const maxPages = built.maxPages ?? 1;
-      for (const level of fitLevelsOf(!!built.onePage.internal).slice(1)) {
+      const steps = onePageStepsOf(built.onePage);
+      pdf = await renderHtmlToPdfDocument(onePageDocumentHtml(built.html, steps[0]));
+      for (const step of steps.slice(1)) {
         if (pdfPageCount(pdf) <= maxPages) break;
-        pdf = await renderHtmlToPdfDocument(fitDocumentHtml(built.html, level));
+        pdf = await renderHtmlToPdfDocument(onePageDocumentHtml(built.html, step));
       }
       if (pdfPageCount(pdf) > maxPages) throw new ApiError(422, built.onePage.message, "DOC_TOO_LONG");
+    } else {
+      pdf = await renderHtmlToPdfDocument(built.html);
     }
     const xlsx = await built.xlsx();
     const { variant, inputs, calc } = built;

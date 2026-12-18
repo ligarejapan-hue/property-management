@@ -82,7 +82,7 @@ export interface BusinessDocDef {
    * 1ページだけの書類(2026-12-15 発注者「A4 1枚に」「2ページになるときだけ文字を小さく」)。
    * 発行の道が普通の形 → 9pt →(社内用 internal は)8.5pt の順に作り、それでも 2 ページ以上なら message で断る。
    */
-  onePage?: { message: string; internal?: boolean };
+  onePage?: { message: string; internal?: boolean; /** A4 で入らなければ A3 1枚(準備チェックリスト・2026-12-15 発注者)。 */ a3?: boolean };
   /** 組み立て。html = PDF にするもの(詰め方の段は発行の道が付ける)。maxPages=onePage の書類で認める枚数(既定 1・法人の属性調査書だけ 2)。 */
   build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number };
 }
@@ -384,6 +384,8 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     key: "prep_checklist",
     label: "準備チェックリスト",
     group: "checklist",
+    // A4 1枚に(入らなければ字を小さく)・それでも入らなければ A3 1枚(2026-12-15 発注者「A４で１枚に。できない場合A3１枚にして」)
+    onePage: { message: tooLong("取引の設定の準備チェックリストの項目・注意事項"), internal: true, a3: true },
     applies: () => true,
     missing: (c) => prepChecklistMissing(c),
     blocking: () => [],

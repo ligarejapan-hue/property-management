@@ -61,13 +61,16 @@ describe("準備チェックリスト(第2段階 §4.4)", () => {
     expect(doc().options.safeParse({ kind: "land", extra: 1 }).success).toBe(false);
   });
 
-  it("並びは 契約前 → 契約日 → 決済前 → 決済日。列は 済・項目・メモ・期日・担当、期日はその時点の日付", () => {
+  it("並びは 契約前 → 契約日 → 決済前 → 決済日。列は 済・項目・メモ・担当、期日はその時点の見出しの右", () => {
     const h = doc().build(ctx(), { kind: "land" }).html;
     expect(h).toContain("準備チェックリスト(土地建物用)");
-    const at = order(h, ["<h2>契約前</h2>", "<h2>契約日</h2>", "<h2>決済前</h2>", "<h2>決済日</h2>"]);
+    const at = order(h, ["<h2>契約前<span", "<h2>契約日<span", "<h2>決済前<span", "<h2>決済日<span"]);
     expect(at.every((x) => x >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(h).toContain("<th>済</th><th>項目</th><th>メモ</th><th>期日</th><th>担当</th>");
+    // 期日は列でなく時点の見出しの右に(1枚に収める・2026-12-15 発注者)
+    expect(h).toContain("<th>済</th><th>項目</th><th>メモ</th><th>担当</th>");
+    expect(h).toContain('<h2>契約前<span class="due">期日 2026年5月1日</span></h2>');
+    expect(h).toContain('<h2>決済日<span class="due">期日 2026年6月30日</span></h2>');
     expect(h).toContain("2026年5月1日");
     expect(h).toContain("2026年6月30日");
     expect(h).toContain("境界・越境の確認");

@@ -4,7 +4,7 @@ import { html } from "../html";
 import { documentHtml } from "../layout";
 import { checklistItemsOf } from "./checklist-doc";
 import { ymdJa } from "./contract-guide";
-import { honorNamesOf, DASH, dateJa, headTable, partiesOf, propertyLabel, type BusinessDocContext, type Choice, type ValueRow } from "./common";
+import { honorNamesOf, DASH, dateJa, headTable2, partiesOf, propertyLabel, type BusinessDocContext, type Choice, type ValueRow } from "./common";
 
 /** 準備チェックリストの種類(設計 第2段階 §2 の 4・5)。 */
 export const PREP_KINDS = { land: "土地建物用", unit: "マンション用" } as const;
@@ -66,15 +66,16 @@ export function buildPrepChecklist(c: BusinessDocContext, o: PrepChecklistOption
   const body = html`
 <h1>${title}</h1>
 <div class="right">${dateJa(c.today)}</div>
-${headTable(head)}
+${headTable2(head, ["物件"])}
 ${stages.length ? null : html`<p>${PREP_EMPTY_TEXT}</p>`}
-${stages.map((s) => (s.groups.some((g) => g.items.length) ? html`<h2>${s.title}</h2>
-<table><tr><th>済</th><th>項目</th><th>メモ</th><th>期日</th><th>担当</th></tr>
-${s.groups.map((g) => (g.items.length ? html`${s.groups.length > 1 ? html`<tr><th colspan="5">${CHECKLIST_GROUPS[g.group]}</th></tr>` : null}
-${g.items.map((i) => html`<tr><td style="text-align:center;width:10mm">□</td><td>${i.label}</td><td style="width:30%">${i.note ?? ""}</td><td style="width:22mm">${due[s.phase] ?? ""}</td><td style="width:18mm"></td></tr>`)}` : null))}
+${stages.map((s) => (s.groups.some((g) => g.items.length) ? html`<h2>${s.title}${due[s.phase] ? html`<span class="due">期日 ${due[s.phase]}</span>` : null}</h2>
+<table><tr><th>済</th><th>項目</th><th>メモ</th><th>担当</th></tr>
+${s.groups.map((g) => (g.items.length ? html`${s.groups.length > 1 ? html`<tr><th colspan="4">${CHECKLIST_GROUPS[g.group]}</th></tr>` : null}
+${g.items.map((i) => html`<tr><td style="text-align:center;width:10mm">□</td><td>${i.label}</td><td style="width:34%">${i.note ?? ""}</td><td style="width:20mm"></td></tr>`)}` : null))}
 </table>` : null))}`;
   return {
-    html: documentHtml({ title, body }),
+    // 期日は時点ごとに同じなので、表の列でなく見出しの右に(1枚に収める・2026-12-15 発注者「A4で1枚に」)。
+    html: documentHtml({ title, body, css: ".due { font-weight: normal; font-size: .9em; margin-left: 4mm; }" }),
     rows: [
       { label: "書類", value: title },
       ...head.map(([label, value]) => ({ label, value: value ?? DASH })),
