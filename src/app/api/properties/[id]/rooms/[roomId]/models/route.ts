@@ -12,19 +12,18 @@ import { ApiError, apiResponse, handleApiError } from "@/lib/api-helpers";
 import { lockPropertyRecordForWrite } from "@/lib/property-record-guard";
 import {
   MAX_MODELS_PER_ROOM,
-  MAX_PROPERTY_ROOM_BYTES,
   ROOM_FILE_KIND,
   ROOM_MODEL_FORMATS,
   ROOM_UPLOAD_CHUNK_BYTES,
   ROOM_UPLOAD_STALE_MS,
   chunkCountFor,
-  formatBytes,
   roomModelFormatFromName,
 } from "@/lib/rooms/constants";
 import { safeUploadFileName } from "@/lib/rooms/file-name";
 import { firstIssueMessage, startModelUploadSchema } from "@/lib/rooms/input";
 import {
   FILE_KEYS_SELECT,
+  assertRoomStorageQuota,
   deleteStorageKeysBestEffort,
   isUuid,
   requireRoomProperty,
@@ -76,15 +75,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       if (count >= MAX_MODELS_PER_ROOM) {
         throw new ApiError(422, `3D は 1部屋 ${MAX_MODELS_PER_ROOM}個までです`, "VALIDATION_ERROR");
       }
-      const used = await tx.propertyRoomFile.aggregate({ where: { propertyId: id }, _sum: { fileSize: true } });
-      const usedBytes = Number(used._sum.fileSize ?? 0);
-      if (usedBytes + fileSize > MAX_PROPERTY_ROOM_BYTES) {
-        throw new ApiError(
-          422,
-          `この物件の部屋のファイルは合計 ${formatBytes(MAX_PROPERTY_ROOM_BYTES)} までです(今 ${formatBytes(usedBytes)})`,
-          "VALIDATION_ERROR",
-        );
-      }
+      await assertRoomStorageQuota(tx, id, fileSize);
 
       const row = await tx.propertyRoomFile.create({
         data: {

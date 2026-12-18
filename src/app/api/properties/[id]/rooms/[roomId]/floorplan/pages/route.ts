@@ -17,6 +17,7 @@ import {
   ROOM_FILE_KIND,
 } from "@/lib/rooms/constants";
 import {
+  assertRoomStorageQuota,
   deleteStorageKeysBestEffort,
   isJpegBuffer,
   isUuid,
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         thumbKey = r.key || k;
         stored.push(thumbKey);
       }
+      const pageBytes = imageBuf.length + (thumbBuf?.length ?? 0);
       const page = await prisma.$transaction(async (tx) => {
         await lockPropertyRecordForWrite(tx, id, session);
         const current = await tx.propertyRoomFile.findFirst({
@@ -94,6 +96,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         if (!current) throw floorplanGone();
         const dup = await tx.propertyRoomFile.findFirst({ where: { parentId: floorplanId, pageNo }, select: { id: true } });
         if (dup) throw new ApiError(409, "このページの画像はもう登録されています", "CONFLICT");
+        // 物件の部屋のファイルの合計 3GB(@codex #853)。
+        await assertRoomStorageQuota(tx, id, pageBytes);
         return tx.propertyRoomFile.create({
           data: {
             roomId,
@@ -102,7 +106,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
             storageKey: stored[0],
             thumbKey,
             fileName: `page-${pageNo}.png`,
-            fileSize: imageBuf.length,
+            // 縮小画像の分も含めた大きさ(合計の上限を数えるため)。
+            fileSize: pageBytes,
             mimeType: "image/png",
             parentId: floorplanId,
             pageNo,

@@ -60,7 +60,10 @@ function modelChip(m: RoomModelDto): string {
   return `${m.format === "ply" || m.format === "spz" ? "🌐" : "🧊"} 3D(${ROOM_MODEL_FORMATS[m.format].label})`;
 }
 
-/** 部屋の編集の「3D」の欄。ファイルを落とした時点で送る(保存ボタンを待たない=大きいため)。 */
+/**
+ * 部屋の「3D」の欄。ファイルを落とした時点で送る(保存ボタンを待たない=大きいため)。
+ * readOnly=見るだけ(物件の閲覧だけの人にも出す・@codex #853): 表示・AR・ダウンロードだけで、入れる・消すは出さない。
+ */
 function RoomModelsSection({
   propertyId,
   room,
@@ -68,6 +71,7 @@ function RoomModelsSection({
   onRoom,
   onBusy,
   onError,
+  readOnly = false,
 }: {
   propertyId: string;
   room: RoomDto | null;
@@ -75,6 +79,7 @@ function RoomModelsSection({
   onRoom: (room: RoomDto) => Promise<void>;
   onBusy: (text: string | null) => void;
   onError: (message: string | null) => void;
+  readOnly?: boolean;
 }) {
   const models = room?.models ?? [];
   const viewable = models.filter((m) => m.format !== "usdz");
@@ -128,8 +133,8 @@ function RoomModelsSection({
   };
 
   return (
-    <div className="border-t border-gray-200 pt-3 dark:border-gray-700">
-      <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">3D(Scaniverse など)</span>
+    <div className={readOnly ? "" : "border-t border-gray-200 pt-3 dark:border-gray-700"}>
+      {!readOnly && <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">3D(Scaniverse など)</span>}
       {!room ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">部屋を一度保存すると、3D を入れられます。</p>
       ) : (
@@ -178,14 +183,16 @@ function RoomModelsSection({
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden />ダウンロード
                   </a>
-                  <Button variant="secondary" size="sm" className="text-red-700 dark:text-red-300" onClick={() => setConfirmModel(m)} disabled={busy}>
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />削除
-                  </Button>
+                  {!readOnly && (
+                    <Button variant="secondary" size="sm" className="text-red-700 dark:text-red-300" onClick={() => setConfirmModel(m)} disabled={busy}>
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />削除
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          {progress ? (
+          {readOnly ? null : progress ? (
             <div className="rounded-md border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" role="status">
               <div className="flex items-center gap-2">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -329,6 +336,28 @@ function PageViewer({ propertyId, viewer, onClose }: { propertyId: string; viewe
 }
 
 type EditTarget = { mode: "create" } | { mode: "edit"; room: RoomDto };
+
+/** 部屋の 3D を見るだけの小窓(編集の権限が無い人も開ける)。 */
+function ModelsViewDialog({ propertyId, room, onClose }: { propertyId: string; room: RoomDto; onClose: () => void }) {
+  return (
+    <ModalShell
+      size="lg"
+      title={`3D を見る(${room.name || "部屋名が未入力"})`}
+      onClose={onClose}
+      footer={<Button variant="secondary" onClick={onClose}>閉じる</Button>}
+    >
+      <RoomModelsSection
+        propertyId={propertyId}
+        room={room}
+        busy={false}
+        readOnly
+        onRoom={async () => {}}
+        onBusy={() => {}}
+        onError={() => {}}
+      />
+    </ModalShell>
+  );
+}
 
 function RoomEditDialog({
   propertyId,
@@ -638,6 +667,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [modelsRoom, setModelsRoom] = useState<RoomDto | null>(null);
   const [order, setOrder] = useState<string[] | null>(null);
   const [bulk, setBulk] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -839,6 +869,11 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
                       ))}
                     </p>
                   )}
+                  {room.models.length > 0 && !order && (
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setModelsRoom(room)}>
+                      <Box className="h-3.5 w-3.5" aria-hidden />3D を見る
+                    </Button>
+                  )}
                 </div>
               </li>
             );
@@ -856,6 +891,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
         />
       )}
       {viewer && <PageViewer propertyId={propertyId} viewer={viewer} onClose={() => setViewer(null)} />}
+      {modelsRoom && <ModelsViewDialog propertyId={propertyId} room={modelsRoom} onClose={() => setModelsRoom(null)} />}
     </div>
   );
 }

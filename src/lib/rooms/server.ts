@@ -12,8 +12,10 @@ import { canAccessPropertyRecord } from "@/lib/property-access";
 import { getStorage } from "@/lib/storage";
 import { centsFromDecimal, areaStringFromCents, sumAreaCents, tatamiFromCents } from "./area";
 import {
+  MAX_PROPERTY_ROOM_BYTES,
   ROOM_FILE_KIND,
   ROOM_STORAGE_PREFIX,
+  formatBytes,
   ROOM_UPLOAD_CHUNK_BYTES,
   chunkCountFor,
   roomModelFormatFromName,
@@ -74,6 +76,30 @@ export async function deleteStorageKeysBestEffort(keys: Iterable<string | null |
         errorName: err instanceof Error ? err.name : "Unknown",
       });
     }
+  }
+}
+
+/**
+ * 1物件の部屋のファイルの合計(間取り図・ページの画像・3D・送っている途中の分も)が上限を超えないか。
+ * ⚠物件の行を押さえた tx の中で呼ぶ(同時に入れても超えない)。差し替えで消える行は excludeIds で除く。
+ */
+export async function assertRoomStorageQuota(
+  tx: Prisma.TransactionClient,
+  propertyId: string,
+  addBytes: number,
+  excludeIds: string[] = [],
+): Promise<void> {
+  const used = await tx.propertyRoomFile.aggregate({
+    where: { propertyId, ...(excludeIds.length > 0 ? { id: { notIn: excludeIds } } : {}) },
+    _sum: { fileSize: true },
+  });
+  const usedBytes = Number(used._sum.fileSize ?? 0);
+  if (usedBytes + addBytes > MAX_PROPERTY_ROOM_BYTES) {
+    throw new ApiError(
+      422,
+      `この物件の部屋のファイルは合計 ${formatBytes(MAX_PROPERTY_ROOM_BYTES)} までです(今 ${formatBytes(usedBytes)})`,
+      "VALIDATION_ERROR",
+    );
   }
 }
 

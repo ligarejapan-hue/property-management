@@ -32,6 +32,7 @@ import {
   roomNotFound,
   roomStorageKey,
   storageKeysOfFiles,
+  assertRoomStorageQuota,
   FILE_KEYS_SELECT,
   type FileKeysRow,
 } from "@/lib/rooms/server";
@@ -100,6 +101,8 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
           where: { roomId, kind: { in: [ROOM_FILE_KIND.floorplanPdf, ROOM_FILE_KIND.floorplanPage] } },
           select: { id: true, ...FILE_KEYS_SELECT },
         });
+        // 物件の部屋のファイルの合計 3GB(差し替えで消える今の間取り図は数えない・@codex #853)。
+        await assertRoomStorageQuota(tx, id, buffer.length, old.map((f) => f.id));
         if (old.length > 0) {
           await tx.propertyRoomFile.deleteMany({ where: { id: { in: old.map((f) => f.id) } } });
         }

@@ -47,6 +47,7 @@ const db = vi.hoisted(() => ({
     findFirst: vi.fn(),
     create: vi.fn(),
     deleteMany: vi.fn(),
+    aggregate: vi.fn(),
   },
   $transaction: vi.fn(),
 }));
@@ -122,6 +123,7 @@ beforeEach(() => {
   db.propertyRoom.findUnique.mockResolvedValue(roomRow());
   db.propertyRoom.findFirst.mockResolvedValue({ id: R, areaSource: null });
   db.propertyRoomFile.findMany.mockResolvedValue([]);
+  db.propertyRoomFile.aggregate.mockResolvedValue({ _sum: { fileSize: 0 } });
   storage.upload.mockImplementation(async (_b: Buffer, o: { key: string }) => ({ url: "", key: o.key }));
 });
 
@@ -288,6 +290,23 @@ describe("間取り図の PDF(PUT)", () => {
     await put(pdfForm());
     expect(db.propertyRoom.update.mock.calls[0][0].data).toEqual({ areaSqm: null, areaSource: null });
   });
+  it("物件の部屋のファイルの合計(3D と合わせて)3GB を超えるなら 422・入れた PDF は置き場から消す(@codex #853)", async () => {
+    (readFloorplanPdf as Mock).mockResolvedValue({ text: "", pageCount: 1 });
+    db.propertyRoomFile.aggregate.mockResolvedValue({ _sum: { fileSize: 3 * 1024 * 1024 * 1024 - 5 } });
+    const res = await put(pdfForm());
+    expect(res.status).toBe(422);
+    expect(db.propertyRoomFile.create).not.toHaveBeenCalled();
+    expect(storage.delete).toHaveBeenCalledWith(storage.upload.mock.calls[0][1].key);
+  });
+  it("合計は、差し替えで消える今の間取り図を数えない", async () => {
+    (readFloorplanPdf as Mock).mockResolvedValue({ text: "", pageCount: 1 });
+    db.propertyRoomFile.findMany.mockResolvedValue([
+      { id: "old", storageKey: "property-rooms/old.pdf", thumbKey: null, kind: "floorplan_pdf", fileSize: 9 },
+    ]);
+    const res = await put(pdfForm());
+    expect(res.status).toBe(201);
+    expect(db.propertyRoomFile.aggregate.mock.calls[0][0].where).toEqual({ propertyId: P, id: { notIn: ["old"] } });
+  });
   it("保存の途中で部屋が消されていたら、入れた PDF を置き場から消す", async () => {
     (readFloorplanPdf as Mock).mockResolvedValue({ text: "", pageCount: 1 });
     db.propertyRoom.findFirst.mockResolvedValueOnce({ id: R }).mockResolvedValueOnce(null);
@@ -334,6 +353,17 @@ describe("ページの画像(POST)", () => {
       .mockResolvedValueOnce({ id: "dup" });
     const res = await post(pageForm());
     expect(res.status).toBe(409);
+    expect(storage.delete).toHaveBeenCalledWith(storage.upload.mock.calls[0][1].key);
+  });
+  it("物件の部屋のファイルの合計 3GB を超えるなら 422・置いた画像は消す(@codex #853)", async () => {
+    db.propertyRoomFile.findFirst
+      .mockResolvedValueOnce({ pageCount: 2 })
+      .mockResolvedValueOnce({ id: F })
+      .mockResolvedValueOnce(null);
+    db.propertyRoomFile.aggregate.mockResolvedValue({ _sum: { fileSize: 3 * 1024 * 1024 * 1024 } });
+    const res = await post(pageForm());
+    expect(res.status).toBe(422);
+    expect(db.propertyRoomFile.create).not.toHaveBeenCalled();
     expect(storage.delete).toHaveBeenCalledWith(storage.upload.mock.calls[0][1].key);
   });
   it("幅・高さは送られた画像から読む", async () => {
