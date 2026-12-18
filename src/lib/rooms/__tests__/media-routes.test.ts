@@ -297,7 +297,12 @@ describe("動画を送る", () => {
     } as unknown as Parameters<typeof videoChunk.PUT>[0];
     const res = await videoChunk.PUT(req, { params: Promise.resolve({ id: P, roomId: R, fileId: F, index: "0" }) });
     expect(res.status).toBe(404);
-    expect(db.propertyRoomFile.findFirst.mock.calls[1][0].where).toEqual({ id: F, propertyId: P, kind: "video_upload", storageKey: BASE });
+    expect(db.propertyRoomFile.findFirst.mock.calls[1][0].where).toEqual({
+      id: F,
+      propertyId: P,
+      kind: { in: ["video_upload", "video_finalizing"] },
+      storageKey: BASE,
+    });
     expect(blobs.has(chunkKey(BASE, 0))).toBe(false);
   });
 });
@@ -445,6 +450,22 @@ describe("配る・後始末・部屋の情報", () => {
       ["b", "video", false],
       ["d", "photo", false],
     ]);
+  });
+});
+
+describe("仕上げ中に遅れて届いた送り直し", () => {
+  it("仕上げ中(同じ名前)なら元の部分を消さない=仕上げが写している途中でも欠けない", async () => {
+    const body = Buffer.concat([box("ftyp", Buffer.from("qt  ")), Buffer.alloc(8)]);
+    db.propertyRoomFile.findFirst
+      .mockResolvedValueOnce({ id: F, storageKey: BASE, fileSize: body.length, fileName: "walk.mov" })
+      .mockResolvedValueOnce({ id: F }); // 置いたあと=仕上げ中(同じ名前)
+    const req = {
+      headers: { get: (n: string) => (n.toLowerCase() === "content-length" ? String(body.length) : null) },
+      arrayBuffer: async () => body,
+    } as unknown as Parameters<typeof videoChunk.PUT>[0];
+    const res = await videoChunk.PUT(req, { params: Promise.resolve({ id: P, roomId: R, fileId: F, index: "0" }) });
+    expect(res.status).toBe(200);
+    expect(blobs.has(chunkKey(BASE, 0))).toBe(true);
   });
 });
 

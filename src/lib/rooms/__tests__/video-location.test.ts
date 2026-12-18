@@ -59,6 +59,16 @@ describe("moov から撮った場所を消す", () => {
     expect(scrubMoovLocation(moov)).toBe(1);
     expect(moov.toString("latin1")).not.toContain("+35.6812");
   });
+  it("moov・udta の中の XMP の uuid も free にして中身を 0 に", () => {
+    const xmp = box("uuid", Buffer.from("be7acfcb97a942e89c71999491e3afac", "hex"), s("<x:xmpmeta>+35.6812</x:xmpmeta>"));
+    const moov = box("moov", box("mvhd", Buffer.alloc(100)), xmp, box("udta", xmp));
+    expect(scrubMoovLocation(moov)).toBe(2);
+    expect(moov.toString("latin1")).not.toContain("+35.6812");
+  });
+  it("入れ物の中の知らない uuid は受け付けない", () => {
+    const moov = box("moov", box("uuid", Buffer.alloc(16, 7), s("+35.6812")));
+    expect(() => scrubMoovLocation(moov)).toThrow(LocationScanError);
+  });
   it("udta の中が読めなければ受け付けない", () => {
     const udta = box("udta", box("\u00a9xyz", s("+35.6812/")), Buffer.from([0, 0, 0x10, 0, 0x41]));
     const moov = box("moov", udta);

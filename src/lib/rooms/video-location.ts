@@ -116,6 +116,19 @@ function scrubIlst(buf: Buffer, ilst: Box, indexes: Set<number>): number {
   return n;
 }
 
+/**
+ * 入れ物の中の uuid: XMP なら free にして中身を 0 で塗る(撮った場所が入りうる)。
+ * ほかの uuid は中身が分からない=LocationScanError(黙って残さない)。
+ */
+function scrubNestedUuid(buf: Buffer, box: Box): number {
+  const id = buf.subarray(box.start + box.headerSize, box.start + box.headerSize + 16);
+  if (id.length === 16 && id.equals(XMP_UUID) && box.size >= box.headerSize + 16) {
+    rename(buf, box);
+    return 1;
+  }
+  throw new LocationScanError("unknown nested uuid");
+}
+
 /** ⚠入れ物の中が読めなければ LocationScanError(黙って 0 を返すと、撮った場所が残ったまま入ってしまう)。 */
 function walk(buf: Buffer, from: number, to: number, depth: number): number {
   if (depth > 12) throw new LocationScanError("too deep");
@@ -127,6 +140,8 @@ function walk(buf: Buffer, from: number, to: number, depth: number): number {
     if (LOCATION_UDTA_TYPES.has(box.type)) {
       rename(buf, box);
       n++;
+    } else if (box.type === "uuid") {
+      n += scrubNestedUuid(buf, box);
     } else if (box.type === "meta") {
       const start = metaChildrenStart(buf, box);
       const children = listBoxes(buf, start, end);
@@ -141,6 +156,8 @@ function walk(buf: Buffer, from: number, to: number, depth: number): number {
         if (LOCATION_UDTA_TYPES.has(c.type)) {
           rename(buf, c);
           n++;
+        } else if (c.type === "uuid") {
+          n += scrubNestedUuid(buf, c);
         } else if (CONTAINERS.has(c.type)) {
           n += walk(buf, c.start + c.headerSize, c.start + c.size, depth + 1);
         }

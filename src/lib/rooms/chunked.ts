@@ -250,9 +250,15 @@ export async function putChunk(
     // 3D: 行が残っていれば消さない=「完了」のあとに届いた同じ番目の送り直しは中身が同じ部分。
     // 動画: 「送っている途中」でなくなっていたら消す=仕上げは別の名前に写してから撮った場所を消すので、
     //   ここで置いた部分はできあがりに入らない(撮った場所の残った元の部分を、消したあとに上書きさせない)。
+    //   ⚠仕上げ中(同じ名前)なら消さない=仕上げが元の部分をまだ写している途中かもしれない(元の部分は仕上げが最後に消す)。
     const still = await prisma.propertyRoomFile.findFirst({
       where: c.finalizingKind
-        ? { id: fileId, propertyId: id, kind: c.uploadKind, storageKey: upload.storageKey }
+        ? {
+            id: fileId,
+            propertyId: id,
+            kind: { in: [c.uploadKind, c.finalizingKind] },
+            storageKey: upload.storageKey,
+          }
         : { id: fileId, propertyId: id },
       select: { id: true },
     });
