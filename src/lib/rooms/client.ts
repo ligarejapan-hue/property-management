@@ -1,17 +1,24 @@
 /**
  * 「間取り・3D」タブの画面から呼ぶ API(2026-12-18 発注者)。
  */
-import type { RoomDto, RoomModelDto, RoomPageDto, RoomsResponse } from "./server";
+import type { RoomDto, RoomMediaDto, RoomModelDto, RoomPageDto, RoomsResponse } from "./server";
 import {
   MAX_FLOORPLAN_PDF_BYTES,
   MAX_ROOM_MODEL_BYTES,
+  MAX_ROOM_PHOTO_BYTES,
+  MAX_ROOM_VIDEO_BYTES,
   ROOM_MODEL_FORMATS_LABEL,
+  ROOM_VIDEO_FORMATS_LABEL,
   roomFileUrl,
   roomModelFormatFromName,
+  roomVideoFormatFromName,
 } from "./constants";
+import { prepareHeifPhotoForUpload } from "@/lib/field-survey-photo-prepare";
+import { isPhotoCandidate } from "@/lib/heic-photo-rules";
+import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
 import { renderPdfPages } from "./pdf-render-client";
 
-export type { RoomDto, RoomModelDto, RoomPageDto, RoomsResponse };
+export type { RoomDto, RoomMediaDto, RoomModelDto, RoomPageDto, RoomsResponse };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -149,19 +156,20 @@ export function modelFileError(file: File): string | null {
 
 const CHUNK_RETRIES = 3;
 
-/**
- * 3D を入れる: 送り始める → 8MB ずつ送る(失敗したら3回まで送り直す)→ 送り終える。
- * 途中で失敗・中止したら、送っている途中のものを取り消す(サーバーに残さない)。
- */
-export async function uploadModel(
-  propertyId: string,
-  roomId: string,
-  file: File,
-  opts: { onProgress?: (sentBytes: number, totalBytes: number) => void; signal?: AbortSignal } = {},
-): Promise<RoomDto> {
+export type ChunkedUploadOptions = { onProgress?: (sentBytes: number, totalBytes: number) => void; signal?: AbortSignal };
+
+/** 3D を入れる(分けて送る)。 */
+export async function uploadModel(propertyId: string, roomId: string, file: File, opts: ChunkedUploadOptions = {}): Promise<RoomDto> {
   const err = modelFileError(file);
   if (err) throw new Error(err);
-  const roomBase = `${base(propertyId)}/${encodeURIComponent(roomId)}/models`;
+  return uploadChunked(`${base(propertyId)}/${encodeURIComponent(roomId)}/models`, file, opts);
+}
+
+/**
+ * 大きなファイルを入れる: 送り始める → 8MB ずつ送る(失敗したら3回まで送り直す)→ 送り終える。
+ * 途中で失敗・中止したら、送っている途中のものを取り消す(サーバーに残さない)。
+ */
+async function uploadChunked(roomBase: string, file: File, opts: ChunkedUploadOptions): Promise<RoomDto> {
   const started = await call<{ id: string; chunkSize: number; chunkCount: number }>(
     roomBase,
     json("POST", { fileName: file.name, fileSize: file.size }),
@@ -203,4 +211,53 @@ export function deleteModel(propertyId: string, roomId: string, fileId: string):
   return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/models/${encodeURIComponent(fileId)}`, {
     method: "DELETE",
   });
+}
+
+// ---------------------------------------------------------------
+// 写真・動画(第3弾)
+// ---------------------------------------------------------------
+
+/** 写真か動画か(どちらでもなければ null)。HEIC は写真(送る前に JPEG に変える)。 */
+export function mediaKindOf(file: File): "photo" | "video" | null {
+  if (roomVideoFormatFromName(file.name) || file.type === "video/mp4" || file.type === "video/quicktime") return "video";
+  if (isPhotoCandidate(file)) return "photo";
+  return null;
+}
+
+export function videoFileError(file: File): string | null {
+  if (!roomVideoFormatFromName(file.name)) return `「${file.name}」は入れられません。動画の形式: ${ROOM_VIDEO_FORMATS_LABEL}`;
+  if (file.size === 0) return "空のファイルです";
+  if (file.size > MAX_ROOM_VIDEO_BYTES) return `動画は 1つ ${MAX_ROOM_VIDEO_BYTES / 1024 / 1024}MB までです`;
+  return null;
+}
+
+/** 部屋の写真を入れる(HEIC は JPEG に変える・縮小画像を作って一緒に送る)。 */
+export async function uploadRoomPhoto(propertyId: string, roomId: string, file: File): Promise<RoomDto> {
+  const prepared = await prepareHeifPhotoForUpload(file);
+  if (!prepared.ok) throw new Error(prepared.error);
+  if (prepared.file.size > MAX_ROOM_PHOTO_BYTES) {
+    throw new Error(`写真は 1枚 ${MAX_ROOM_PHOTO_BYTES / 1024 / 1024}MB までです`);
+  }
+  const form = new FormData();
+  form.append("file", prepared.file);
+  await appendPhotoThumbnail(form, prepared.file);
+  return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/photos`, { method: "POST", body: form });
+}
+
+/** 部屋の動画を入れる(分けて送る・サーバーが撮った場所を消す)。 */
+export async function uploadRoomVideo(propertyId: string, roomId: string, file: File, opts: ChunkedUploadOptions = {}): Promise<RoomDto> {
+  const err = videoFileError(file);
+  if (err) throw new Error(err);
+  return uploadChunked(`${base(propertyId)}/${encodeURIComponent(roomId)}/videos`, file, opts);
+}
+
+export function deleteRoomMedia(propertyId: string, roomId: string, media: Pick<RoomMediaDto, "id" | "kind">): Promise<RoomDto> {
+  const folder = media.kind === "photo" ? "photos" : "videos";
+  return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/${folder}/${encodeURIComponent(media.id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function reorderRoomMedia(propertyId: string, roomId: string, fileIds: string[]): Promise<RoomDto> {
+  return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/media/order`, json("PUT", { fileIds }));
 }

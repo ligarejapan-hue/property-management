@@ -9,8 +9,14 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { getStorage } from "@/lib/storage";
-import { ROOM_FILE_KIND, roomModelFormatFromName } from "@/lib/rooms/constants";
-import { chunkedByteStream, isUuid, parseByteRange, requireRoomProperty } from "@/lib/rooms/server";
+import { ROOM_FILE_KIND, roomModelFormatFromName, roomVideoFormatFromName } from "@/lib/rooms/constants";
+import {
+  chunkedByteStream,
+  isServableChunkedKind,
+  isUuid,
+  parseByteRange,
+  requireRoomProperty,
+} from "@/lib/rooms/server";
 
 type Ctx = { params: Promise<{ id: string; fileId: string }> };
 
@@ -27,11 +33,16 @@ export async function GET(request: NextRequest, { params }: Ctx) {
       where: { id: fileId, propertyId: id },
       select: { storageKey: true, thumbKey: true, mimeType: true, fileName: true, kind: true, fileSize: true },
     });
-    if (!file || file.kind === ROOM_FILE_KIND.modelUpload) throw new ApiError(404, "ファイルが見つかりません", "NOT_FOUND");
+    if (!file || file.kind === ROOM_FILE_KIND.modelUpload || file.kind === ROOM_FILE_KIND.videoUpload) {
+      throw new ApiError(404, "ファイルが見つかりません", "NOT_FOUND");
+    }
     const download = request.nextUrl.searchParams.get("download") === "1";
 
-    if (file.kind === ROOM_FILE_KIND.model) {
-      const ext = roomModelFormatFromName(file.fileName) ?? "bin";
+    // 3D と動画(8MB ずつ分けて置いてある)。縮小画像は無い。
+    if (isServableChunkedKind(file.kind)) {
+      const ext =
+        (file.kind === ROOM_FILE_KIND.video ? roomVideoFormatFromName(file.fileName) : roomModelFormatFromName(file.fileName)) ??
+        "bin";
       const range = parseByteRange(request.headers.get("range"), file.fileSize);
       const base = {
         "Content-Type": file.mimeType,
@@ -40,8 +51,8 @@ export async function GET(request: NextRequest, { params }: Ctx) {
         "X-Content-Type-Options": "nosniff",
         "Content-Disposition": [
           download ? "attachment" : "inline",
-          `filename="room-model.${ext}"`,
-          `filename*=UTF-8''${encodeRfc5987(download ? file.fileName : `room-model.${ext}`)}`,
+          `filename="room-file.${ext}"`,
+          `filename*=UTF-8''${encodeRfc5987(download ? file.fileName : `room-file.${ext}`)}`,
         ].join("; "),
       };
       if (range === "invalid") {
@@ -64,7 +75,14 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     if (!read) throw new ApiError(404, "ファイルが見つかりません", "NOT_FOUND");
 
     const contentType = useThumb ? "image/jpeg" : file.mimeType;
-    const ext = contentType === "application/pdf" ? "pdf" : contentType === "image/png" ? "png" : "jpg";
+    const ext =
+      contentType === "application/pdf"
+        ? "pdf"
+        : contentType === "image/png"
+          ? "png"
+          : contentType === "image/webp"
+            ? "webp"
+            : "jpg";
     const headers = new Headers({
       "Content-Type": contentType,
       "Content-Length": String(read.body.length),
