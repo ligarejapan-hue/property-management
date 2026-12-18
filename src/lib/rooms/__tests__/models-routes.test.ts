@@ -58,7 +58,8 @@ import {
   expectedChunkLength,
   roomModelFormatFromName,
 } from "@/lib/rooms/constants";
-import { startModelUploadSchema } from "@/lib/rooms/input";
+import { startUploadSchemaFor } from "@/lib/rooms/chunked";
+const startModelUploadSchema = startUploadSchemaFor("model");
 import {
   chunkKey,
   isModelHeader,
@@ -217,6 +218,8 @@ describe("分け方(純関数)", () => {
       kind,
       fileName,
       fileSize: 5,
+      mimeType: "application/octet-stream",
+      sortOrder: 0,
       pageCount: null,
       pageNo: null,
       parentId: null,
@@ -292,7 +295,8 @@ describe("送り始める(POST models)", () => {
     const res = await startRoute.POST(jsonReq({ fileName: "a.glb", fileSize: 10 }), roomCtx);
     expect(res.status).toBe(201);
     const where = db.propertyRoomFile.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({ propertyId: P, kind: "model_upload" });
+    // 3D も動画も、送っている途中のまま1日たったものを掃除する(第3弾)
+    expect(where).toMatchObject({ propertyId: P, kind: { in: ["model_upload", "video_upload", "video_finalizing"] } });
     expect(where.createdAt.lt).toBeInstanceOf(Date);
     expect(db.propertyRoomFile.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["old"] } } });
     expect(storage.delete.mock.calls.map((c) => c[0])).toEqual([chunkKey("s.glb", 0), chunkKey("s.glb", 1)]);
@@ -418,7 +422,7 @@ describe("消す(DELETE models/[fileId])", () => {
     db.propertyRoomFile.findFirst.mockResolvedValue(null);
     const res = await modelRoute.DELETE(delReq("?upload=1"), fileCtx);
     expect(res.status).toBe(404);
-    expect(db.propertyRoomFile.findFirst.mock.calls[0][0].where.kind).toBe("model_upload");
+    expect(db.propertyRoomFile.findFirst.mock.calls[0][0].where.kind).toEqual({ in: ["model_upload"] });
     expect(db.propertyRoomFile.delete).not.toHaveBeenCalled();
   });
   it("行を消してから、分けて置いたもの全部を消す・監査", async () => {

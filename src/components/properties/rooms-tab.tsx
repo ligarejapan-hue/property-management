@@ -8,7 +8,25 @@
  * 写真と動画・公開リンクは続きで足す。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Box, Download, Eye, FileText, Loader2, Pencil, Plus, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Box,
+  Download,
+  Eye,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
@@ -23,6 +41,12 @@ import {
   ROOM_MODEL_FORMATS,
   ROOM_MODEL_FORMATS_LABEL,
   ROOM_NAME_MAX,
+  ROOM_PHOTO_ACCEPT,
+  ROOM_VIDEO_ACCEPT,
+  ROOM_VIDEO_FORMATS_LABEL,
+  MAX_ROOM_PHOTO_BYTES,
+  MAX_ROOM_VIDEO_BYTES,
+  MAX_MEDIA_PER_ROOM,
   formatBytes,
   roomFileUrl,
 } from "@/lib/rooms/constants";
@@ -32,15 +56,21 @@ import {
   deleteFloorplan,
   deleteModel,
   deleteRoom,
+  deleteRoomMedia,
+  mediaKindOf,
   ensureFloorplanPages,
   fetchRooms,
   floorplanFileError,
   modelFileError,
+  reorderRoomMedia,
   reorderRooms,
   updateRoom,
   uploadFloorplan,
   uploadModel,
+  uploadRoomPhoto,
+  uploadRoomVideo,
   type RoomDto,
+  type RoomMediaDto,
   type RoomModelDto,
   type RoomPageDto,
   type RoomsResponse,
@@ -53,6 +83,10 @@ const MODEL_HINT = `${ROOM_MODEL_FORMATS_LABEL} / 1つ ${MAX_ROOM_MODEL_BYTES / 
 function isAppleTouchDevice(): boolean {
   if (typeof navigator === "undefined") return false;
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+function mediaCount(room: RoomDto, kind: "photo" | "video"): number {
+  return room.media.filter((m) => m.kind === kind).length;
 }
 
 /** 部屋の一覧に出す 3D の札(🧊=形のある 3D・🌐=スプラット)。 */
@@ -337,24 +371,290 @@ function PageViewer({ propertyId, viewer, onClose }: { propertyId: string; viewe
 
 type EditTarget = { mode: "create" } | { mode: "edit"; room: RoomDto };
 
-/** 部屋の 3D を見るだけの小窓(編集の権限が無い人も開ける)。 */
-function ModelsViewDialog({ propertyId, room, onClose }: { propertyId: string; room: RoomDto; onClose: () => void }) {
+const MEDIA_ACCEPT = `${ROOM_PHOTO_ACCEPT},${ROOM_VIDEO_ACCEPT}`;
+const MEDIA_HINT = `写真 1枚 ${MAX_ROOM_PHOTO_BYTES / 1024 / 1024}MB・動画(${ROOM_VIDEO_FORMATS_LABEL})1つ ${MAX_ROOM_VIDEO_BYTES / 1024 / 1024}MB まで・合わせて 1部屋 ${MAX_MEDIA_PER_ROOM}個まで(いくつでもまとめて入れられます)`;
+
+/** 写真・動画を大きく見る(前へ・次へ)。 */
+function MediaViewer({
+  propertyId,
+  items,
+  index,
+  onIndex,
+  onClose,
+}: {
+  propertyId: string;
+  items: RoomMediaDto[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const item = items[index];
+  if (!item) return null;
   return (
     <ModalShell
       size="lg"
-      title={`3D を見る(${room.name || "部屋名が未入力"})`}
+      title={`${item.kind === "photo" ? "写真" : "動画"}(${index + 1}/${items.length})`}
+      onClose={onClose}
+      footer={
+        <>
+          <a
+            href={roomFileUrl(propertyId, item.id, { download: true })}
+            className="mr-auto inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-1.5 text-xs hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden />ダウンロード
+          </a>
+          <Button variant="secondary" onClick={() => onIndex(index - 1)} disabled={index === 0} aria-label="前へ">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </Button>
+          <Button variant="secondary" onClick={() => onIndex(index + 1)} disabled={index === items.length - 1} aria-label="次へ">
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </Button>
+          <Button variant="secondary" onClick={onClose}>閉じる</Button>
+        </>
+      }
+    >
+      <div className="flex max-h-[70vh] items-center justify-center bg-gray-100 dark:bg-gray-800">
+        {item.kind === "photo" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={roomFileUrl(propertyId, item.id)} alt="" className="max-h-[70vh] max-w-full object-contain" />
+        ) : (
+          <video key={item.id} src={roomFileUrl(propertyId, item.id)} controls playsInline className="max-h-[70vh] max-w-full" />
+        )}
+      </div>
+      {item.kind === "video" && (
+        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          再生できないとき(iPhone の高画質 HEVC など、パソコンのブラウザが対応していない動画)は、ダウンロードして見てください。
+        </p>
+      )}
+    </ModalShell>
+  );
+}
+
+/**
+ * 部屋の「写真・動画」の欄(第3弾)。上から順に、公開ページにもこの順で並ぶ。
+ * readOnly=見るだけ(物件の閲覧だけの人)。入れる・消す・並べ替えは編集の権限。
+ */
+function RoomMediaSection({
+  propertyId,
+  room,
+  busy,
+  onRoom,
+  onBusy,
+  onError,
+  readOnly = false,
+}: {
+  propertyId: string;
+  room: RoomDto | null;
+  busy: boolean;
+  onRoom: (room: RoomDto) => Promise<void>;
+  onBusy: (text: string | null) => void;
+  onError: (message: string | null) => void;
+  readOnly?: boolean;
+}) {
+  const media = room?.media ?? [];
+  const [open, setOpen] = useState<number | null>(null);
+  const [progress, setProgress] = useState<{ name: string; sent: number; total: number; left: number } | null>(null);
+  const [confirmItem, setConfirmItem] = useState<RoomMediaDto | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const upload = async (files: File[]) => {
+    if (!room || files.length === 0) return;
+    onError(null);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    onBusy("写真・動画を送っています…");
+    const failed: string[] = [];
+    let latest: RoomDto | null = null;
+    try {
+      for (const [i, file] of files.entries()) {
+        if (ctrl.signal.aborted) break;
+        const left = files.length - i - 1;
+        setProgress({ name: file.name, sent: 0, total: file.size, left });
+        const kind = mediaKindOf(file);
+        try {
+          if (kind === "photo") latest = await uploadRoomPhoto(propertyId, room.id, file);
+          else if (kind === "video") {
+            latest = await uploadRoomVideo(propertyId, room.id, file, {
+              signal: ctrl.signal,
+              onProgress: (sent, total) => setProgress({ name: file.name, sent, total, left }),
+            });
+          } else failed.push(`「${file.name}」は写真・動画ではありません`);
+        } catch (e) {
+          if (ctrl.signal.aborted) break;
+          failed.push(`「${file.name}」: ${e instanceof Error ? e.message : "入れられませんでした"}`);
+        }
+      }
+      if (latest) await onRoom(latest);
+      if (ctrl.signal.aborted) failed.push("送るのを取り消しました(取り消す前に送り終えたものは入っています)");
+      onError(failed.length > 0 ? failed.join("\n") : null);
+    } finally {
+      abortRef.current = null;
+      setProgress(null);
+      onBusy(null);
+    }
+  };
+
+  const move = async (index: number, delta: number) => {
+    if (!room) return;
+    const next = [...media];
+    const [item] = next.splice(index, 1);
+    next.splice(index + delta, 0, item);
+    onBusy("並び順を保存しています…");
+    onError(null);
+    try {
+      await onRoom(await reorderRoomMedia(propertyId, room.id, next.map((m) => m.id)));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "並び順を保存できませんでした");
+    } finally {
+      onBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!room || !confirmItem) return;
+    onBusy("削除しています…");
+    onError(null);
+    try {
+      await onRoom(await deleteRoomMedia(propertyId, room.id, confirmItem));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "削除できませんでした");
+    } finally {
+      setConfirmItem(null);
+      onBusy(null);
+    }
+  };
+
+  return (
+    <div className={readOnly ? "" : "border-t border-gray-200 pt-3 dark:border-gray-700"}>
+      <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">写真・動画(上から順に公開ページに並びます)</span>
+      {!room ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">部屋を一度保存すると、写真・動画を入れられます。</p>
+      ) : (
+        <div className="space-y-2">
+          {media.length === 0 && readOnly && <p className="text-xs text-gray-500 dark:text-gray-400">写真・動画はありません。</p>}
+          {media.length > 0 && (
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {media.map((m, i) => (
+                <li key={m.id} className="space-y-1">
+                  {/* data-ui=raw: 写真・動画の縮小表示(画像そのものが押せる面) */}
+                  <button
+                    type="button"
+                    data-ui="raw"
+                    onClick={() => setOpen(i)}
+                    className="relative block aspect-square w-full overflow-hidden rounded-md border border-gray-200 bg-gray-100 dark:border-gray-700 dark:bg-gray-800"
+                    aria-label={`${i + 1}番目の${m.kind === "photo" ? "写真" : "動画"}を大きく見る`}
+                  >
+                    {m.kind === "photo" ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={roomFileUrl(propertyId, m.id, { thumb: m.hasThumb })} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      <>
+                        <video src={`${roomFileUrl(propertyId, m.id)}#t=0.1`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <Play className="h-8 w-8 rounded-full bg-black/50 p-1.5 text-white" aria-hidden />
+                        </span>
+                      </>
+                    )}
+                    <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[11px] text-white">{i + 1}</span>
+                  </button>
+                  {!readOnly && (
+                    <div className="flex justify-center gap-1">
+                      <Button variant="secondary" size="sm" onClick={() => void move(i, -1)} disabled={busy || i === 0} aria-label="前へ">
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => void move(i, 1)} disabled={busy || i === media.length - 1} aria-label="後ろへ">
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                      </Button>
+                      <Button variant="secondary" size="sm" className="text-red-700 dark:text-red-300" onClick={() => setConfirmItem(m)} disabled={busy} aria-label="削除">
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!readOnly &&
+            (progress ? (
+              <div className="rounded-md border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" role="status">
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">
+                    「{progress.name}」を送っています {formatBytes(progress.sent)} / {formatBytes(progress.total)}
+                    {progress.left > 0 ? `(あと ${progress.left}つ)` : ""}
+                  </span>
+                  <Button variant="secondary" size="sm" onClick={() => abortRef.current?.abort()}>
+                    <X className="h-3.5 w-3.5" aria-hidden />取り消す
+                  </Button>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded bg-gray-100 dark:bg-gray-800">
+                  <div className="h-full bg-teal-600" style={{ width: `${(progress.sent / Math.max(1, progress.total)) * 100}%` }} />
+                </div>
+              </div>
+            ) : (
+              <FileDropZone
+                size="sm"
+                icon={ImageIcon}
+                accept={MEDIA_ACCEPT}
+                multiple
+                disabled={busy}
+                title="写真・動画をここにドラッグ＆ドロップ(入れるとすぐ送ります)"
+                hint={MEDIA_HINT}
+                onFiles={(files) => void upload(files)}
+                onNoneAccepted={() => onError(`写真(JPEG・PNG・WebP・HEIC)か動画(${ROOM_VIDEO_FORMATS_LABEL})を選んでください`)}
+              />
+            ))}
+        </div>
+      )}
+      {open !== null && (
+        <MediaViewer propertyId={propertyId} items={media} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
+      )}
+      {confirmItem && (
+        <ConfirmDialog
+          title={`${confirmItem.kind === "photo" ? "写真" : "動画"}を削除しますか?`}
+          message={`「${confirmItem.fileName}」を消します。この操作は取り消せません。`}
+          busy={busy}
+          onCancel={() => setConfirmItem(null)}
+          onConfirm={() => void remove()}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 部屋の 3D・写真・動画を見るだけの小窓(編集の権限が無い人も開ける)。 */
+function RoomViewDialog({ propertyId, room, onClose }: { propertyId: string; room: RoomDto; onClose: () => void }) {
+  return (
+    <ModalShell
+      size="lg"
+      title={`${room.name || "部屋名が未入力"}の 3D・写真・動画`}
       onClose={onClose}
       footer={<Button variant="secondary" onClick={onClose}>閉じる</Button>}
     >
-      <RoomModelsSection
-        propertyId={propertyId}
-        room={room}
-        busy={false}
-        readOnly
-        onRoom={async () => {}}
-        onBusy={() => {}}
-        onError={() => {}}
-      />
+      <div className="space-y-4">
+        {room.models.length > 0 && (
+          <RoomModelsSection
+            propertyId={propertyId}
+            room={room}
+            busy={false}
+            readOnly
+            onRoom={async () => {}}
+            onBusy={() => {}}
+            onError={() => {}}
+          />
+        )}
+        {room.media.length > 0 && (
+          <RoomMediaSection
+            propertyId={propertyId}
+            room={room}
+            busy={false}
+            readOnly
+            onRoom={async () => {}}
+            onBusy={() => {}}
+            onError={() => {}}
+          />
+        )}
+      </div>
     </ModalShell>
   );
 }
@@ -640,9 +940,21 @@ function RoomEditDialog({
             onError={setError}
           />
 
+          <RoomMediaSection
+            propertyId={propertyId}
+            room={room}
+            busy={!!busy}
+            onRoom={async (r) => {
+              setRoom(r);
+              await onChanged();
+            }}
+            onBusy={setBusy}
+            onError={setError}
+          />
+
           {busy && <p className="text-xs text-gray-600 dark:text-gray-400" role="status">{busy}</p>}
           {notice && <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{notice}</p>}
-          {error && <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
+          {error && <p className="whitespace-pre-line rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
         </div>
       </ModalShell>
       {confirm && room && (
@@ -650,7 +962,7 @@ function RoomEditDialog({
           title={confirm === "room" ? `「${room.name || "部屋名が未入力"}」を削除しますか?` : "間取り図を削除しますか?"}
           message={
             confirm === "room"
-              ? "部屋と、この部屋の間取り図(PDF とページの画像)・3D を全部消します。この操作は取り消せません。"
+              ? "部屋と、この部屋の間取り図(PDF とページの画像)・3D・写真・動画を全部消します。この操作は取り消せません。"
               : `PDF とページの画像を消します。${room.areaSource === ROOM_AREA_SOURCE.pdf ? "PDF から読み取った面積も消えます。" : ""}この操作は取り消せません。`
           }
           busy={!!busy}
@@ -667,7 +979,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditTarget | null>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
-  const [modelsRoom, setModelsRoom] = useState<RoomDto | null>(null);
+  const [viewRoom, setViewRoom] = useState<RoomDto | null>(null);
   const [order, setOrder] = useState<string[] | null>(null);
   const [bulk, setBulk] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -856,7 +1168,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
                   ) : (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">面積が入っていません{room.floorplan ? "(PDF から読み取れませんでした)" : ""}</p>
                   )}
-                  {(room.floorplan || room.models.length > 0) && (
+                  {(room.floorplan || room.models.length > 0 || room.media.length > 0) && (
                     <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-gray-500 dark:text-gray-400">
                       {room.floorplan && (
                         <span>
@@ -867,11 +1179,14 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
                       {room.models.map((m) => (
                         <span key={m.id}>{modelChip(m)}</span>
                       ))}
+                      {mediaCount(room, "photo") > 0 && <span>📷 写真 {mediaCount(room, "photo")}</span>}
+                      {mediaCount(room, "video") > 0 && <span>🎬 動画 {mediaCount(room, "video")}</span>}
                     </p>
                   )}
-                  {room.models.length > 0 && !order && (
-                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setModelsRoom(room)}>
-                      <Box className="h-3.5 w-3.5" aria-hidden />3D を見る
+                  {(room.models.length > 0 || room.media.length > 0) && !order && (
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setViewRoom(room)}>
+                      <Eye className="h-3.5 w-3.5" aria-hidden />
+                      {[room.models.length > 0 ? "3D" : null, room.media.length > 0 ? "写真・動画" : null].filter(Boolean).join("・")}を見る
                     </Button>
                   )}
                 </div>
@@ -891,7 +1206,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
         />
       )}
       {viewer && <PageViewer propertyId={propertyId} viewer={viewer} onClose={() => setViewer(null)} />}
-      {modelsRoom && <ModelsViewDialog propertyId={propertyId} room={modelsRoom} onClose={() => setModelsRoom(null)} />}
+      {viewRoom && <RoomViewDialog propertyId={propertyId} room={viewRoom} onClose={() => setViewRoom(null)} />}
     </div>
   );
 }

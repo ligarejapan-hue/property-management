@@ -110,7 +110,18 @@ export function chunkKey(baseKey: string, index: number): string {
 
 /** 分けて置く種類か(置き場の名前は storageKey そのものではなく chunkKey の並び)。 */
 export function isChunkedKind(kind: string): boolean {
-  return kind === ROOM_FILE_KIND.model || kind === ROOM_FILE_KIND.modelUpload;
+  return (
+    kind === ROOM_FILE_KIND.model ||
+    kind === ROOM_FILE_KIND.modelUpload ||
+    kind === ROOM_FILE_KIND.video ||
+    kind === ROOM_FILE_KIND.videoUpload ||
+    kind === ROOM_FILE_KIND.videoFinalizing
+  );
+}
+
+/** 分けて置いて、できあがっている種類(配る道で流す)。 */
+export function isServableChunkedKind(kind: string): boolean {
+  return kind === ROOM_FILE_KIND.model || kind === ROOM_FILE_KIND.video;
 }
 
 /** 置き場の名前を消す用に拾うときに要る欄。 */
@@ -243,6 +254,16 @@ export type RoomFloorplanDto = {
   createdAt: string;
 };
 export type RoomModelDto = { id: string; fileName: string; fileSize: number; format: RoomModelFormat; createdAt: string };
+/** 部屋の写真・動画(並び順のとおり)。 */
+export type RoomMediaDto = {
+  id: string;
+  kind: "photo" | "video";
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  hasThumb: boolean;
+  createdAt: string;
+};
 export type RoomDto = {
   id: string;
   name: string;
@@ -252,12 +273,15 @@ export type RoomDto = {
   updatedAt: string;
   floorplan: RoomFloorplanDto | null;
   models: RoomModelDto[];
+  media: RoomMediaDto[];
 };
 export type RoomsResponse = { rooms: RoomDto[]; totalAreaSqm: string; totalTatami: string; roomsWithoutArea: number };
 
 type FileRow = {
   id: string;
   kind: string;
+  mimeType: string;
+  sortOrder: number;
   fileName: string;
   fileSize: number;
   pageCount: number | null;
@@ -282,6 +306,8 @@ type RoomRow = {
 const FILE_SELECT = {
   id: true,
   kind: true,
+  mimeType: true,
+  sortOrder: true,
   fileName: true,
   fileSize: true,
   pageCount: true,
@@ -303,7 +329,7 @@ export const ROOM_SELECT = {
   updatedAt: true,
   files: {
     select: FILE_SELECT,
-    orderBy: [{ pageNo: "asc" }, { createdAt: "asc" }] as Prisma.PropertyRoomFileOrderByWithRelationInput[],
+    orderBy: [{ sortOrder: "asc" }, { pageNo: "asc" }, { createdAt: "asc" }] as Prisma.PropertyRoomFileOrderByWithRelationInput[],
   },
 } satisfies Prisma.PropertyRoomSelect;
 
@@ -341,6 +367,17 @@ export function toRoomDto(room: RoomRow): RoomDto {
           ? [{ id: f.id, fileName: f.fileName, fileSize: f.fileSize, format, createdAt: f.createdAt.toISOString() }]
           : [];
       }),
+    media: room.files
+      .filter((f) => f.kind === ROOM_FILE_KIND.photo || f.kind === ROOM_FILE_KIND.video)
+      .map((f) => ({
+        id: f.id,
+        kind: f.kind as "photo" | "video",
+        fileName: f.fileName,
+        fileSize: f.fileSize,
+        mimeType: f.mimeType,
+        hasThumb: !!f.thumbKey,
+        createdAt: f.createdAt.toISOString(),
+      })),
   };
 }
 
@@ -380,4 +417,16 @@ export function pngSize(buf: Buffer): { width: number; height: number } | null {
 
 export function isJpegBuffer(buf: Buffer): boolean {
   return buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+}
+
+/** 中身の先頭から写真の形式を決める(送ってきた型は信じない)。 */
+export function photoFormatOf(buf: Buffer): { mimeType: "image/jpeg" | "image/png" | "image/webp"; ext: string } | null {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mimeType: "image/jpeg", ext: "jpg" };
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return { mimeType: "image/png", ext: "png" };
+  }
+  if (buf.length >= 12 && buf.toString("latin1", 0, 4) === "RIFF" && buf.toString("latin1", 8, 12) === "WEBP") {
+    return { mimeType: "image/webp", ext: "webp" };
+  }
+  return null;
 }

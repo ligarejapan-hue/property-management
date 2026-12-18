@@ -33,6 +33,14 @@ export const ROOM_FILE_KIND = {
   model: "model",
   /** 3D を送っている途中(全部届いたら model に変える・1日たったら掃除する)。 */
   modelUpload: "model_upload",
+  /** 部屋の写真(第3弾)。1枚で置く・縮小画像は thumbKey。 */
+  photo: "photo",
+  /** 部屋の動画(第3弾)。3D と同じく 8MB ずつ分けて置く。 */
+  video: "video",
+  /** 動画を送っている途中。 */
+  videoUpload: "video_upload",
+  /** 動画を送り終え、撮った場所を消している途中(新しい部分は受け付けない)。 */
+  videoFinalizing: "video_finalizing",
 } as const;
 
 // ---------------------------------------------------------------
@@ -113,4 +121,36 @@ export function roomFileUrl(
   if (opts.download) q.set("download", "1");
   const qs = q.toString();
   return `/api/properties/${encodeURIComponent(propertyId)}/rooms/files/${encodeURIComponent(fileId)}${qs ? `?${qs}` : ""}`;
+}
+
+// ---------------------------------------------------------------
+// 写真・動画(第3弾・2026-12-18 発注者)
+// ---------------------------------------------------------------
+
+/** 部屋の写真の上限(1枚・今の写真と同じ 8MB)。 */
+export const MAX_ROOM_PHOTO_BYTES = 8 * 1024 * 1024;
+/** 部屋の動画の上限(1つ)。 */
+export const MAX_ROOM_VIDEO_BYTES = 500 * 1024 * 1024;
+/** 1部屋の写真と動画を合わせた数の上限。 */
+export const MAX_MEDIA_PER_ROOM = 60;
+/** 撮った場所を探す箱(moov)の大きさの上限(これより大きい動画の入れ物は読まない)。 */
+export const MAX_VIDEO_MOOV_BYTES = 64 * 1024 * 1024;
+
+export const ROOM_PHOTO_MIMES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
+export const ROOM_PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.heic,.heif";
+
+export const ROOM_VIDEO_FORMATS = {
+  mp4: { label: "MP4", mimeType: "video/mp4" },
+  mov: { label: "MOV", mimeType: "video/quicktime" },
+  m4v: { label: "M4V", mimeType: "video/mp4" },
+} as const;
+export type RoomVideoFormat = keyof typeof ROOM_VIDEO_FORMATS;
+export const ROOM_VIDEO_ACCEPT = "video/mp4,video/quicktime,.mp4,.mov,.m4v";
+export const ROOM_VIDEO_FORMATS_LABEL = "MP4・MOV";
+
+/** ファイル名の拡張子から動画の形式(対応していなければ null)。 */
+export function roomVideoFormatFromName(fileName: string): RoomVideoFormat | null {
+  const m = /\.([a-z0-9]+)$/i.exec(fileName.trim());
+  const ext = m ? m[1].toLowerCase() : "";
+  return Object.prototype.hasOwnProperty.call(ROOM_VIDEO_FORMATS, ext) ? (ext as RoomVideoFormat) : null;
 }
