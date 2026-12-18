@@ -3,6 +3,7 @@ import {
   areaStringFromCents,
   centsFromAreaString,
   centsFromDecimal,
+  centsFromTotalAreaString,
   displayArea,
   extractAreaCandidates,
   parseAreaInput,
@@ -45,6 +46,13 @@ describe("面積の文字と数", () => {
   it("Decimal(toFixed を持つもの)から", () => {
     expect(centsFromDecimal({ toFixed: () => "22.95" })).toBe(2295);
     expect(centsFromDecimal(null)).toBeNull();
+  });
+  it("合計は1部屋の上限(9999.99㎡)を超えても読める(@codex #852 P2)", () => {
+    expect(centsFromTotalAreaString("12000.00")).toBe(1_200_000);
+    expect(centsFromTotalAreaString("35.43")).toBe(3543);
+    expect(centsFromTotalAreaString("0.00")).toBe(0);
+    expect(centsFromTotalAreaString("abc")).toBeNull();
+    expect(displayArea(1_200_000)).toBe("12000");
   });
   it("合計は面積の無い部屋を数えない", () => {
     expect(sumAreaCents([2295, null, 1248, 2649])).toBe(6192);

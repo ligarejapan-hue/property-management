@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { ModalShell } from "@/components/ui/modal-shell";
-import { centsFromAreaString, displayArea, parseAreaInput, tatamiFromCents } from "@/lib/rooms/area";
+import { centsFromAreaString, centsFromTotalAreaString, displayArea, parseAreaInput, tatamiFromCents } from "@/lib/rooms/area";
 import {
   MAX_FLOORPLAN_PDF_BYTES,
   ROOM_AREA_CAUTION,
@@ -531,7 +531,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
   const rooms = data?.rooms ?? [];
   const byId = new Map(rooms.map((r) => [r.id, r]));
   const shown = order ? order.map((id) => byId.get(id)).filter((r): r is RoomDto => !!r) : rooms;
-  const total = data ? centsFromAreaString(data.totalAreaSqm) ?? 0 : 0;
+  const total = data ? centsFromTotalAreaString(data.totalAreaSqm) ?? 0 : 0;
 
   return (
     <div className="space-y-4">

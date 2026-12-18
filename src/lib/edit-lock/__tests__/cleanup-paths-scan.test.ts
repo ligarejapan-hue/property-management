@@ -27,7 +27,7 @@ import { join, relative } from "node:path";
 const KNOWN_CLEANUP_SITES: Record<string, string> = {
   // 2026-10-24: ドライブの紐づけを先に外す4行が入り 758→762(第2段a)。専有面積の登記簿の列で +1 → 763。
   "src/app/api/properties/[id]/route.ts:930": "property.delete(物件の削除)",
-  "src/app/api/import/jobs/[jobId]/rollback/route.ts:498": "property.delete(取込の取り消し)",
+  "src/app/api/import/jobs/[jobId]/rollback/route.ts:513": "property.delete(取込の取り消し)",
   "src/app/api/admin/owners/[id]/correction/archive/route.ts:249":
     "owner.updateMany({ isArchived: true })(所有者のアーカイブ)",
   "src/app/api/admin/owners/correction/merge/route.ts:754":
@@ -363,6 +363,7 @@ describe("取り消しは 行ロック → 後始末 → 削除 の順", () => {
         },
         // 業者からの反響(agent_inquiries)も同じ位置で照会する(0件=通常の削除継続・@codex #454 R8)。
         propertyRoomFile: { findMany: vi.fn(async () => []) },
+        propertyRoom: { findMany: vi.fn(async () => []) },
         agentInquiry: { findMany: vi.fn(async () => []) },
         $queryRaw: vi.fn((...args: unknown[]) => {
           order.push("lockRows");
@@ -446,6 +447,7 @@ describe("取り消しは 行ロック → 後始末 → 削除 の順", () => {
           }),
         },
         propertyRoomFile: { findMany: vi.fn(async () => []) },
+        propertyRoom: { findMany: vi.fn(async () => []) },
         agentInquiry: { findMany: vi.fn(async () => []) },
         $queryRaw: vi.fn(() => {
           order.push("lockRows");

@@ -23,6 +23,17 @@ export function centsFromAreaString(value: string | null | undefined): number | 
   return cents >= MIN_AREA_CENTS && cents <= MAX_AREA_CENTS ? cents : null;
 }
 
+/**
+ * 部屋の面積の合計("12000.00" など)→ cents。1部屋の上限(9999.99㎡)はかけない(合計は超えることがある・@codex #852 P2)。
+ * 形が違えば null。
+ */
+export function centsFromTotalAreaString(value: string | null | undefined): number | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+}
+
 /** 2295 → "22.95"(いつも小数第2位まで)。 */
 export function areaStringFromCents(cents: number): string {
   const whole = Math.floor(cents / 100);

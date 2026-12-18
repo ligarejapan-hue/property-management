@@ -59,7 +59,7 @@ const VERSIONED: Record<string, string> = {
   "src/app/api/import/csv/route.ts:631":
     "property の UPDATABLE_PROPERTY_FIELDS(CSV重複更新。棟だけつなぐ行も同じ更新で進める)+version increment" +
     "(Task 9で修正: 元は進めていなかった)",
-  "src/app/api/import/jobs/[jobId]/rollback/route.ts:563":
+  "src/app/api/import/jobs/[jobId]/rollback/route.ts:578":
     "property の RESTORABLE_PROPERTY_FIELDS+棟のつなぎ(buildingId/buildingName)(ロールバック復元)+version increment" +
     "(Task 9で修正: 元は進めていなかった)",
   "src/app/api/import/jobs/[jobId]/rows/[rowId]/manual-link-reception-owner/route.ts:335":
