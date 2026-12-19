@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>動きの変更前と変更後（追加10案）</title>
+<style>
+:root{
+  --bg:#F6F7F9;--surface:#fff;--surface-2:#F1F3F5;--line:#E3E6EA;--line-2:#EEF0F2;
+  --text:#16181D;--text-2:#4A515C;--text-3:#8A919C;
+  --accent:#1F3A5F;--accent-soft:#E6ECF4;--ok:#15803D;--err:#C62828;--err-soft:#FCE8E8;--warn:#B45309;
+  --hl:#FFF1B8;--ease:cubic-bezier(.23,1,.32,1);--r:10px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0E1116;--surface:#161B22;--surface-2:#1E242D;--line:#2A313B;--line-2:#222831;
+  --text:#E6EAF0;--text-2:#AEB6C2;--text-3:#77808D;--accent:#6E9BD8;--accent-soft:#1A2636;
+  --ok:#3FB971;--err:#F0686A;--err-soft:#341A1C;--warn:#E0A33A;--hl:#4A3F12;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--text-2);margin:0 0 6px}
+.note{color:var(--text-3);font-size:12.5px;margin:0 0 22px}
+.toc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 24px}
+.toc a{font-size:12.5px;color:var(--text-2);text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px}
+.demo{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin:0 0 18px;overflow:hidden}
+.demo-h{padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.demo-h h2{margin:0;font-size:16px}
+.demo-h h2 .n{color:var(--text-3);font-weight:500;margin-right:8px;font-variant-numeric:tabular-nums}
+.demo-h p{margin:4px 0 0;color:var(--text-2);font-size:13px}
+.demo-h .where{color:var(--text-3);font-size:12px;margin-top:2px}
+.pair{display:grid;grid-template-columns:1fr 1fr}
+.side{padding:16px 18px 18px;min-width:0}
+.side+.side{border-left:1px solid var(--line-2)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:5px;margin-bottom:10px}
+.before .tag{background:var(--surface-2);color:var(--text-3)}
+.after .tag{background:var(--accent-soft);color:var(--accent)}
+.stage{background:var(--surface-2);border-radius:var(--r);padding:16px;min-height:170px;position:relative;overflow:hidden}
+.cap{font-size:12px;color:var(--text-3);margin-top:8px}
+@media (max-width:720px){.pair{grid-template-columns:1fr}.side+.side{border-left:0;border-top:1px solid var(--line-2)}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn:disabled{opacity:.55;cursor:default}
+.after .btn{transition:transform 120ms var(--ease)}
+.after .btn:active:not(:disabled){transform:scale(.97)}
+.field{display:flex;flex-direction:column;gap:3px;margin-bottom:9px}
+.field label{font-size:12px;color:var(--text-2)}
+.input{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;background:var(--surface);color:var(--text);width:100%;transition:background-color 1s ease}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--text-3);font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@keyframes fadein{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+/* 1・2 ハイライト */
+.flash{animation:flash 1.2s ease-out}
+@keyframes flash{0%,25%{background-color:var(--hl)}100%{background-color:var(--surface)}}
+.calc{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:13px;margin-top:10px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.calc .v{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;border-radius:4px;padding:0 4px}
+.calc .v.flash{animation:flashT 1.2s ease-out}
+@keyframes flashT{0%,25%{background-color:var(--hl)}100%{background-color:transparent}}
+
+/* 3 未保存 */
+.dirty{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--warn);opacity:0;transition:opacity 160ms var(--ease)}
+.dirty.on{opacity:1}
+.dirty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.leave{margin-top:10px;background:var(--surface);border:1px solid var(--warn);border-radius:8px;padding:10px;font-size:12.5px;animation:fadein 180ms var(--ease)}
+.lost{margin-top:10px;font-size:12.5px;color:var(--err)}
+
+/* 4 すぐ反映 */
+.li{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.li:first-of-type{border-top:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;font:inherit;font-size:12px;padding:3px 9px;color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.seg button.on{background:var(--accent);color:#fff}
+.after .seg button{transition:background-color 120ms ease,color 120ms ease}
+.spin{width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .6s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.fail{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-2);margin-top:8px}
+.toast{position:absolute;left:50%;bottom:10px;transform:translate(-50%,8px);opacity:0;background:var(--text);color:var(--surface);border-radius:9px;padding:7px 12px;font-size:12.5px;white-space:nowrap;transition:opacity 200ms var(--ease),transform 200ms var(--ease);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* 5 上の線 */
+.page{background:var(--surface);border:1px solid var(--line);border-radius:8px;height:150px;position:relative;overflow:hidden}
+.page .nav{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.page .body{padding:12px;font-size:13px}
+.bar{position:absolute;left:0;top:0;height:3px;width:0;background:var(--accent);opacity:0}
+.bar.go{opacity:1;width:80%;transition:width 1.2s cubic-bezier(.1,.6,.3,1)}
+.bar.done{opacity:0;width:100%;transition:width 150ms ease,opacity 250ms ease 150ms}
+
+/* 6 絞り込み */
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:var(--surface);cursor:pointer;color:var(--text-2)}
+.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.cnt{font-size:12px;color:var(--text-3);margin-bottom:6px}
+.cnt b{font-size:16px;color:var(--text);font-variant-numeric:tabular-nums}
+.res .r{font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
+.res .r:first-child{border-top:0}
+.after .res.swap{animation:fadein 200ms var(--ease)}
+.cnt b.bump{display:inline-block;animation:fadein 180ms var(--ease)}
+
+/* 7 右から出る詳細 */
+.list7 .r{display:flex;justify-content:space-between;padding:7px 8px;border-radius:6px;font-size:13px;cursor:pointer}
+.list7 .r:hover{background:var(--surface)}
+.list7 .r.sel{background:var(--accent-soft)}
+.panel{position:absolute;top:0;right:0;bottom:0;width:62%;background:var(--surface);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.1);padding:12px;transform:translateX(102%);transition:transform 240ms cubic-bezier(.32,.72,0,1);font-size:12.5px}
+.panel.on{transform:none}
+.panel h4{margin:0 0 6px;font-size:13.5px}
+.panel .x{position:absolute;top:8px;right:8px}
+.full h4{margin:0 0 6px;font-size:13.5px}
+
+/* 8 タブ */
+.tabs{display:flex;position:relative;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tab{background:none;border:0;font:inherit;font-size:13px;padding:7px 12px;color:var(--text-2);cursor:pointer}
+.tab.on{color:var(--text);font-weight:600}
+.before .tab.on{box-shadow:inset 0 -2px 0 var(--accent)}
+.ink{position:absolute;bottom:-1px;height:2px;background:var(--accent);transition:transform 220ms var(--ease),width 220ms var(--ease);left:0}
+.tabbody{font-size:13px;color:var(--text-2)}
+.after .tabbody{animation:fadein 160ms var(--ease)}
+
+/* 9 コピー */
+.copyrow{display:flex;justify-content:space-between;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+.copied{color:var(--ok)}
+.after .copybtn .lbl{display:inline-flex;align-items:center;gap:5px;animation:fadein 140ms var(--ease)}
+.copybtn{min-width:104px}
+
+/* 10 開閉 */
+.acc{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:8px;overflow:hidden}
+.acc-h{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;font:inherit;font-size:13px;padding:9px 12px;cursor:pointer;color:var(--text)}
+.chev{transition:none}
+.after .chev{transition:transform 200ms var(--ease)}
+.acc.open .chev{transform:rotate(180deg)}
+.acc-b{padding:0 12px 10px;font-size:12.5px;color:var(--text-2)}
+.before .acc:not(.open) .acc-b{display:none}
+.after .acc-w{display:grid;grid-template-rows:0fr;transition:grid-template-rows 220ms var(--ease)}
+.after .acc.open .acc-w{grid-template-rows:1fr}
+.after .acc-w>div{overflow:hidden}
+
+@media (prefers-reduced-motion:reduce){
+  .flash,.calc .v.flash,.leave,.res.swap,.cnt b.bump,.tabbody,.copybtn .lbl{animation-duration:1ms!important}
+  .panel,.ink,.acc-w,.chev,.bar{transition-duration:1ms!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>物件管理システムの動き　変更前と変更後（追加10案）</h1>
+  <p class="lead">左が今の動きのイメージ、右が変更後の動きです。中のボタンや欄を触って比べてください。</p>
+  <p class="note">中身はすべてサンプルで、物件名や金額は架空です。動きを減らす設定にしている端末では、変更後も動きが最小限になります。</p>
+  <nav class="toc" id="toc"></nav>
+  <div id="demos"></div>
+</div>
+<script>
+const ic={check:'<svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+ copy:'<svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+ chev:'<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+ x:'<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>'};
+const form1=s=>`<div class="field"><label>物件名</label><input class="input" data-f1="${s}" value="サンプルマンション 302"></div><div class="field"><label>販売価格（万円）</label><input class="input" data-f1="${s}" value="4,280"></div><div class="field"><label>担当者</label><input class="input" data-f1="${s}" value="山田"></div><button class="btn primary" data-act="f1-${s}">保存する</button> <span class="muted" id="m1${s}"></span>`;
+const calc=s=>`<div class="field"><label>売買価格（万円）</label><input class="input num" id="p2${s}" value="4280" inputmode="numeric"></div><div class="calc"><span>仲介手数料（税込）</span><span class="v" id="fee${s}"></span><span>手付金（1割）</span><span class="v" id="dep${s}"></span><span>残代金</span><span class="v" id="rem${s}"></span></div>`;
+const rows4=["中町 302","桜新町 戸建","笹塚 501"];
+const list4=s=>rows4.map((r,k)=>`<div class="li"><span>${r}</span><span class="seg" data-seg="${s}" data-k="${k}"><button class="on" data-v="send">送付可</button><button data-v="hold">保留</button></span></div>`).join("");
+const page5=s=>`<div class="page">${s==="a"?'<div class="bar" id="bar5"></div>':''}<div class="nav"><button class="btn sm" data-act="go5-${s}" data-to="物件一覧">物件一覧</button><button class="btn sm" data-act="go5-${s}" data-to="取引一覧">取引一覧</button></div><div class="body" id="pb5${s}">今の画面：トップ</div></div>`;
+const props=[["目黒区","中町 302","区分"],["世田谷区","桜新町 戸建","戸建"],["世田谷区","用賀 土地","土地"],["渋谷区","笹塚 501","区分"],["港区","白金 土地","土地"],["世田谷区","経堂 203","区分"]];
+const filt6=s=>`<div class="chips">${["世田谷区","目黒区","渋谷区","港区"].map(x=>`<span class="chip" data-chip="${s}" data-v="${x}">${x}</span>`).join("")}</div><div class="cnt" id="c6${s}"></div><div class="res" id="r6${s}"></div>`;
+const list7=s=>`<div id="v7${s}"><div class="list7">${props.slice(0,4).map((p,k)=>`<div class="r" data-r7="${s}" data-k="${k}"><span>${p[1]}</span><span class="muted">${p[0]}</span></div>`).join("")}</div></div>${s==="a"?'<div class="panel" id="pn7"></div>':''}`;
+const tabs8=s=>`<div class="tabs" id="tb8${s}">${["基本","段取り","経緯","書類"].map((t,k)=>`<button class="tab${k?"":" on"}" data-tab="${s}" data-k="${k}">${t}</button>`).join("")}${s==="a"?'<span class="ink" id="ink8"></span>':''}</div><div class="tabbody" id="tbd8${s}"></div>`;
+const copy9=s=>[["物件番号","P-2026-0412"],["提出ページのURL","app.ligarejapan.com/submit/…"]].map(([l,v])=>`<div class="copyrow"><span><span class="muted">${l}</span><br>${v}</span><button class="btn sm copybtn" data-copy="${s}"><span class="lbl">${ic.copy}コピー</span></button></div>`).join("");
+const acc10=s=>[["決済2週間前（2/4）","固定資産税の年税額を確認／精算書を作成／相手業者と精算金額を照合／買主へ残代金を連絡"],["決済前日（0/3）","鍵の本数を確認／登記書類の最終確認／振込先の再確認"]].map(([h,b])=>`<div class="acc"><button class="acc-h" data-acc="${s}"><span>${h}</span>${ic.chev}</button><div class="acc-w"><div><div class="acc-b">${b.split("／").map(x=>"・"+x).join("<br>")}</div></div></div></div>`).join("");
+
+const D=[
+ {t:"保存した欄を一瞬だけ色付けする",w:"物件・取引・所有者の編集のあと",p:"どの欄を直したかが分かります。2つほど欄を書き換えてから「保存する」を押してください。",b:form1("b"),a:form1("a"),cb:"保存しても見た目が変わらず、どこを直したか分かりません。",ca:"直した欄だけ薄い黄色になり、1秒かけて元に戻ります。"},
+ {t:"自動計算で変わった数字を目立たせる",w:"精算金明細書・資金計画表・残金や仲介手数料の計算",p:"連動して変わった金額の見落としを防ぎます。売買価格を書き換えてください。",b:calc("b"),a:calc("a"),cb:"下の数字が黙って変わるので、変わったことに気づきにくいです。",ca:"変わった数字だけ一瞬色が付きます。"},
+ {t:"保存していない変更があることを知らせる",w:"取引の詳細・物件の基本情報など長い編集画面",p:"保存し忘れを防ぎます。欄を書き換えてから、保存せずに「別の画面へ」を押してください。",
+  b:`<div class="field"><label>決済日</label><input class="input" id="i3b" value="2026/12/25"></div><div class="row"><button class="btn primary" data-act="sv3-b">保存する</button><button class="btn" data-act="lv3-b">別の画面へ</button></div><div id="o3b"></div>`,
+  a:`<div class="field"><label>決済日</label><input class="input" id="i3a" value="2026/12/25"></div><div class="row"><button class="btn primary" data-act="sv3-a">保存する</button><span class="dirty" id="d3">未保存</span><button class="btn" data-act="lv3-a" style="margin-left:auto">別の画面へ</button></div><div id="o3a"></div>`,
+  cb:"保存しないまま画面を移ると、入力した内容が消えます。",ca:"保存していないと「未保存」が出て、画面を移る前に止めてくれます。"},
+ {t:"押したらすぐ画面に反映する（失敗したら元に戻す）",w:"段取りのチェック・DMの送付可／保留・取引の状態の変更",p:"1件ずつ切り替える作業で、待ち時間がなくなります。右は「通信の失敗をまねる」にチェックを入れて押すと、元に戻る様子も見られます。",
+  b:`<div>${list4("b")}</div>`,a:`<div>${list4("a")}</div><label class="fail"><input type="checkbox" id="fail4">通信の失敗をまねる</label><div class="toast" id="t4">保存できませんでした。元に戻しました</div>`,
+  cb:"押すたびに保存が終わるまで待たされ、その間は押せません。",ca:"押した瞬間に切り替わります。失敗したときだけ元に戻して知らせます。"},
+ {t:"画面を移るとき、上に細い進み具合の線を出す",w:"システム全体（ページの切り替え）",p:"押したのに反応がないように見える時間をなくします。上のボタンで画面を移ってください。",
+  b:page5("b"),a:page5("a"),cb:"次の画面が出るまでの1秒ほど、何も起きていないように見えます。",ca:"押すとすぐ一番上に線が伸び、読み込み中だと分かります。"},
+ {t:"絞り込むと件数と結果がその場で入れ替わる",w:"物件一覧・取引一覧・謄本の名義の確認の絞り込み",p:"今どの条件で何件出ているかを見失いません。区を押して絞り込んでください。",
+  b:filt6("b"),a:filt6("a"),cb:"表がパッと入れ替わり、件数も小さく目立ちません。",ca:"件数が大きく切り替わり、表は軽く入れ替わります。"},
+ {t:"一覧から詳細を右から出す",w:"物件一覧・謄本の名義の確認",p:"何件も続けて確認するときに、一覧に戻る手間がなくなります。行を順に押してみてください。",
+  b:list7("b"),a:list7("a"),cb:"詳細の画面に移るので、次の物件を見るには毎回一覧に戻ります。",ca:"一覧を残したまま、右から詳細が出ます。別の行を押すとそのまま切り替わります。"},
+ {t:"タブの下線が滑って移る",w:"取引の詳細・物件の詳細のタブ",p:"今どのタブを見ているかが分かります。タブを切り替えてください。",
+  b:tabs8("b"),a:tabs8("a"),cb:"下線がパッと移ります。",ca:"下線が横に滑って移り、中身も軽く切り替わります。"},
+ {t:"コピーすると「コピーしました」に変わる",w:"物件番号・取引番号・お客様の書類提出ページのURL",p:"ちゃんとコピーできたかが分かります。「コピー」を押してください。",
+  b:copy9("b"),a:copy9("a"),cb:"押しても何も変わらず、コピーできたか分かりません。",ca:"1秒だけチェックと「コピーしました」に変わります。"},
+ {t:"開いたり閉じたりする欄が滑らかに伸び縮みする",w:"段取りの時期ごとのまとまり・経緯の日付ごと・検索条件の詳細",p:"どこが開いたのか目で追えます。見出しを押して開け閉めしてください。",
+  b:acc10("b"),a:acc10("a"),cb:"パッと開くので、下の内容がどこへずれたか分かりにくいです。",ca:"高さがすっと伸び縮みし、矢印も回ります。"}
+];
+const toc=document.getElementById("toc"),box=document.getElementById("demos");
+D.forEach((d,i)=>{const id="d"+(i+1);
+  toc.insertAdjacentHTML("beforeend",`<a href="#${id}">${i+1}. ${d.t.replace(/（.*）/,"")}</a>`);
+  box.insertAdjacentHTML("beforeend",`<section class="demo" id="${id}"><div class="demo-h"><h2><span class="n">${String(i+1).padStart(2,"0")}</span>${d.t}</h2><p>${d.p}</p><div class="where">使う場所：${d.w}</div></div><div class="pair"><div class="side before"><span class="tag">変更前（今）</span><div class="stage">${d.b}</div><div class="cap">${d.cb}</div></div><div class="side after"><span class="tag">変更後</span><div class="stage">${d.a}</div><div class="cap">${d.ca}</div></div></div></section>`);});
+const $=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const replay=(el,c)=>{el.classList.remove(c);void el.offsetWidth;el.classList.add(c);};
+const yen=n=>n.toLocaleString("ja-JP");
+
+/* 1 */
+document.querySelectorAll("[data-f1]").forEach(el=>el.dataset.orig=el.value);
+async function save1(s){const m=$("m1"+s);m.textContent="保存中…";await wait(500);m.textContent="保存しました";
+  document.querySelectorAll(`[data-f1="${s}"]`).forEach(el=>{if(el.value!==el.dataset.orig){if(s==="a")replay(el,"flash");el.dataset.orig=el.value;}});
+  setTimeout(()=>m.textContent="",1500);}
+
+/* 2 */
+const last2={b:{},a:{}};
+function calc2(s){const p=parseInt(($("p2"+s).value||"0").replace(/[^\d]/g,""))||0;const yen10k=p*10000;
+  const fee=p>0?Math.round((yen10k*0.03+60000)*1.1):0;const v={fee:yen(fee)+"円",dep:yen(p*1000)+"円",rem:yen(yen10k-p*1000)+"円"};
+  for(const k in v){const el=$(k+s);if(el.textContent!==v[k]){el.textContent=v[k];if(s==="a"&&last2[s][k]!==undefined)replay(el,"flash");}last2[s][k]=v[k];}}
+["b","a"].forEach(s=>{calc2(s);$("p2"+s).addEventListener("input",()=>calc2(s));});
+
+/* 3 */
+const o3={b:$("i3b").value,a:$("i3a").value};
+$("i3a").addEventListener("input",()=>$("d3").classList.toggle("on",$("i3a").value!==o3.a));
+function sv3(s){o3[s]=$("i3"+s).value;$("o3"+s).innerHTML='<p class="muted" style="margin-top:8px">保存しました</p>';if(s==="a")$("d3").classList.remove("on");}
+function lv3(s){const el=$("i3"+s),o=$("o3"+s);
+  if(s==="b"){if(el.value!==o3.b){o.innerHTML='<p class="lost">別の画面に移りました。入力した内容は消えました</p>';el.value=o3.b;}else o.innerHTML='<p class="muted" style="margin-top:8px">別の画面に移りました</p>';return;}
+  if(el.value===o3.a){o.innerHTML='<p class="muted" style="margin-top:8px">別の画面に移りました</p>';return;}
+  o.innerHTML='<div class="leave">保存していない変更があります。<div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="sv3-a">保存して移る</button><button class="btn sm" data-act="dc3">保存せずに移る</button><button class="btn sm" data-act="st3">この画面に残る</button></div></div>';}
+
+/* 4 */
+async function seg4(btn){const seg=btn.parentElement,s=seg.dataset.seg;if(btn.classList.contains("on")||seg.dataset.busy)return;
+  const prev=seg.querySelector(".on");
+  if(s==="b"){seg.dataset.busy=1;seg.querySelectorAll("button").forEach(b=>b.disabled=true);const lbl=btn.textContent;btn.innerHTML='<span class="spin"></span>'+lbl;await wait(900);
+    btn.textContent=lbl;prev.classList.remove("on");btn.classList.add("on");seg.querySelectorAll("button").forEach(b=>b.disabled=false);delete seg.dataset.busy;return;}
+  prev.classList.remove("on");btn.classList.add("on");const fail=$("fail4").checked;await wait(900);
+  if(fail){btn.classList.remove("on");prev.classList.add("on");const t=$("t4");t.classList.add("on");setTimeout(()=>t.classList.remove("on"),2500);}}
+
+/* 5 */
+async function go5(s,to){const b=$("pb5"+s);
+  if(s==="b"){await wait(1100);b.textContent="今の画面："+to;return;}
+  const bar=$("bar5");bar.className="bar";void bar.offsetWidth;bar.classList.add("go");await wait(1100);
+  b.textContent="今の画面："+to;bar.className="bar done";}
+
+/* 6 */
+const sel6={b:new Set(),a:new Set()};
+function draw6(s,first){const f=[...sel6[s]];const rs=props.filter(p=>!f.length||f.includes(p[0]));
+  const c=$("c6"+s),r=$("r6"+s);
+  c.innerHTML=s==="a"?`<b class="${first?"":"bump"}">${rs.length}件</b>　${f.length?f.join("・"):"すべての区"}`:`<span>${rs.length}件</span>`;
+  r.innerHTML=rs.map(p=>`<div class="r">${p[1]}　<span class="muted">${p[0]}・${p[2]}</span></div>`).join("")||'<div class="r muted">当てはまる物件はありません</div>';
+  if(s==="a"&&!first)replay(r,"swap");}
+draw6("b",1);draw6("a",1);
+
+/* 7 */
+const det=p=>`<h4>${p[1]}</h4><div class="muted">${p[0]}・${p[2]}</div><p style="margin:8px 0 0">登記状況：取得済<br>DM：送付可<br>担当：山田</p>`;
+function r7(el){const s=el.dataset.r7,p=props[+el.dataset.k];
+  if(s==="b"){$("v7b").innerHTML=`<div class="full"><button class="btn sm" data-act="back7" style="margin-bottom:8px">← 一覧に戻る</button>${det(p)}</div>`;return;}
+  document.querySelectorAll('[data-r7="a"]').forEach(x=>x.classList.toggle("sel",x===el));
+  const pn=$("pn7");pn.innerHTML=`<button class="btn sm x" data-act="close7" aria-label="閉じる">${ic.x}</button>`+det(p);pn.classList.add("on");}
+
+/* 8 */
+const tb=["物件・売主・買主・金額の基本の情報","決済までの段取り（3/7 済）","やりとりの経緯（12件）","受け取った書類（5件）"];
+function tab8(s,k){document.querySelectorAll(`[data-tab="${s}"]`).forEach(b=>b.classList.toggle("on",+b.dataset.k===k));
+  const body=$("tbd8"+s);body.textContent=tb[k];if(s==="a"){replay(body,"tabbody");const t=document.querySelector(`[data-tab="a"][data-k="${k}"]`),ink=$("ink8");ink.style.width=t.offsetWidth+"px";ink.style.transform=`translateX(${t.offsetLeft}px)`;}}
+tab8("b",0);tab8("a",0);
+window.addEventListener("resize",()=>{const k=+document.querySelector('[data-tab="a"].on').dataset.k;tab8("a",k);});
+
+/* 9 */
+function doCopy9(btn){if(btn.querySelector(".lbl").textContent==="コピーしました")return;
+  btn.innerHTML=`<span class="lbl copied">${ic.check}コピーしました</span>`;setTimeout(()=>btn.innerHTML=`<span class="lbl">${ic.copy}コピー</span>`,1200);}
+
+/* クリック */
+document.addEventListener("click",e=>{const t=e.target.closest("[data-act],[data-v],[data-chip],[data-r7],[data-tab],[data-copy],[data-acc]");if(!t)return;
+  if(t.dataset.chip){const s=t.dataset.chip;t.classList.toggle("on");sel6[s].has(t.dataset.v)?sel6[s].delete(t.dataset.v):sel6[s].add(t.dataset.v);draw6(s);return;}
+  if(t.dataset.v&&t.closest(".seg")){seg4(t);return;}
+  if(t.dataset.r7){r7(t);return;}
+  if(t.dataset.tab){tab8(t.dataset.tab,+t.dataset.k);return;}
+  if(t.dataset.copy){if(t.dataset.copy==="a")doCopy9(t);return;}
+  if(t.dataset.acc){t.closest(".acc").classList.toggle("open");return;}
+  const a=t.dataset.act;
+  if(a==="f1-b")save1("b");else if(a==="f1-a")save1("a");
+  else if(a==="sv3-b")sv3("b");else if(a==="sv3-a")sv3("a");
+  else if(a==="lv3-b")lv3("b");else if(a==="lv3-a")lv3("a");
+  else if(a==="dc3"){$("i3a").value=o3.a;$("d3").classList.remove("on");$("o3a").innerHTML='<p class="muted" style="margin-top:8px">保存せずに移りました</p>';}
+  else if(a==="st3")$("o3a").innerHTML="";
+  else if(a==="go5-b")go5("b",t.dataset.to);else if(a==="go5-a")go5("a",t.dataset.to);
+  else if(a==="back7")$("v7b").innerHTML=list7("b").replace(/^<div id="v7b">|<\/div>$/g,"");
+  else if(a==="close7"){$("pn7").classList.remove("on");document.querySelectorAll('[data-r7="a"]').forEach(x=>x.classList.remove("sel"));}
+});
+</script>
+</body>
+</html>
