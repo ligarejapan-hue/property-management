@@ -54,6 +54,14 @@ export const LP_CLICK_ID_KEEP_SCRIPT = [
   "}catch(_){}})();",
 ].join("");
 
+/**
+ * Google 広告用の CSV に出せるか(規則どおりの gclid があるか)。gbraid / wbraid は保存だけで CSV には出さない
+ * (conversion-csv.ts と同じ条件・@codex #859 P2: 画面の「CSV に出ます」を Google の印の有無で決めると食い違う)。
+ */
+export function hasCsvEligibleGclid(row: { gclid?: string | null }): boolean {
+  return normalizeLpClickId(row.gclid) !== null;
+}
+
 /** 申込の行から「どの広告のクリックIDがあるか」だけを返す(値は返さない・画面の札と CSV の対象の判定に使う)。 */
 export type LpClickIdKind = "google" | "yahoo" | "chatgpt";
 export function lpClickIdKinds(row: Partial<Record<LpClickIdKey, string | null>>): LpClickIdKind[] {

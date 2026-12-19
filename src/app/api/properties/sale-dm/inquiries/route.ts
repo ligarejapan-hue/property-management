@@ -16,7 +16,7 @@ import {
 import { FOLLOWUP_VIEW_SELECT, followupViewsForList } from "@/lib/lead-followup/view";
 import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
 import { publicLpUrl } from "@/lib/sale-dm-letter/lp-public";
-import { lpClickIdKinds } from "@/lib/sale-dm-letter/lp-click-ids";
+import { hasCsvEligibleGclid, lpClickIdKinds } from "@/lib/sale-dm-letter/lp-click-ids";
 
 const PAGE_SIZE = 100;
 
@@ -151,6 +151,8 @@ export async function GET(req: NextRequest) {
       filtered.filter((r) => r.source === "public").map((r) => [r.id, {
         stages: { appraisedAt: r.appraisedAt, mediationAt: r.mediationAt, closedAt: r.closedAt },
         clickIdKinds: lpClickIdKinds(r),
+        // Google 広告用の CSV に出せるか(規則どおりの gclid があるか・CSV の出力と同じ条件)。
+        csvEligible: hasCsvEligibleGclid(r),
       }]),
     );
     const inquiries = maskedRows.map((row) => ({

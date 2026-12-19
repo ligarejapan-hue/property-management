@@ -511,6 +511,8 @@ export interface SaleDmInquiryStages {
 export interface SaleDmInquiryAdConversion {
   stages: SaleDmInquiryStages;
   clickIdKinds: Array<"google" | "yahoo" | "chatgpt">;
+  /** Google 広告用の CSV に出せるか(規則どおりの gclid がある)。gbraid / wbraid だけの申込は false。 */
+  csvEligible: boolean;
 }
 
 // 申込の段階(査定実施・媒介契約・成約)の記録・直し・取り消し(at=null で消す)。売却DMの書き込み権限(サーバーで確かめる)。

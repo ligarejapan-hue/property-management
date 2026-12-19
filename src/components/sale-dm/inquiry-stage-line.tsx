@@ -21,7 +21,7 @@ function formatJst(iso: string): string {
 /**
  * 広告用の公開ページの申込の「その後の段階」(広告の成約データを送り返す準備・2026-12-20 発注者)。
  * 査定実施・媒介契約・成約のそれぞれに日時を入れる・直す・消す。権限はサーバー(stage route)で確かめる=権限が無ければエラーを行に出す。
- * どの広告のクリックIDがあるか(値は出さない)と、Google 広告用の CSV に出るかも添える。
+ * どの広告のクリックIDがあるか(値は出さない)と、Google 広告用の CSV に出るか(gclid があるか=csvEligible)も添える。
  */
 export function InquiryStageLine({ inquiryId, adConversion, onChanged }: {
   inquiryId: string;
@@ -63,7 +63,6 @@ export function InquiryStageLine({ inquiryId, adConversion, onChanged }: {
     void save(stage, d.toISOString());
   };
 
-  const hasGoogle = adConversion.clickIdKinds.includes("google");
   return (
     <div className="mt-1 space-y-1" data-inquiry-stage-line="1">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -91,7 +90,11 @@ export function InquiryStageLine({ inquiryId, adConversion, onChanged }: {
       </div>
       <p className="text-xs text-gray-500">
         広告のクリックID: {adConversion.clickIdKinds.length > 0 ? adConversion.clickIdKinds.map((k) => KIND_LABEL[k]).join("・") : "なし"}
-        {hasGoogle ? "(Google 広告用の CSV に出ます)" : ""}
+        {adConversion.csvEligible
+          ? "(段階を記録すると Google 広告用の CSV に出ます)"
+          : adConversion.clickIdKinds.includes("google")
+            ? "(gclid が無いため Google 広告用の CSV には出ません)"
+            : ""}
       </p>
       {editing ? (
         <div className="flex flex-wrap items-center gap-2 text-xs">
