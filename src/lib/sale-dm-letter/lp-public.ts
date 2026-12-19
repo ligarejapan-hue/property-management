@@ -1,13 +1,14 @@
 /**
  * 広告用の公開ページ(設計 docs/superpowers/specs/2026-10-20-lp-public-page-design.md)の純関数。
  *  - 公開名(/lp/<slug>)の規則
- *  - どの広告から来たか(utm_* / gclid)の読み取り
+ *  - どの広告から来たか(utm_* と広告のクリックID gclid / gbraid / wbraid / yclid / oppref)の読み取り
  *  - Google のタグ ID・コンバージョン ラベルの規則
  *  - 公開ページの応答ヘッダ(Google のタグがあるときだけ CSP を広げる)
  * ⚠外部由来の文字は許可リストで組み立てる(伏せ字ではなく、合わないものは捨てる)。
  */
 import { LP_PAGE_HEADERS } from "./lp-page";
 import { GOOGLE_ADS_SEND_TO_RE, GOOGLE_CONV_LABEL_RE, type GoogleTagConfig } from "./google-conversion";
+import { GOOGLE_CLICK_ID_KEYS, LP_CLICK_ID_KEYS, normalizeLpClickId, type LpClickIdKey } from "./lp-click-ids";
 
 export { GOOGLE_ADS_SEND_TO_RE, GOOGLE_CONV_LABEL_RE, googleConversionTarget, type GoogleTagConfig } from "./google-conversion";
 
@@ -57,6 +58,10 @@ export const AD_PARAM_KEYS = [
   ["utm_term", "utmTerm"],
   ["utm_content", "utmContent"],
   ["gclid", "gclid"],
+  ["gbraid", "gbraid"],
+  ["wbraid", "wbraid"],
+  ["yclid", "yclid"],
+  ["oppref", "oppref"],
 ] as const;
 export type AdParamKey = (typeof AD_PARAM_KEYS)[number][1];
 export type AdParams = Record<AdParamKey, string | null>;
@@ -64,10 +69,20 @@ export const AD_PARAM_MAX = 200;
 
 const CONTROL_ALL = /[\u0000-\u001f\u007f]/g;
 
-/** URL の query かフォームの隠し欄から、広告の印を読む。制御文字は落とし・前後の空白を除き・200 字で切る。 */
+const CLICK_ID_FIELDS: ReadonlySet<string> = new Set<string>(LP_CLICK_ID_KEYS);
+
+/**
+ * URL の query かフォームの隠し欄から、広告の印を読む。
+ *  - utm_*: 制御文字は落とし・前後の空白を除き・200 字で切る(今までどおり)。
+ *  - クリックID(lp-click-ids.ts): 許可リストに合う値だけ。合わなければ null=保存しない(切り詰めない・2026-12-20 発注者)。
+ */
 export function readAdParams(get: (key: string) => string | null): AdParams {
   const out = {} as AdParams;
   for (const [query, field] of AD_PARAM_KEYS) {
+    if (CLICK_ID_FIELDS.has(field)) {
+      out[field] = normalizeLpClickId(get(query));
+      continue;
+    }
     const v = (get(query) ?? "").replace(CONTROL_ALL, "").trim();
     out[field] = v === "" ? null : [...v].slice(0, AD_PARAM_MAX).join("");
   }
@@ -75,17 +90,28 @@ export function readAdParams(get: (key: string) => string | null): AdParams {
 }
 
 export const EMPTY_AD_PARAMS: Readonly<AdParams> = Object.freeze({
-  utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: null,
+  utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null,
+  gclid: null, gbraid: null, wbraid: null, yclid: null, oppref: null,
 });
+
+/** 受け口の「戻る」リンク(JS なしの送信で不備があったとき)に付け直す、規則どおりのクリックIDだけの query(先頭 "?"・無ければ "")。 */
+export function clickIdQuery(ad: AdParams): string {
+  const parts: string[] = [];
+  for (const k of LP_CLICK_ID_KEYS) {
+    const v = normalizeLpClickId(ad[k as LpClickIdKey]);
+    if (v) parts.push(`${k}=${encodeURIComponent(v)}`);
+  }
+  return parts.length === 0 ? "" : `?${parts.join("&")}`;
+}
 
 /**
  * Google のタグに渡してよい広告の印だけで組んだ query(先頭の "?" 付き・無ければ "")。
  * 広告の印は訪問者が自由に書ける文字列(電話番号・メールが紛れ得る)なので、タグには素の URL を渡さず、
  * 許可リスト(英数字と . _ - のみ・@ や空白を含むものは落とす)を通った値だけを付け直す(@codex #535 R4 P1)。
- * gclid は Google が発行する英数字の印。
+ * クリックIDは Google のもの(gclid / gbraid / wbraid)だけを付け直す。Yahoo!・ChatGPT の印は Google に渡さない。
  */
 const SAFE_UTM_RE = /^[A-Za-z0-9_.-]{1,100}$/;
-const SAFE_GCLID_RE = /^[A-Za-z0-9_-]{1,200}$/;
+const GOOGLE_CLICK_FIELDS: ReadonlySet<string> = new Set<string>(GOOGLE_CLICK_ID_KEYS);
 /**
  * utm の値を、監査に記録してよい・Google のタグに渡してよい形のときだけ返す。それ以外は null(電話・メール等が紛れても残さない)。
  *  - 英数字と _ . - だけ・100文字まで
@@ -103,8 +129,8 @@ export function safeAdQuery(ad: AdParams): string {
   for (const [query, field] of AD_PARAM_KEYS) {
     const v = ad[field];
     if (!v) continue;
-    // utm は監査と同じ規則(国番号つきの電話番号も外す)。gclid は Google が付ける乱数の印なので形だけ見る。
-    const ok = field === "gclid" ? SAFE_GCLID_RE.test(v) : safeUtmValue(v) !== null;
+    // utm は監査と同じ規則(国番号つきの電話番号も外す)。クリックIDは広告の会社が付ける乱数の印なので形だけ見る。
+    const ok = CLICK_ID_FIELDS.has(field) ? GOOGLE_CLICK_FIELDS.has(field) && normalizeLpClickId(v) !== null : safeUtmValue(v) !== null;
     if (ok) parts.push(`${query}=${encodeURIComponent(v)}`);
   }
   return parts.length === 0 ? "" : `?${parts.join("&")}`;

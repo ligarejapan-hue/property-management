@@ -43,18 +43,23 @@ describe("readAdParams(どの広告から来たか)", () => {
   const get = (m: Record<string, string>) => (k: string) => (k in m ? m[k] : null);
   it("utm_* と gclid を読む。無い欄は null", () => {
     expect(readAdParams(get({ utm_source: "google", utm_campaign: "aki" }))).toEqual({
-      utmSource: "google", utmMedium: null, utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: null,
+      utmSource: "google", utmMedium: null, utmCampaign: "aki", utmTerm: null, utmContent: null,
+      gclid: null, gbraid: null, wbraid: null, yclid: null, oppref: null,
     });
   });
-  it(`前後の空白を除き・制御文字を落とし・${AD_PARAM_MAX}字で切る。空は null`, () => {
-    const p = readAdParams(get({ utm_source: "  go\u0000og\nle ", utm_medium: "", gclid: "x".repeat(500) }));
+  it(`utm は前後の空白を除き・制御文字を落とし・${AD_PARAM_MAX}字で切る。空は null`, () => {
+    const p = readAdParams(get({ utm_source: "  go\u0000og\nle ", utm_medium: "", utm_term: "t".repeat(500) }));
     expect(p.utmSource).toBe("google");
     expect(p.utmMedium).toBeNull();
-    expect(p.gclid).toBe("x".repeat(AD_PARAM_MAX));
+    expect(p.utmTerm).toBe("t".repeat(AD_PARAM_MAX));
   });
-  it("それ以外の欄は拾わない(型は6つの鍵だけ)", () => {
+  it("クリックIDは切り詰めない=長すぎる・形の違う値は保存しない(2026-12-20)", () => {
+    expect(readAdParams(get({ gclid: "x".repeat(500) })).gclid).toBeNull();
+    expect(readAdParams(get({ gclid: "x".repeat(256) })).gclid).toBe("x".repeat(256));
+  });
+  it("それ以外の欄は拾わない(型は utm 5つ+クリックID 5つの鍵だけ)", () => {
     const p = readAdParams(get({ fbclid: "y", utm_source: "meta" }));
-    expect(Object.keys(p).sort()).toEqual(["gclid", "utmCampaign", "utmContent", "utmMedium", "utmSource", "utmTerm"]);
+    expect(Object.keys(p).sort()).toEqual(["gbraid", "gclid", "oppref", "utmCampaign", "utmContent", "utmMedium", "utmSource", "utmTerm", "wbraid", "yclid"]);
   });
 });
 

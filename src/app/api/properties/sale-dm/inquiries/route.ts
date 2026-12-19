@@ -16,6 +16,7 @@ import {
 import { FOLLOWUP_VIEW_SELECT, followupViewsForList } from "@/lib/lead-followup/view";
 import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
 import { publicLpUrl } from "@/lib/sale-dm-letter/lp-public";
+import { lpClickIdKinds } from "@/lib/sale-dm-letter/lp-click-ids";
 
 const PAGE_SIZE = 100;
 
@@ -49,6 +50,9 @@ export async function GET(req: NextRequest) {
           source: true, propertyAddress: true, publicSlug: true, utmSource: true, utmMedium: true, utmCampaign: true,
           // 営業よけ(公開ページ・2026-12-14): 要確認の印・理由(決まった値)・reCAPTCHA の点数・未確認の理由(決まった値)。個人情報ではない。
           spamSuspect: true, spamReason: true, recaptchaScore: true, recaptchaUnverified: true,
+          // 広告の成約データ(2026-12-20): クリックIDは「どの広告のものがあるか」を出すためだけに読む(値は返さない)。段階の日時。
+          gclid: true, gbraid: true, wbraid: true, yclid: true, oppref: true,
+          appraisedAt: true, mediationAt: true, closedAt: true,
           scenario: { select: { id: true, name: true } },
           // 追客メールの様子(何通目をいつ・止まった理由)。メールを見られる人にだけ返す(下)。
           leadFollowup: { select: FOLLOWUP_VIEW_SELECT },
@@ -141,8 +145,17 @@ export async function GET(req: NextRequest) {
         recaptchaUnverified: r.recaptchaUnverified ?? null,
       }]),
     );
+    // 段階(査定実施・媒介契約・成約)とクリックIDの種類(google | yahoo | chatgpt)。公開ページの申込だけ(段階を記録できるのもこれだけ)。
+    // クリックIDの値そのものは返さない。どちらも個人情報ではない。
+    const adConversionById = new Map(
+      filtered.filter((r) => r.source === "public").map((r) => [r.id, {
+        stages: { appraisedAt: r.appraisedAt, mediationAt: r.mediationAt, closedAt: r.closedAt },
+        clickIdKinds: lpClickIdKinds(r),
+      }]),
+    );
     const inquiries = maskedRows.map((row) => ({
       ...row,
+      adConversion: adConversionById.get(row.id) ?? null,
       review: reviewById.get(row.id) ?? null,
       followup: followups.get(row.id) ?? null,
       ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null }),

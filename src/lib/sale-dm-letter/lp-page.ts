@@ -9,6 +9,7 @@
  */
 import { GOOGLE_ADS_SEND_TO_RE, googleConversionTarget } from "./google-conversion";
 import { lpStampHiddenFields } from "./lp-form-stamp";
+import { LP_CLICK_ID_KEEP_SCRIPT } from "./lp-click-ids";
 import {
   LP_RECAPTCHA_ACTION,
   LP_RECAPTCHA_TOKEN_FIELD,
@@ -709,6 +710,8 @@ const BAR_SCRIPT = [
 export const AD_HIDDEN_FIELDS = [
   ["utmSource", "utm_source"], ["utmMedium", "utm_medium"], ["utmCampaign", "utm_campaign"],
   ["utmTerm", "utm_term"], ["utmContent", "utm_content"], ["gclid", "gclid"],
+  // 広告のクリックID(2026-12-20・lp-click-ids.ts)。値は readAdParams が許可リストで確かめたものだけが来る。
+  ["gbraid", "gbraid"], ["wbraid", "wbraid"], ["yclid", "yclid"], ["oppref", "oppref"],
 ] as const;
 
 function formSection(form: LpFormInput, telHref: string | null, phone: string | null, pub: LpPublicInput | null): string {
@@ -919,6 +922,8 @@ export function renderLpPage(input: LpRenderInput): string {
   const submitGuard = input.form && !input.form.disabled
     ? `<script>${INQUIRY_SUBMIT_SCRIPT}</script>`
     : "";
+  // 広告用の公開ページだけ: 広告のクリックIDをタブの中に覚え、ほかの公開名へ移っても申込フォームに足す(lp-click-ids.ts)。
+  const clickIdKeep = pub ? `<script data-lp-click-ids="1">${LP_CLICK_ID_KEEP_SCRIPT}</script>` : "";
   // チェック札の数の表示・申込欄への写し(live と public。preview は script を出さない=見た目だけ CSS で切り替わる)。
   const checklistScript = input.mode !== "preview" && hasChecks ? `<script>${CHECKLIST_SCRIPT}</script>` : "";
   // 広告用の公開ページ: 見出し情報(OGP)・Google のタグ(設定があるときだけ)。検索結果には載せない(自社HPの売却ページと検索順位を食い合わないため。広告からの流入は noindex でも影響なし)。
@@ -940,7 +945,7 @@ export function renderLpPage(input: LpRenderInput): string {
     (input.hero ? `<div class="hero-zoom">${img(input.hero, "hero", "", true)}</div>` : "") +
     `<div class="wrap">${heroCopy}` +
     introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + lpRecaptchaCreditHtml(rcKey, "light") + unsub +
-    `</div></main>${bar}<script data-lp-bar="1">${BAR_SCRIPT}</script>${script}${submitGuard}${checklistScript}<script>${MOTION_SCRIPT}${sections.includes('<div class="cases">') ? CASES_SCRIPT : ""}</script></body></html>`;
+    `</div></main>${bar}<script data-lp-bar="1">${BAR_SCRIPT}</script>${script}${clickIdKeep}${submitGuard}${checklistScript}<script>${MOTION_SCRIPT}${sections.includes('<div class="cases">') ? CASES_SCRIPT : ""}</script></body></html>`;
 }
 
 /** 「ほかの物件のご相談」(検索に載せる公開LPだけ・2026-12-07 発注者承認の見本)。出すときだけ head に足す=ほかのページの出力は変えない。 */

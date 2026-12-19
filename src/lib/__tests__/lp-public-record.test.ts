@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { recordPublicInquiry } from "@/lib/sale-dm-letter/lp-public-record";
 
 const INPUT = { name: "山田", phone: "090-1234-5678", email: null, contactPref: null, contactTime: null, message: "相談したい", propertyAddress: "世田谷区経堂1-2-3" };
-const AD = { utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1" };
+const AD = { utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1", gbraid: null, wbraid: null, yclid: null, oppref: null };
 const NOW = new Date("2026-10-20T01:00:00.000Z");
 
 function makeClient(locked: { id: string; active: boolean; deleted_at: Date | null; public_slug: string | null } | null) {
@@ -28,7 +28,7 @@ describe("recordPublicInquiry(広告用の公開ページの申込を記録)", (
       source: "public", scenarioId: "s1", publicSlug: "souzoku", submittedAt: NOW,
       name: "山田", phone: "090-1234-5678", email: null, contactPref: null, contactTime: null, message: "相談したい",
       propertyAddress: "世田谷区経堂1-2-3",
-      utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1",
+      utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1", gbraid: null, wbraid: null, yclid: null, oppref: null,
       // 営業よけ(2026-12-14)の判定を渡さない呼び出し=要確認ではない・点数なし・未確認の印なし(自動返信の状態は既定のまま)。
       spamSuspect: false, spamReason: null, recaptchaScore: null, recaptchaUnverified: null,
     });

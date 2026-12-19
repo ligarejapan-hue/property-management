@@ -19,6 +19,7 @@
  */
 import { escapeHtml } from "./templates/index";
 import { lpStampHiddenFields } from "./lp-form-stamp";
+import { LP_CLICK_ID_KEEP_SCRIPT } from "./lp-click-ids";
 import { lpRecaptchaCreditHtml, lpRecaptchaFormAttr, lpRecaptchaHeadHtml, lpSalesNoticeHtml } from "./lp-recaptcha-shared";
 import { formatPhoneJp } from "../phone-format-jp";
 import { LP_BRAND } from "./lp-brand";
@@ -714,6 +715,8 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
     (related ? "\n" + LP_DESIGN_RELATED_CSS : "");
   const scripts = `<script>${MOTION_SCRIPT}</script>` +
     (design === "question" ? `<script>${QUESTION_SCRIPT}</script>` : "") +
+    // 広告用の公開ページだけ: 広告のクリックIDをタブの中に覚え、ほかの公開名へ移っても申込フォームに足す(lp-click-ids.ts)。
+    (ctx.pub ? `<script data-lp-click-ids="1">${LP_CLICK_ID_KEEP_SCRIPT}</script>` : "") +
     (ctx.form ? `<script>${INQUIRY_SUBMIT_ALL_FORMS_SCRIPT}</script>` : "");
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
     `<meta name="robots" content="${robots}"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}` +

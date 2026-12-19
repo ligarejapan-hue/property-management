@@ -7,6 +7,7 @@ import { Loader2, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InquiryFollowupLine } from "@/components/lead-followup/followup-status";
 import { InquiryReviewLine } from "@/components/sale-dm/inquiry-review-line";
+import { InquiryStageLine } from "@/components/sale-dm/inquiry-stage-line";
 import {
   USE_MOCK,
   fetchSaleDmInquiries,
@@ -35,7 +36,7 @@ function fixLinkFor(code: string | null | undefined): { href: string; label: str
 
 // 一覧の1行の形。campaign モード(SaleDmInquiry)・all モード(SaleDmInquiryAcrossCampaigns)の
 // どちらの応答もそのまま items に積めるよう、横断項目は任意にしておく。
-type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "review">>;
+type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "review" | "adConversion">>;
 
 function formatJst(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -388,6 +389,15 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
           {/* 営業よけ(広告用の公開ページの申込だけ・2026-12-14): 要確認の理由・点数・未確認の印と切り替え。 */}
           {mode === "all" && i.source === "public" && i.review ? (
             <InquiryReviewLine inquiryId={i.id} review={i.review} onChanged={load} />
+          ) : null}
+          {/* 広告の成約データ(公開ページの申込だけ・2026-12-20): 査定実施・媒介契約・成約の日時を記録・直す・消す。 */}
+          {mode === "all" && i.source === "public" && i.adConversion ? (
+            <InquiryStageLine
+              key={`${i.id}:${i.adConversion.stages.appraisedAt ?? "-"}:${i.adConversion.stages.mediationAt ?? "-"}:${i.adConversion.stages.closedAt ?? "-"}`}
+              inquiryId={i.id}
+              adConversion={i.adConversion}
+              onChanged={load}
+            />
           ) : null}
           {i.contactHidden ? (
             <div className="mt-1 text-xs text-gray-700 dark:text-gray-300">

@@ -102,7 +102,7 @@ describe("公開LP スマホ表示の直し(2026-10-21)", () => {
       mode: "public",
       form: { action: "/lp/souzoku/inquiry", privacyText: "同意文", disabled: false },
       public: {
-        adParams: { utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: null },
+        adParams: { utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: null, gbraid: null, wbraid: null, yclid: null, oppref: null },
         safeQuery: "",
         google: null,
         og: { url: "https://app.example.com/lp/souzoku", imageUrl: null },

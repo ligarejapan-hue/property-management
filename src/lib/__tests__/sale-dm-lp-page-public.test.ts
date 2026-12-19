@@ -22,7 +22,7 @@ const publicInput = (over: Partial<LpRenderInput> = {}): LpRenderInput => ({
   phoneTapToken: null,
   form: { action: "/lp/souzoku/inquiry", privacyText: "同意文", disabled: false },
   public: {
-    adParams: { utmSource: "google", utmMedium: "cpc", utmCampaign: 'aki"<x>', utmTerm: null, utmContent: null, gclid: "G1.abc" },
+    adParams: { utmSource: "google", utmMedium: "cpc", utmCampaign: 'aki"<x>', utmTerm: null, utmContent: null, gclid: "G1.abc", gbraid: null, wbraid: null, yclid: null, oppref: null },
     safeQuery: "?utm_source=google&utm_medium=cpc",
     google: null,
     og: { url: "https://app.example.com/lp/souzoku", imageUrl: `https://app.example.com/lp-assets/${"a".repeat(32)}` },
@@ -78,8 +78,8 @@ describe("renderLpPage(public=広告用の公開ページ)", () => {
     expect(html).not.toMatch(/<script[^>]*src=/);
     expect(html).not.toContain("googletagmanager");
     expect(html).not.toContain("sendBeacon(");
-    // 固定バー・送信の守り・動き(+チェック札があるときはその分)
-    expect((html.match(/<script/g) ?? []).length).toBe(3);
+    // 固定バー・広告のクリックIDを覚える(2026-12-20)・送信の守り・動き(+チェック札があるときはその分)
+    expect((html.match(/<script/g) ?? []).length).toBe(4);
   });
   it("Google のタグがあるときだけ gtag.js を読み込み、申込完了の合図(lp:inquiry-done)でコンバージョンを送る", () => {
     const h = renderLpPage(publicInput({ public: { ...publicInput().public!, google: { tagId: "AW-12345ABC", convLabel: "AbCd-12_x" } } }));
@@ -122,5 +122,25 @@ describe("renderLpPage(public=広告用の公開ページ)", () => {
     expect(i).toBeGreaterThan(-1);
     expect(html.slice(i, i + 400)).toContain('if(!silent){try{document.dispatchEvent(new CustomEvent("lp:inquiry-done"))}');
     expect(html).toContain('if(k==="done"){done(d.silent===true);return}');
+  });
+});
+
+describe("広告のクリックID(2026-12-20・lp-click-ids.ts)", () => {
+  it("公開ページ: タブの中に覚えるスクリプトと、URL のクリックIDの隠し欄が出る(無い印の欄は出さない)", () => {
+    const html = renderLpPage(publicInput({
+      public: {
+        adParams: { utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: "G1", gbraid: "GB1", wbraid: null, yclid: "Y.1", oppref: "O1" },
+        safeQuery: "", google: null, og: { url: "https://app.example.com/lp/souzoku", imageUrl: null },
+      },
+    }));
+    expect(html).toContain('<script data-lp-click-ids="1">');
+    for (const [n, v] of [["gclid", "G1"], ["gbraid", "GB1"], ["yclid", "Y.1"], ["oppref", "O1"]]) {
+      expect(html).toContain(`<input type="hidden" name="${n}" value="${v}" />`);
+    }
+    expect(html).not.toContain('name="wbraid"');
+  });
+  it("手紙の QR のページ(live)・プレビューには置かない", () => {
+    expect(renderLpPage(publicInput({ mode: "live", public: undefined }))).not.toContain("data-lp-click-ids");
+    expect(renderLpPage(publicInput({ mode: "preview", public: undefined }))).not.toContain("data-lp-click-ids");
   });
 });
