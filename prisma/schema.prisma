@@ -247,6 +247,7 @@ model User {
   photoSharesCreated      PropertyPhotoShare[]    @relation("PropertyPhotoShareCreatedBy")
   propertyRoomsCreated    PropertyRoom[]          @relation("PropertyRoomCreatedBy")
   propertyRoomFilesCreated PropertyRoomFile[]     @relation("PropertyRoomFileCreatedBy")
+  propertyRoomSharesCreated PropertyRoomShare[]  @relation("PropertyRoomShareCreatedBy")
   dealDocRequestsReviewed DealDocRequest[]        @relation("DealDocRequestReviewedBy")
   dealDocReviewEvents     DealDocReviewEvent[]    @relation("DealDocReviewEventReviewedBy")
 
@@ -516,6 +517,7 @@ model Property {
   photoShares        PropertyPhotoShare[]
   rooms              PropertyRoom[]
   roomFiles          PropertyRoomFile[]
+  roomShare          PropertyRoomShare?
   matchCandidatesA   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyA")
   matchCandidatesB   PropertyMatchCandidate[]    @relation("MatchCandidatePropertyB")
   investigationLogs  PropertyInvestigationLog[]
@@ -794,6 +796,26 @@ model PropertyRoom {
 
   @@index([propertyId, sortOrder])
   @@map("property_rooms")
+}
+
+/// 「間取り・3D」タブの公開リンク(第4弾・2026-12-19 発注者)。1物件に1本だけ(property_id が一意)。src/lib/rooms/share-*.ts。
+/// トークン=publicId+HMAC(鍵 PROPERTY_ROOM_SHARE_SECRET)。トークンそのものは DB に置かない。期限なし・止める(revokedAt)・作り直す(publicId を新しく)。
+/// addressMode: "town"=住所を町名まで出す / "none"=住所を出さない。
+model PropertyRoomShare {
+  id          String    @id @default(uuid()) @db.Uuid
+  propertyId  String    @unique @map("property_id") @db.Uuid
+  publicId    String    @unique @map("public_id")
+  addressMode String    @default("town") @map("address_mode")
+  revokedAt   DateTime? @map("revoked_at")
+  viewCount   Int       @default(0) @map("view_count")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  property  Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdBy User     @relation("PropertyRoomShareCreatedBy", fields: [createdById], references: [id])
+
+  @@map("property_room_shares")
 }
 
 /// 部屋のファイル。kind: "floorplan_pdf"=間取り図の PDF(1部屋に1つ) / "floorplan_page"=その PDF のページの画像(parentId=PDF の行)。

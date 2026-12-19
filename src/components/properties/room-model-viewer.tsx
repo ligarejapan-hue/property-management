@@ -13,7 +13,16 @@ import type { RoomModelFormat } from "@/lib/rooms/constants";
 type Status = { kind: "loading"; progress: number | null } | { kind: "ready" } | { kind: "error"; message: string };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- three.js は型なしで読む(src/types/three-modules.d.ts) */
-export default function RoomModelViewer({ url, format }: { url: string; format: Exclude<RoomModelFormat, "usdz"> }) {
+/** canDownload=false: 公開ページ(ダウンロードの口が無い)では「ダウンロードはできます」を出さない。 */
+export default function RoomModelViewer({
+  url,
+  format,
+  canDownload = true,
+}: {
+  url: string;
+  format: Exclude<RoomModelFormat, "usdz">;
+  canDownload?: boolean;
+}) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<any>(null);
   const resetRef = useRef<(() => void) | null>(null);
@@ -143,7 +152,7 @@ export default function RoomModelViewer({ url, format }: { url: string; format: 
         message:
           e instanceof Error && e.message.startsWith("この端末")
             ? e.message
-            : "3D を表示できませんでした(ファイルが壊れているか、この形式の書き出し方に対応していません)。ダウンロードはできます。",
+            : `3D を表示できませんでした(ファイルが壊れているか、この形式の書き出し方に対応していません)。${canDownload ? "ダウンロードはできます。" : ""}`,
       });
     });
 
@@ -153,7 +162,7 @@ export default function RoomModelViewer({ url, format }: { url: string; format: 
       resetRef.current = null;
       cleanup();
     };
-  }, [url, format]);
+  }, [url, format, canDownload]);
 
   const toggleFlip = () => {
     const root = rootRef.current;

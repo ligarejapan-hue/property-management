@@ -15,7 +15,9 @@ import type { NextRequest } from "next/server";
 //   画面を増やすと公開されてしまうため、lp-public-scan.test.ts が「直下は page.tsx だけ」を守る。
 // "/submit/" = お客様の書類提出(トークンの署名を route 側で検証・ログインなし)。nginx は正規表現でトークンの形だけを通す。
 // "/photos/" = 物件の写真の共有リンク(2026-12-09・トークンの署名を route 側で検証・ログインなし)。nginx は正規表現でトークンの形だけを通す。
-const PUBLIC_PATHS = ["/login", "/api/auth", "/_next", "/favicon.ico", "/uploads", "/t/", "/u/", "/lp-assets/", "/icons/", "/lp/", "/submit/", "/photos/"];
+// "/rooms/" = 「間取り・3D」の公開リンク(2026-12-19・トークンの署名を page / route 側で検証・ログインなし)。nginx は正規表現でトークンの形だけを通す。
+//   ⚠src/app/rooms の下に社内の画面を置かない(前方一致で公開される・rooms-public-scan.test.ts が守る)。
+const PUBLIC_PATHS = ["/login", "/api/auth", "/_next", "/favicon.ico", "/uploads", "/t/", "/u/", "/lp-assets/", "/icons/", "/lp/", "/submit/", "/photos/", "/rooms/"];
 
 // 完全一致で公開するパス。前方一致（startsWith）だと /api/health-xxx 等まで認証免除が
 // 広がってしまうため、必要最小の範囲（完全一致）でのみ公開する。

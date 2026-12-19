@@ -50,6 +50,11 @@ const nextConfig: NextConfig = {
         source: "/photos/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      // 「間取り・3D」の公開リンク(2026-12-19)。同じ理由で no-referrer(ページから読む /_next/static/ にもトークンを載せない)。
+      {
+        source: "/rooms/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

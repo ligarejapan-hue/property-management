@@ -2,6 +2,7 @@
  * 「間取り・3D」タブの画面から呼ぶ API(2026-12-18 発注者)。
  */
 import type { RoomDto, RoomMediaDto, RoomModelDto, RoomPageDto, RoomsResponse } from "./server";
+import type { RoomShareResponse, RoomShareView } from "./share-staff";
 import {
   MAX_FLOORPLAN_PDF_BYTES,
   MAX_ROOM_MODEL_BYTES,
@@ -12,6 +13,7 @@ import {
   roomFileUrl,
   roomModelFormatFromName,
   roomVideoFormatFromName,
+  type RoomShareAddressMode,
 } from "./constants";
 import { prepareHeifPhotoForUpload } from "@/lib/field-survey-photo-prepare";
 import { isPhotoCandidate } from "@/lib/heic-photo-rules";
@@ -19,6 +21,7 @@ import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
 import { renderPdfPages } from "./pdf-render-client";
 
 export type { RoomDto, RoomMediaDto, RoomModelDto, RoomPageDto, RoomsResponse };
+export type { RoomShareResponse, RoomShareView };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -260,4 +263,27 @@ export function deleteRoomMedia(propertyId: string, roomId: string, media: Pick<
 
 export function reorderRoomMedia(propertyId: string, roomId: string, fileIds: string[]): Promise<RoomDto> {
   return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/media/order`, json("PUT", { fileIds }));
+}
+
+// ---------------------------------------------------------------
+// 公開リンク(第4弾・2026-12-19 発注者)
+// ---------------------------------------------------------------
+
+const shareUrl = (propertyId: string) => `${base(propertyId)}/share`;
+
+export function fetchRoomShare(propertyId: string): Promise<RoomShareResponse> {
+  return call(shareUrl(propertyId), { cache: "no-store" });
+}
+
+/** 作る・作り直す(どちらも新しいリンク=前のリンクは使えなくなる)。 */
+export function createRoomShare(propertyId: string, addressMode: RoomShareAddressMode): Promise<RoomShareResponse> {
+  return call(shareUrl(propertyId), json("POST", { addressMode }));
+}
+
+export function updateRoomShare(propertyId: string, addressMode: RoomShareAddressMode): Promise<RoomShareResponse> {
+  return call(shareUrl(propertyId), json("PATCH", { addressMode }));
+}
+
+export function stopRoomShare(propertyId: string): Promise<RoomShareResponse> {
+  return call(shareUrl(propertyId), { method: "DELETE" });
 }

@@ -154,3 +154,16 @@ export function roomVideoFormatFromName(fileName: string): RoomVideoFormat | nul
   const ext = m ? m[1].toLowerCase() : "";
   return Object.prototype.hasOwnProperty.call(ROOM_VIDEO_FORMATS, ext) ? (ext as RoomVideoFormat) : null;
 }
+
+// ---------------------------------------------------------------
+// 公開リンク(第4弾・2026-12-19 発注者)
+// ---------------------------------------------------------------
+
+/** 住所の出し方。town=町名まで / none=出さない。 */
+export const ROOM_SHARE_ADDRESS_MODES = ["town", "none"] as const;
+export type RoomShareAddressMode = (typeof ROOM_SHARE_ADDRESS_MODES)[number];
+export const ROOM_SHARE_ADDRESS_LABELS: Record<RoomShareAddressMode, string> = {
+  town: "町名まで出す",
+  none: "住所を出さない",
+};
+export const toAddressMode = (v: string): RoomShareAddressMode => (v === "none" ? "none" : "town");
