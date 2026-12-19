@@ -93,7 +93,7 @@ describe("GET .../inquiries/conversions-csv", () => {
   it("個人情報(氏名・電話・メール・住所・要望・メモ)と gbraid は出さない。読み出しにも個人情報の列を入れない", async () => {
     const text = await (await call()).text();
     for (const v of [...Object.values(PII), "GBRAIDxyz"]) expect(text).not.toContain(v);
-    const arg = h.findMany.mock.calls[0][0] as { select: Record<string, unknown>; where: Record<string, unknown> };
+    const arg = (h.findMany.mock.calls[0] as unknown[])[0] as { select: Record<string, unknown>; where: Record<string, unknown> };
     for (const k of ["name", "phone", "email", "propertyAddress", "message", "handleNote", "contactTime", "contactPref"]) {
       expect(arg.select).not.toHaveProperty(k);
     }
