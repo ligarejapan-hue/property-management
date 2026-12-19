@@ -254,6 +254,9 @@ const ACTION_LABELS: Record<string, string> = {
   agent_inquiry_update: "業者からの反響を更新",
   agent_inquiry_material_send: "反響へ資料を送付",
   agent_inquiry_material_apply: "資料送付の結果を反響へ反映",
+  // 取引の書類タブ「メールで送る」(2026-12-20)
+  deal_mail_send: "取引の書類をメールで送付",
+  identity_document_mail_send: "本人確認書類をメールで送付",
   agent_viewing_create: "内見予定を登録",
   agent_viewing_update: "内見予定を更新",
   property_ad_permissions_update: "物件の広告可否を変更",

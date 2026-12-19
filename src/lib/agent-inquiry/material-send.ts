@@ -1,6 +1,6 @@
 import type { PermissionEntry } from "@/lib/api-helpers";
 import { hasPermission } from "@/lib/permissions";
-import { isOwnerPiiDocument } from "@/lib/uploads-authorization";
+import { canOpenReferralDocument, isOwnerPiiDocument, isOwnerPiiDocumentType } from "@/lib/uploads-authorization";
 import { MATERIAL_SEND_LIMITS } from "./material-send-limits";
 
 // ⚠サーバー専用(uploads-authorization を読む)。画面は material-send-limits を読む(@codex 7巡目 P1)。
@@ -28,8 +28,33 @@ const SENDABLE_TYPES: ReadonlySet<string> = new Set(["general", "registry"]);
 
 /** その物件の、送ってよい添付か(spec §3)。画面の一覧と送信の両方がこれを通す。 */
 export function selectableForMaterialSend(a: MaterialAttachmentRow, propertyId: string, perms: PermissionEntry[]): boolean {
+  return selectableAttachmentForSend(a, propertyId, perms, { allowIdentity: false });
+}
+
+/**
+ * 本人確認書類(種類は general・docKind=identity_document)だけが所有者の個人情報の印か。
+ * ⚠反響資料・査定報告書(type)は、どの送り方でも送らない。
+ */
+export function isIdentityOnlyDocument(a: { type: string | null | undefined; docKind?: string | null }): boolean {
+  return isOwnerPiiDocument(a) && !isOwnerPiiDocumentType(a.type);
+}
+
+/**
+ * 送ってよい添付か(資料送付と取引の書類のメールで共通)。
+ * allowIdentity=true(取引の書類のメール・2026-12-20 発注者決定)のときだけ、本人確認書類を開ける人
+ * (canOpenReferralDocument)に本人確認書類を許す。反響資料・査定報告書は送らない。
+ */
+export function selectableAttachmentForSend(
+  a: MaterialAttachmentRow,
+  propertyId: string,
+  perms: PermissionEntry[],
+  opts: { allowIdentity: boolean },
+): boolean {
   if (a.isDeleted || a.targetType !== "property" || a.targetId !== propertyId) return false;
-  if (isOwnerPiiDocument(a) || !SENDABLE_TYPES.has(a.type)) return false;
+  if (!SENDABLE_TYPES.has(a.type)) return false;
+  if (isOwnerPiiDocument(a)) {
+    if (!opts.allowIdentity || !isIdentityOnlyDocument(a) || !canOpenReferralDocument(perms)) return false;
+  }
   // 謄本を送る=写しを渡す=ダウンロードと同じ扱い(uploads-authorization の preview+download と同じ線)。
   if (a.type === "registry") {
     return hasPermission(perms, "registry_pdf", "preview") && hasPermission(perms, "registry_pdf", "download");

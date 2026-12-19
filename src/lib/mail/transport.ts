@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type { MailSendConfig } from "./mail-config";
+import { isSingleAddress } from "@/lib/agent-inquiry/material-send-limits";
 
 export interface PlainMail {
   to: string;
@@ -10,6 +11,13 @@ export interface PlainMail {
    * Gmail などの「配信停止」ボタンから止められる。https で改行・空白・山かっこを含まないものだけ(それ以外は付けない)。
    */
   listUnsubscribeUrl?: string;
+  /**
+   * 差出人の表示名(取引の書類を送る=「山田（会社名）」)。アドレスは必ずメール設定の From のまま(なりすましにしない)。
+   * 送る前に改行・二重引用符・山かっこを除く(ヘッダ注入の多層防御)。空になれば付けない。
+   */
+  fromName?: string;
+  /** 返信先(1件の正しい形のアドレスだけ。それ以外は付けない)。 */
+  replyTo?: string;
 }
 export interface MailAttachment {
   filename: string;
@@ -50,7 +58,8 @@ const realSender: Sender = async (config, mail) => {
     socketTimeout: 20_000,
   });
   await transporter.sendMail({
-    from: config.from,
+    from: mail.fromName ? { name: mail.fromName, address: config.from } : config.from,
+    ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
     to: mail.to,
     subject: mail.subject,
     text: mail.text,
@@ -76,6 +85,8 @@ export async function sendPlainMail(config: MailSendConfig, mail: PlainMail): Pr
     subject: mail.subject,
     text: mail.text,
     ...(mail.listUnsubscribeUrl ? { listUnsubscribeUrl: mail.listUnsubscribeUrl } : {}),
+    ...(mail.fromName ? { fromName: mail.fromName } : {}),
+    ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
   });
 }
 
@@ -84,8 +95,23 @@ export async function sendMailWithAttachments(config: MailSendConfig, mail: Atta
   return sendSafely(config, mail);
 }
 
+/** 差出人の表示名から、ヘッダを壊しうる文字(改行・二重引用符・山かっこ・制御文字)を除く。空なら undefined。 */
+export function safeFromName(name: string | undefined): string | undefined {
+  if (name === undefined) return undefined;
+  const v = name.replace(/[\r\n"<>\u0000-\u001f\u007f]+/g, "").trim().slice(0, 120);
+  return v === "" ? undefined : v;
+}
+
 async function sendSafely(config: MailSendConfig, mail: PlainMail | AttachmentMail): Promise<SendResult> {
-  const safe = { ...mail, subject: mail.subject.replace(/[\r\n]+/g, "") };
+  const { fromName, replyTo, ...rest } = mail;
+  const name = safeFromName(fromName);
+  const reply = replyTo !== undefined && isSingleAddress(replyTo) ? replyTo : undefined;
+  const safe = {
+    ...rest,
+    subject: mail.subject.replace(/[\r\n]+/g, ""),
+    ...(name ? { fromName: name } : {}),
+    ...(reply ? { replyTo: reply } : {}),
+  };
   try {
     await (senderOverride ?? realSender)(config, safe);
     return { ok: true };

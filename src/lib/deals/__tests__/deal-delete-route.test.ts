@@ -27,6 +27,7 @@ vi.mock("@/lib/prisma", () => {
     dealDocument: { count: vi.fn(async () => 0) },
     dealDocLink: { count: vi.fn(async () => 0) },
     attachment: { count: vi.fn(async () => 0) },
+    dealMailSend: { count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(async () => [{ id: "locked" }]),
   };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
@@ -45,6 +46,7 @@ const pm = prismaMock as never as {
   dealDocument: { count: Fn };
   dealDocLink: { count: Fn };
   attachment: { count: Fn };
+  dealMailSend: { count: Fn };
   $queryRaw: Fn;
   $transaction: Fn;
 };
@@ -67,6 +69,7 @@ beforeEach(() => {
   pm.dealDocument.count.mockResolvedValue(0);
   pm.dealDocLink.count.mockResolvedValue(0);
   pm.attachment.count.mockResolvedValue(0);
+  pm.dealMailSend.count.mockResolvedValue(0);
   pm.deal.delete.mockImplementation(async () => { order.push("delete"); return {}; });
 });
 
@@ -123,6 +126,7 @@ describe("DELETE /api/deals/[id]", () => {
     ["発行した書類", "dealDocument", "発行した書類 1 件"],
     ["提出用リンク", "dealDocLink", "提出用リンク 1 件"],
     ["振り分けた添付", "attachment", "この取引に振り分けた添付 1 件"],
+    ["メールの送付履歴", "dealMailSend", "メールの送付履歴 1 件"],
   ] as const)("%sがある → 409 DEAL_HAS_RECORDS(理由の文つき)・消えない", async (_l, table, text) => {
     pm[table].count.mockResolvedValue(1);
     const res = await DELETE(del(), ctx);
@@ -139,6 +143,7 @@ describe("DELETE /api/deals/[id]", () => {
     expect(pm.attachment.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID, NOT: { isDeleted: true, propertyId: null } } });
     expect(pm.dealDocument.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
     expect(pm.dealDocLink.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
+    expect(pm.dealMailSend.count).toHaveBeenCalledWith({ where: { dealId: DEAL_ID } });
   });
 
   // 2026-12-11 夕方(実機確認): 物件を画面から消すと添付はゴミ箱に入り propertyId は空になる(FK SET NULL)。

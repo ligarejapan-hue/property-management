@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, Calculator, FileSpreadsheet, FileText, Loader2, RefreshCw } from "lucide-react";
+import { BarChart3, Calculator, FileSpreadsheet, FileText, Loader2, Mail, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { dealsApi, dealDocumentFileUrl, errorText, type DealDocumentView } from "@/lib/deals/client";
+import { dealsApi, dealDocumentFileUrl, errorText, type DealDocumentView, type DealMailSendView } from "@/lib/deals/client";
 import { formatJaDateTime } from "@/lib/format-datetime";
 import BusinessDocsSection from "./business-docs-section";
+import DealMailSendDialog from "./deal-mail-send-dialog";
 
 const LINK_CLS =
   "inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800";
@@ -20,6 +21,9 @@ export default function DealDocumentsPanel({ dealId, active, resale, onIssued }:
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
+  // 「メールで送る」の小窓(null=閉じている・配列=最初に選んでおく書類)。
+  const [mailDocs, setMailDocs] = useState<string[] | null>(null);
+  const [mailTick, setMailTick] = useState(0);
 
   useEffect(() => {
     if (!active) return;
@@ -51,6 +55,10 @@ export default function DealDocumentsPanel({ dealId, active, resale, onIssued }:
             事業計画書を作る・発行する
           </Link>
         )}
+        <Button variant="secondary" size="sm" onClick={() => setMailDocs([])}>
+          <Mail className="h-4 w-4" />
+          メールで送る
+        </Button>
         <Button variant="ghost" size="sm" onClick={reload} disabled={loading}>
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           読み込み直す
@@ -88,8 +96,86 @@ export default function DealDocumentsPanel({ dealId, active, resale, onIssued }:
                   Excel
                 </a>
               )}
+              {d.hasPdf && (
+                <Button variant="secondary" size="sm" onClick={() => setMailDocs([d.id])} aria-label={`${d.title} 第${d.version}版をメールで送る`}>
+                  <Mail className="h-4 w-4" />
+                  送る
+                </Button>
+              )}
             </li>
           ))}
+        </ul>
+      )}
+      <DealMailHistory dealId={dealId} active={active} reloadKey={mailTick + tick} />
+      {mailDocs !== null && (
+        <DealMailSendDialog
+          dealId={dealId}
+          initialDocIds={mailDocs}
+          onClose={() => setMailDocs(null)}
+          onSent={() => setMailTick((t) => t + 1)}
+        />
+      )}
+    </div>
+  );
+}
+
+const STATE_TEXT: Record<string, string> = { 送信済み: "text-teal-700 dark:text-teal-300", 送信中: "text-gray-500" };
+const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`;
+
+/** メールの送付履歴(新しい順)。行を押すと宛先ごとの結果と付けたファイルを開く。 */
+function DealMailHistory({ dealId, active, reloadKey }: { dealId: string; active: boolean; reloadKey: number }) {
+  const [items, setItems] = useState<DealMailSendView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    dealsApi.mailSends(dealId)
+      .then((r) => { if (alive) { setItems(r.items); setError(null); } })
+      .catch((e) => { if (alive) setError(`メールの送付履歴を読み込めませんでした: ${errorText(e)}`); });
+    return () => { alive = false; };
+  }, [dealId, active, reloadKey]);
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">メールの送付履歴</h3>
+      {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
+      {items !== null && items.length === 0 && (
+        <p className="text-sm text-gray-500 dark:text-gray-400">メールで送った記録はまだありません。</p>
+      )}
+      {items !== null && items.length > 0 && (
+        <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          {items.map((s) => {
+            const to = s.recipients.filter((r) => !r.isSelfCopy);
+            const done = to.filter((r) => r.state === "送信済み").length;
+            return (
+              <li key={s.id} className="px-3 py-2 text-sm">
+                <Button variant="ghost" size="sm" className="w-full justify-start text-left" onClick={() => setOpenId((o) => (o === s.id ? null : s.id))}>
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium" data-pii-protected="true" data-pii-surface="dashboard">{s.subject}</span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {`${formatJaDateTime(s.createdAt)} ・ ${s.sentByName} ・ ${to.length}人中 ${done}人に送信済み ・ ${s.attachments.length}ファイル`}
+                    </span>
+                  </span>
+                </Button>
+                {openId === s.id && (
+                  <div className="mt-1 space-y-1 pl-3 text-xs" data-pii-protected="true" data-pii-surface="dashboard">
+                    <ul>
+                      {s.recipients.map((r) => (
+                        <li key={r.id}>
+                          {`${r.isSelfCopy ? "控え ・ " : ""}${r.to} ・ `}
+                          <span className={STATE_TEXT[r.state] ?? "text-rose-600"}>{r.state}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-gray-500">{s.senderMode === "self" ? "差出人: 自分の名前で送信" : "差出人: info のまま送信"}</p>
+                    <ul>
+                      {s.attachments.map((a) => <li key={`${a.kind}-${a.id}`}>{`${a.fileName}(${mb(a.fileSize)})`}</li>)}
+                    </ul>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

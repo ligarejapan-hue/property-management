@@ -255,17 +255,20 @@ export async function DELETE(request: Request, ctx: Ctx) {
         if (cur.status !== "cancelled") {
           throw new ApiError(409, "削除できるのは、状態が「中止」の取引だけです", "NOT_CANCELLED");
         }
-        const [documents, docLinks, attachments] = await Promise.all([
+        const [documents, docLinks, attachments, mailSends] = await Promise.all([
           tx.dealDocument.count({ where: { dealId: id } }),
           tx.dealDocLink.count({ where: { dealId: id } }),
           // ⚠ゴミ箱の添付も数える(戻すと取引の振り分けも戻るため)。ただし物件ごと消えた添付(ゴミ箱で物件のつながりが無い=戻せない)は数えない。
           tx.attachment.count({ where: { dealId: id, NOT: { isDeleted: true, propertyId: null } } }),
+          // メールで送った記録(送った証拠=消さない・FK は RESTRICT)。
+          tx.dealMailSend.count({ where: { dealId: id } }),
         ]);
-        if (documents > 0 || docLinks > 0 || attachments > 0) {
+        if (documents > 0 || docLinks > 0 || attachments > 0 || mailSends > 0) {
           const parts = [
             ...(documents > 0 ? [`発行した書類 ${documents} 件`] : []),
             ...(docLinks > 0 ? [`提出用リンク ${docLinks} 件`] : []),
             ...(attachments > 0 ? [`この取引に振り分けた添付 ${attachments} 件(ゴミ箱の分も含みます)`] : []),
+            ...(mailSends > 0 ? [`メールの送付履歴 ${mailSends} 件`] : []),
           ];
           throw new ApiError(409, `${parts.join("・")}があるため、削除できません`, "DEAL_HAS_RECORDS");
         }

@@ -13,8 +13,10 @@ import { DESK_PROPERTY_SELECT, toDeskProperty } from "./desk-property";
 import { hasPermission } from "@/lib/permissions";
 import {
   authorizeUploadAccess,
+  canOpenReferralDocument,
   escapePrismaLikePattern,
   isOwnerPiiDocument,
+  isOwnerPiiDocumentType,
   resolveProtectedServeMeta,
   resolveStoredFileUrlToKey,
 } from "@/lib/uploads-authorization";
@@ -55,6 +57,22 @@ export async function loadPropertyAttachments(propertyId: string, ids?: string[]
 export type MaterialFileGuard =
   | { ok: true; key: string; effectiveType: "general" | "registry"; registryAttachmentId: string | null }
   | { ok: false };
+
+/**
+ * 取引の書類のメール用(本人確認書類を許すことがある)。identity=本人確認書類として扱う(監査はこの記録を指す)。
+ * ⚠本人確認書類を許すのは opts.allowIdentity かつ canOpenReferralDocument の人だけ(2026-12-20 発注者決定)。
+ */
+export type SendableFileGuard =
+  | {
+      ok: true;
+      key: string;
+      effectiveType: "general" | "registry";
+      registryAttachmentId: string | null;
+      identity: boolean;
+      identityAttachmentId: string | null;
+    }
+  | { ok: false };
+export type SendableFileOpts = { propertyId: string; allowIdentity: boolean };
 
 const BATCH = 50;
 type KeyRecords = {
@@ -106,13 +124,15 @@ async function loadKeyRecords(keys: string[]): Promise<Map<string, KeyRecords>> 
  *   (サムネイルも)・受け取り箱の置き場所・別の物件の置き場所・写真の置き場所は送らない。
  * ⚠反響資料・査定報告書・本人確認書類(docKind)の記録(削除済みも)が同じファイルを指せば送らない。謄本の記録が指せば謄本として扱う。
  */
-function decideMaterialFile(
+function decideSendableFile(
   row: MaterialAttachmentRow,
   key: string,
   rec: KeyRecords,
   perms: PermissionEntry[],
-): MaterialFileGuard {
-  const propertyId = row.targetId;
+  opts: SendableFileOpts,
+): SendableFileGuard {
+  const propertyId = opts.propertyId;
+  if (row.targetId !== propertyId) return { ok: false };
   if (key.startsWith("report-inbox/")) return { ok: false };
   const place = /^properties\/([^/]+)\/([^/]+)\//.exec(key);
   if (place && (place[1] !== propertyId || place[2] === "photos")) return { ok: false };
@@ -120,7 +140,16 @@ function decideMaterialFile(
   const onlyHere = rec.atts.every(
     (a) => a.targetType === "property" && a.targetId === propertyId && (a.propertyId == null || a.propertyId === propertyId),
   );
-  if (!onlyHere || rec.atts.some((a) => isOwnerPiiDocument(a))) return { ok: false };
+  if (!onlyHere) return { ok: false };
+  // 所有者の個人情報が載った書類の記録(削除済みも・選んだ行も)が同じファイルを指すとき。
+  // 反響資料・査定報告書(type)は送らない。本人確認書類(docKind だけ)は、許した送り方で開ける人だけ。
+  const piiRecords = [row, ...rec.atts].filter((a) => isOwnerPiiDocument(a));
+  if (piiRecords.some((a) => isOwnerPiiDocumentType(a.type))) return { ok: false };
+  const identity = piiRecords.length > 0;
+  if (identity && !(opts.allowIdentity && canOpenReferralDocument(perms))) return { ok: false };
+  const identityAttachmentId = identity
+    ? (isOwnerPiiDocument(row) ? row.id : (rec.atts.find((a) => isOwnerPiiDocument(a))?.id ?? null))
+    : null;
   const effectiveType = row.type === "registry" || rec.atts.some((a) => a.type === "registry") ? "registry" : "general";
   if (
     effectiveType === "registry" &&
@@ -130,7 +159,13 @@ function decideMaterialFile(
   }
   const registryAttachmentId =
     effectiveType === "registry" ? (row.type === "registry" ? row.id : (rec.atts.find((a) => a.type === "registry")?.id ?? null)) : null;
-  return { ok: true, key, effectiveType, registryAttachmentId };
+  return { ok: true, key, effectiveType, registryAttachmentId, identity, identityAttachmentId };
+}
+
+/** 資料送付の形にそろえる(本人確認書類は資料送付では送らない=来ても断る)。 */
+function toMaterialGuard(g: SendableFileGuard): MaterialFileGuard {
+  if (!g.ok || g.identity) return { ok: false };
+  return { ok: true, key: g.key, effectiveType: g.effectiveType, registryAttachmentId: g.registryAttachmentId };
 }
 
 /**
@@ -142,10 +177,29 @@ export async function screenMaterialFiles(
   rows: MaterialAttachmentRow[],
   perms: PermissionEntry[],
 ): Promise<Map<string, MaterialFileGuard>> {
+  const out = new Map<string, MaterialFileGuard>();
+  const byProperty = new Map<string, MaterialAttachmentRow[]>();
+  for (const r of rows) byProperty.set(r.targetId, [...(byProperty.get(r.targetId) ?? []), r]);
+  for (const [propertyId, list] of byProperty) {
+    const g = await screenSendableFiles(list, perms, { propertyId, allowIdentity: false });
+    for (const [id, v] of g) out.set(id, toMaterialGuard(v));
+  }
+  return out;
+}
+
+/** 候補の一覧用(取引の書類のメールと共通)。物件は opts.propertyId に縛る。 */
+export async function screenSendableFiles(
+  rows: MaterialAttachmentRow[],
+  perms: PermissionEntry[],
+  opts: SendableFileOpts,
+): Promise<Map<string, SendableFileGuard>> {
   const keyed = rows.map((r) => ({ r, key: resolveStoredFileUrlToKey(r.fileUrl) }));
   const records = await loadKeyRecords([...new Set(keyed.flatMap((x) => (x.key ? [x.key] : [])))]);
   return new Map(
-    keyed.map(({ r, key }): [string, MaterialFileGuard] => [r.id, key ? decideMaterialFile(r, key, records.get(key)!, perms) : { ok: false }]),
+    keyed.map(({ r, key }): [string, SendableFileGuard] => [
+      r.id,
+      key ? decideSendableFile(r, key, records.get(key)!, perms, opts) : { ok: false },
+    ]),
   );
 }
 
@@ -159,8 +213,29 @@ export async function guardMaterialFiles(
   session: ApiSession,
   perms: PermissionEntry[],
 ): Promise<MaterialFileGuard[]> {
-  const screened = await screenMaterialFiles(rows, perms);
-  const out: MaterialFileGuard[] = [];
+  const out: MaterialFileGuard[] = new Array(rows.length);
+  const byProperty = new Map<string, number[]>();
+  rows.forEach((r, i) => byProperty.set(r.targetId, [...(byProperty.get(r.targetId) ?? []), i]));
+  for (const [propertyId, idx] of byProperty) {
+    const g = await guardSendableFiles(idx.map((i) => rows[i]), session, perms, { propertyId, allowIdentity: false });
+    idx.forEach((i, j) => (out[i] = toMaterialGuard(g[j])));
+  }
+  return out;
+}
+
+/**
+ * 送る直前の守り(資料送付と取引の書類のメールで共通)。opts.allowIdentity=true のときだけ、
+ * 本人確認書類を開ける人(canOpenReferralDocument)に本人確認書類を許す。反響資料・査定報告書・受け取り箱は送らない。
+ */
+export async function guardSendableFiles(
+  rows: MaterialAttachmentRow[],
+  session: ApiSession,
+  perms: PermissionEntry[],
+  opts: SendableFileOpts,
+): Promise<SendableFileGuard[]> {
+  const screened = await screenSendableFiles(rows, perms, opts);
+  const identityAllowed = opts.allowIdentity && canOpenReferralDocument(perms);
+  const out: SendableFileGuard[] = [];
   for (const r of rows) {
     const g = screened.get(r.id)!;
     if (!g.ok) {
@@ -173,13 +248,18 @@ export async function guardMaterialFiles(
     }
     const meta = await resolveProtectedServeMeta(g.key);
     if (meta !== null && meta.kind !== "registry") {
-      out.push({ ok: false });
+      // 本人確認書類だけは、許した送り方で開ける人に送る。反響資料・査定報告書(受け取り箱も)は送らない。
+      if (meta.kind === "identity" && identityAllowed) {
+        out.push({ ...g, identity: true, identityAttachmentId: g.identityAttachmentId ?? meta.attachmentId ?? null });
+      } else {
+        out.push({ ok: false });
+      }
       continue;
     }
     if (meta?.kind === "registry" && g.effectiveType !== "registry") {
       out.push(
         hasPermission(perms, "registry_pdf", "preview") && hasPermission(perms, "registry_pdf", "download")
-          ? { ok: true, key: g.key, effectiveType: "registry", registryAttachmentId: meta.attachmentId ?? null }
+          ? { ...g, effectiveType: "registry", registryAttachmentId: meta.attachmentId ?? null }
           : { ok: false },
       );
       continue;

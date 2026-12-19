@@ -243,6 +243,7 @@ model User {
   dealsCreated            Deal[]                  @relation("DealCreatedBy")
   dealScheduleItems       DealScheduleItem[]      @relation("DealScheduleItemAssignee")
   dealDocumentsIssued     DealDocument[]          @relation("DealDocumentIssuedBy")
+  dealMailSends           DealMailSend[]          @relation("DealMailSendSentBy")
   dealDocLinksCreated     DealDocLink[]           @relation("DealDocLinkCreatedBy")
   photoSharesCreated      PropertyPhotoShare[]    @relation("PropertyPhotoShareCreatedBy")
   propertyRoomsCreated    PropertyRoom[]          @relation("PropertyRoomCreatedBy")
@@ -2700,6 +2701,7 @@ model Deal {
   scheduleItems DealScheduleItem[]
   docLinks      DealDocLink[]
   attachments   Attachment[]
+  mailSends     DealMailSend[]
 
   @@index([status, settlementAt])
   @@index([businessType])
@@ -2842,6 +2844,50 @@ model DealDocument {
   @@unique([dealId, docType, variant, version])
   @@index([dealId, issuedAt])
   @@map("deal_documents")
+}
+
+/// 取引の書類タブから送ったメール(2026-12-20 発注者承認・足すだけ)。宛先ごとの結果は DealMailSendRecipient。
+/// ⚠本文は残さない。件名・ファイル名の写しだけ。
+model DealMailSend {
+  id          String   @id @default(uuid()) @db.Uuid
+  dealId      String   @map("deal_id") @db.Uuid
+  sentById    String   @map("sent_by_id") @db.Uuid
+  subject     String
+  /// self=差出人の表示名を自分に・返信先を自分のアドレスに / info=メール設定のまま。
+  senderMode  String   @map("sender_mode")
+  /// [{kind:"document"|"attachment", id, fileName, fileSize, type:"document"|"general"|"registry"|"identity"}]
+  attachments Json     @db.JsonB
+  totalSize   Int      @map("total_size")
+  clientToken String   @map("client_token") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  deal       Deal                    @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  sentBy     User                    @relation("DealMailSendSentBy", fields: [sentById], references: [id], onDelete: Restrict)
+  recipients DealMailSendRecipient[]
+
+  @@unique([sentById, clientToken])
+  @@index([dealId, createdAt])
+  @@map("deal_mail_sends")
+}
+
+/// 宛先ごとの1通(1人ずつ別のメール)。isSelfCopy=送った人への控え。
+model DealMailSendRecipient {
+  id         String             @id @default(uuid()) @db.Uuid
+  sendId     String             @map("send_id") @db.Uuid
+  toAddress  String             @map("to_address")
+  isSelfCopy Boolean            @default(false) @map("is_self_copy")
+  sortOrder  Int                @map("sort_order")
+  /// sending=送る前の予約・または送れたか分からない(errorCode あり)。sent/failed=結果。
+  result     MaterialSendResult @default(sending)
+  /// 失敗の短いコード(safeErrorCode の許可リストだけ)。
+  errorCode  String?            @map("error_code")
+  finishedAt DateTime?          @map("finished_at")
+
+  send DealMailSend @relation(fields: [sendId], references: [id], onDelete: Restrict)
+
+  @@index([sendId, sortOrder])
+  @@index([toAddress])
+  @@map("deal_mail_send_recipients")
 }
 
 /// 決済までの段取りの項目(src/lib/deals/schedule.ts)。ひな形から作る項目と、手で足す項目(templateKey=null)。
