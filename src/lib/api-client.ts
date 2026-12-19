@@ -1479,6 +1479,46 @@ export async function setRegistryAttachmentType(
   });
 }
 
+/**
+ * 「謄本に移す」(type=registry)・「通常に戻す」(type=general)(2026-12-14 発注者)。
+ * 戻せるのは「謄本に移す」で移した謄本だけ(サーバーが操作の記録で確かめる)。
+ */
+export async function changeAttachmentType(
+  propertyId: string,
+  attachmentId: string,
+  type: "registry" | "general",
+): Promise<{
+  data: {
+    id: string;
+    type: string;
+    registryCertificateType: string | null;
+    movedFromGeneral: boolean;
+    statusRaised: boolean;
+    statusReverted: boolean;
+    registryNotice: string | null;
+  };
+}> {
+  if (USE_MOCK) {
+    await mockDelay();
+    return {
+      data: {
+        id: attachmentId,
+        type,
+        registryCertificateType: null,
+        movedFromGeneral: type === "registry",
+        statusRaised: false,
+        statusReverted: false,
+        registryNotice: null,
+      },
+    };
+  }
+  return apiFetch(`/api/properties/${propertyId}/attachments/${attachmentId}/attachment-type`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type }),
+  });
+}
+
 /** 書類の種類を人が決め直す(null=その他)。段階とそろえた名前はサーバーが種類から作り直す。 */
 export async function updateAttachmentKind(
   propertyId: string,

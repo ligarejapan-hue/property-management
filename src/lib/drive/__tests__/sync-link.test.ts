@@ -76,6 +76,10 @@ function fakeRepo(init: { ledger?: LedgerRow[]; toCopy?: OutCandidate[]; copied?
     async markWithdrawn(id) {
       log.push(`withdrawn:${id}`);
     },
+    async unlinkWithdrawnCopy(attachmentId, driveFileId) {
+      log.push(`unlink:${attachmentId}:${driveFileId}`);
+      return true;
+    },
     async renameLedger(id, name) {
       log.push(`renameLedger:${id}:${name}`);
     },
@@ -346,6 +350,51 @@ describe("syncOneLink", () => {
     expect(rlog).toEqual(["withdrawn:w1"]);
     expect(r.withdrawn).toBe(1);
     expect(r.renamed).toBe(0);
+  });
+
+  it("★複製したあとで「謄本に移す」で謄本にしたものも、アプリが置いた写しだけゴミ箱へ(2026-12-14)", async () => {
+    const { drive, log } = fakeDrive({ root1: [] });
+    const ledger: LedgerRow[] = [
+      { driveFileId: "w1", md5: null, direction: "out", status: "copied", name: "旧.pdf", attachmentId: "a1", modifiedTime: null },
+      { driveFileId: "w2", md5: null, direction: "out", status: "matched", name: "人の.pdf", attachmentId: "a2", modifiedTime: null },
+      { driveFileId: "w3", md5: null, direction: "in", status: "imported", name: "原本.pdf", attachmentId: "a3", modifiedTime: null },
+    ];
+    const reg = { type: "registry", docKind: null, docStage: null, docTitle: null };
+    const { repo, log: rlog } = fakeRepo({
+      ledger,
+      copied: [
+        att("a1", { ...reg, driveFileId: "w1" }),
+        att("a2", { ...reg, driveFileId: "w2" }),
+        att("a3", { ...reg, driveFileId: "w3" }),
+      ],
+    });
+    const r = await syncOneLink(drive, repo, LINK, { transfers: 20 });
+    // 人が置いたファイル(matched)・取り込んだ原本(in)は触らない・名前も合わせない
+    expect(log).toEqual(["trash:w1"]);
+    expect(rlog).toEqual(["withdrawn:w1"]);
+    expect(r.withdrawn).toBe(1);
+    expect(r.renamed).toBe(0);
+  });
+
+  it("★ゴミ箱へ入れた写しが、通常の添付に付いたまま(「通常に戻す」と行き違い)なら写しの id を外す・ほかは外さない(@codex #856)", async () => {
+    const { drive, log } = fakeDrive({ root1: [] });
+    const ledger: LedgerRow[] = [
+      { driveFileId: "w1", md5: null, direction: "out", status: "withdrawn", name: "旧.pdf", attachmentId: "a1", modifiedTime: null },
+      { driveFileId: "w2", md5: null, direction: "out", status: "withdrawn", name: "旧2.pdf", attachmentId: "a2", modifiedTime: null },
+      { driveFileId: "w3", md5: null, direction: "out", status: "withdrawn", name: "旧3.pdf", attachmentId: "a3", modifiedTime: null },
+    ];
+    const { repo, log: rlog } = fakeRepo({
+      ledger,
+      copied: [
+        att("a1", { driveFileId: "w1" }),
+        // 謄本のまま・本人確認書類のままなら外さない(写さない決まりのまま)
+        att("a2", { type: "registry", docKind: null, docStage: null, docTitle: null, driveFileId: "w2" }),
+        att("a3", { docKind: "identity_document", docStage: "identity", docTitle: "本人確認書類_x.pdf", driveFileId: "w3" }),
+      ],
+    });
+    await syncOneLink(drive, repo, LINK, { transfers: 20 });
+    expect(log).toEqual([]);
+    expect(rlog).toEqual(["unlink:a1:w1"]);
   });
 
   it("★中に別の物件に紐づけたフォルダがあれば、そこは見ない(ほかの物件の書類を混ぜない)", async () => {

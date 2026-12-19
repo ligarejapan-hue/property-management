@@ -344,6 +344,7 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // certificateType(owner|all)=請求種別。種別文字列は非PIIなので平文で残してよい。
   // 種類が空の謄本に人が種類を付けた(2026-12-12)。certificateType=owner|all の2値(非PII)。ファイル名は載せない。
   attachment_registry_type_set: new Set(["certificateType"]),
+  attachment_type_change: new Set(["from", "to", "statusRaised", "statusChangeLogId", "statusReverted"]),
   registry_location_purchase: new Set([
     "purchaseKeyHash",
     "outcome",

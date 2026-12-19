@@ -89,8 +89,28 @@ describe("添付タブが、0件のときの判断を1か所(showsEmptyAttachmen
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const src = readFileSync(join(process.cwd(), "src/components/properties/attachment-tab.tsx"), "utf8").replace(/\r\n/g, "\n");
-    expect(src).toContain("showsEmptyAttachmentState(generalAttachments.length, {");
+    // 謄本も同じ一覧に並べる(2026-12-14)=謄本だけの物件も空の表示にしない。
+    expect(src).toContain("showsEmptyAttachmentState(shown.length, {");
     expect(src).toContain('scoped: scopeEnabled && scopeFilter !== "all",');
-    expect(src).not.toContain("{generalAttachments.length === 0 ? (");
+    expect(src).not.toContain("{shown.length === 0 ? (");
+  });
+});
+
+describe("謄本も同じ一覧に並べる(2026-12-14 発注者「添付ファイルと謄本PDFを一緒に」)", () => {
+  const base = { mimeType: "application/pdf", fileName: "x.pdf" };
+  it("謄本は ①調査資料等 の先頭に、渡された順のまま入る", () => {
+    const folders = groupAttachmentsByStage([
+      { ...base, id: "g1", type: "general", docKind: "brokerage_agreement" },
+      { ...base, id: "r1", type: "registry" },
+      { ...base, id: "r2", type: "registry", docStage: "settlement" },
+    ]);
+    const first = folders.find((f) => f.code === "pre_contract");
+    expect(first?.items.map((i) => i.id)).toEqual(["r1", "r2", "g1"]);
+    // 謄本は保存されている段階に関係なく ① に入る
+    expect(folders.find((f) => f.code === "settlement")?.items).toEqual([]);
+  });
+  it("種別の無い行(古い形)は今までどおり段階で分ける", () => {
+    const folders = groupAttachmentsByStage([{ ...base, id: "a", docStage: "contract" }]);
+    expect(folders.find((f) => f.code === "contract")?.items.map((i) => i.id)).toEqual(["a"]);
   });
 });
