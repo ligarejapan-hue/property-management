@@ -18,6 +18,7 @@ import {
   requireRoomProperty,
   roomNotFound,
   storageKeysOfFiles,
+  FILE_KEYS_SELECT,
 } from "@/lib/rooms/server";
 
 type Ctx = { params: Promise<{ id: string; roomId: string }> };
@@ -91,7 +92,7 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
       if (!room) throw roomNotFound();
       const rows = await tx.propertyRoomFile.findMany({
         where: { roomId },
-        select: { storageKey: true, thumbKey: true },
+        select: FILE_KEYS_SELECT,
       });
       await tx.propertyRoom.delete({ where: { id: roomId } });
       return rows;

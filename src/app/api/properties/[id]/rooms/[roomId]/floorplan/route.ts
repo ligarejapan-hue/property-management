@@ -32,6 +32,9 @@ import {
   roomNotFound,
   roomStorageKey,
   storageKeysOfFiles,
+  assertRoomStorageQuota,
+  FILE_KEYS_SELECT,
+  type FileKeysRow,
 } from "@/lib/rooms/server";
 import { safeUploadFileName } from "@/lib/rooms/file-name";
 
@@ -84,7 +87,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     const stored = await storage.upload(buffer, { key, mimeType: "application/pdf", fileName });
     const storedKey = stored.key || key;
 
-    let oldFiles: { storageKey: string; thumbKey: string | null }[];
+    let oldFiles: FileKeysRow[];
     let replaced = false;
     try {
       oldFiles = await prisma.$transaction(async (tx) => {
@@ -96,8 +99,10 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
         if (!room) throw roomNotFound();
         const old = await tx.propertyRoomFile.findMany({
           where: { roomId, kind: { in: [ROOM_FILE_KIND.floorplanPdf, ROOM_FILE_KIND.floorplanPage] } },
-          select: { id: true, storageKey: true, thumbKey: true },
+          select: { id: true, ...FILE_KEYS_SELECT },
         });
+        // 物件の部屋のファイルの合計 3GB(差し替えで消える今の間取り図は数えない・@codex #853)。
+        await assertRoomStorageQuota(tx, id, buffer.length, old.map((f) => f.id));
         if (old.length > 0) {
           await tx.propertyRoomFile.deleteMany({ where: { id: { in: old.map((f) => f.id) } } });
         }
@@ -166,7 +171,7 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
       if (!room) throw roomNotFound();
       const rows = await tx.propertyRoomFile.findMany({
         where: { roomId, kind: { in: [ROOM_FILE_KIND.floorplanPdf, ROOM_FILE_KIND.floorplanPage] } },
-        select: { id: true, storageKey: true, thumbKey: true },
+        select: { id: true, ...FILE_KEYS_SELECT },
       });
       if (rows.length === 0) throw new ApiError(404, "間取り図が見つかりません", "NOT_FOUND");
       await tx.propertyRoomFile.deleteMany({ where: { id: { in: rows.map((f) => f.id) } } });

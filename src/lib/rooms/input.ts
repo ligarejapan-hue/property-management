@@ -56,6 +56,12 @@ export const reorderRoomsSchema = z
   .strict()
   .refine((b) => new Set(b.roomIds).size === b.roomIds.length, { message: "同じ部屋が2回入っています" });
 
+/** 部屋の写真と動画の並び順: 部屋の写真・動画の id を、上からの順に全部。 */
+export const reorderMediaSchema = z
+  .object({ fileIds: z.array(z.string().uuid().transform((s) => s.toLowerCase())).min(1).max(500) })
+  .strict()
+  .refine((b) => new Set(b.fileIds).size === b.fileIds.length, { message: "同じ写真・動画が2回入っています" });
+
 /** zod のエラーの最初の文。 */
 export function firstIssueMessage(error: z.ZodError): string {
   return error.issues[0]?.message ?? "入力が正しくありません";
