@@ -15,6 +15,7 @@ import { JSON_HEADERS } from "../sale-dm-letter/inquiry-http";
 import { LP_PAGE_HEADERS } from "../sale-dm-letter/lp-page";
 import { submitHeaders } from "../deals/doc-links/public-page";
 import { photoFileHeaders, photoPageHeaders } from "../photo-share/public-page";
+import { roomShareFileHeaders } from "../rooms/share-headers";
 
 const SUBMIT_HEADERS = submitHeaders("text/html; charset=utf-8");
 
@@ -54,6 +55,8 @@ describe("公開ページの Referrer-Policy(next.config の全体の指定に�
     ["/submit/abc", SUBMIT_HEADERS["Referrer-Policy"]],
     ["/photos/abc", photoPageHeaders("text/html")["Referrer-Policy"]],
     ["/photos/abc/zip", photoFileHeaders("application/zip", "inline")["Referrer-Policy"]],
+    ["/rooms/abc", "no-referrer"],
+    ["/rooms/abc/f/x", roomShareFileHeaders("image/jpeg", "jpg")["Referrer-Policy"]],
   ];
   for (const [p, want] of cases) {
     it(`${p} は ${want}`, async () => {
@@ -102,6 +105,7 @@ describe("nginx 設定例: 公開の location は server の Referrer-Policy を
     ["location ^~ /lp/ {", "strict-origin"],
     ['location ~ "^/submit/', "no-referrer"],
     ['location ~ "^/photos/', "no-referrer"],
+    ['location ~ "^/rooms/', "no-referrer"],
   ];
   for (const [header, want] of cases) {
     it(`${header} は自分の add_header で ${want} と防御ヘッダを持つ`, () => {

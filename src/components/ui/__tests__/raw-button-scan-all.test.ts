@@ -23,6 +23,8 @@ const FILE_ALLOW = new Set<string>([
   "src/components/ui/card.tsx",
   // 開発中だけ出す色の調整道具(本番の画面には出ない)
   "src/components/dev/theme-tuner/ThemeTunerPanel.tsx",
+  // 社外の公開ページ(間取り・3D の公開リンク・2026-12-19)。社内の見た目と別の、スマホ向けの大きな押せる面(縮小画像・拡大表示の前後・閉じる)
+  "src/components/rooms-public/room-share-page.tsx",
 ]);
 
 function walk(dir: string): string[] {

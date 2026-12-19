@@ -678,6 +678,40 @@ migration `20261210000000_property_photo_shares`（表を 2 つ足すだけ）�
 - 相手に渡す写真は、配るたびに位置情報などを外している（保存してある写真は元のまま）。保存してある写真の位置情報は、保存のときには外していない。
 - 開かれた回数・保存された回数は `property_photo_shares.view_count`・`download_count` に数えるだけで、相手の IP などは残さない。
 
+### 6.0e 「間取り・3D」の公開リンク（`/rooms/`・2026-12-19）を初めて反映するとき
+
+migration `20261219000000_property_room_shares`（表を 1 つ足すだけ）があるので、手順 3.5 のバックアップを取る。公開リンクには次の環境変数と nginx が要る。**どちらもユーザーが承認・実施する**（どちらを先にしても壊れない。揃うまでは「間取り・3D」タブに「設定が済んでいない」と出て、リンクを作れない）。
+
+1. **環境変数**: `PROPERTY_ROOM_SHARE_SECRET`（32 文字以上・`openssl rand -base64 32` で作る・**写真の共有リンクの `PROPERTY_PHOTO_SHARE_SECRET` とは別の値**＝2026-12-19 発注者「新しい鍵を作る」）を `/etc/property-management/app.env` に足して再起動する。無いあいだは公開ページが「使えません」で、作ることもできない（既定の鍵は持たない）。変えると作ったリンクはすべて使えなくなる。相手に渡す URL の頭は、写真の共有リンクと同じ「追跡用URL」（`sale_dm_config.tracking_base_url`）。
+2. **nginx**: 公開ホストの vhost に、次の 4 つを足す。`nginx -t` のあと `systemctl reload nginx`。
+   - `deploy/nginx/property-management.conf.example` の `/rooms/` の 2 つの location（443 側）と、80 番側の 1 つ。動画・3D は少しずつ流すので `proxy_buffering off`・待ち時間 300 秒。
+   - 443 側に、画面の部品（Next の `/_next/static/`）を読む location（公開ページは Next の画面で、3D を回すプログラムをここから読む・2026-12-19 発注者「読めるようにする」）。中身は公開しているリポジトリから作ったプログラムだけで、物件やお客様のデータは入っていない。公開ページは `Referrer-Policy: no-referrer` なので、ここへの読み込みにトークンは載らない:
+     ```nginx
+     location ^~ /_next/static/ {
+         add_header X-Content-Type-Options "nosniff" always;
+         add_header Cache-Control          "public, max-age=31536000, immutable" always;
+         proxy_pass         http://127.0.0.1:3000;
+         proxy_http_version 1.1;
+         proxy_set_header   Host              $host;
+         proxy_set_header   X-Forwarded-Proto $scheme;
+     }
+     ```
+3. **確かめる**（`<token>` は「間取り・3D」タブで作った有効なリンクのトークン・`<id>` はそのページに出ている写真の ID。トークンはシェルの履歴に残さない）:
+   ```bash
+   B=https://app.ligarejapan.com
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/rooms/<token>"                                   # 200
+   curl -sI "$B/rooms/<token>" | grep -iE 'referrer-policy|x-robots-tag|cache-control'           # no-referrer・no-store
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/rooms/<token>/t/<id>"                           # 200
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/rooms/abc"                                       # 404
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/rooms/"                                          # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is "$B/rooms/<token>/../../api/health"     # 404
+   curl -s -o /dev/null -w '%{http_code}\n' --path-as-is "$B/rooms/<token>%2Ff%2F<id>"           # 404
+   curl -s -o /dev/null -w '%{http_code}\n' "$B/login"                                           # 404(社内の画面は今までどおり出さない)
+   ```
+   スマホで公開ページを開き、間取り図・写真・動画・「3D で見る」が表示されること（3D が出ないときは `/_next/static/` の location を見直す）。
+- 写真と間取り図の画像は、配るたびに位置情報などを外している（保存してあるものは元のまま）。動画は入れるときに撮った場所を消してある。元の PDF・USDZ は出さない。
+- 開かれた回数は `property_room_shares.view_count` に数えるだけで、相手の IP などは残さない。
+
 ### 6.0d 80 番（http → https の転送だけ）のアクセスログを止める（2026-12-09）
 
 本番の公開ホストでは、http（80 番）で来たものを、アドレスに関係なくまとめて https へ転送している（`return 301`）。このとき 80 番側のアクセスログには、転送の前の URL（公開のリンクのトークンを含む）が残りうる。80 番は転送するだけなので、**アクセスログを丸ごと止める**（エラーログは残す）。アプリの反映は要らない。**本番の nginx の変更はユーザーが行う。**
