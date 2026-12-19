@@ -115,6 +115,11 @@ export interface SyncRepo {
   ledger(linkId: string, driveFileIds: string[]): Promise<LedgerRow[]>;
   /** 写しをゴミ箱へ入れた印(台帳の status=withdrawn)。 */
   markWithdrawn(driveFileId: string): Promise<void>;
+  /**
+   * 写しをゴミ箱へ入れたあとで通常の添付に戻ったもの(「通常に戻す」と見回りが行き違った・2026-12-19 @codex #856)の、
+   * 添付の写しの id を外す=次の見回りでまた写す。その id のままのときだけ外す(外したら true)。
+   */
+  unlinkWithdrawnCopy(attachmentId: string, driveFileId: string): Promise<boolean>;
   /** 複製の候補(型 general・未削除・まだ写しが無い)と、写し済みの添付(名前合わせ用)。 */
   attachmentsForLink(propertyId: string): Promise<{ toCopy: OutCandidate[]; copied: OutCandidate[] }>;
   readAttachment(fileUrl: string): Promise<Buffer | null>;
@@ -319,6 +324,17 @@ export async function syncOneLink(
   for (const a of copied) {
     if (!a.driveFileId) continue;
     const row = ledgerById.get(a.driveFileId);
+    // ★写しをゴミ箱へ入れたのに、今は通常の添付(本人確認書類でもない)=「謄本に移す」のあとで「通常に戻す」を
+    //   見回りと行き違いで押した。写しの id を外して、次の見回りでまた写す(外さないと二度と写らない・@codex #856 P2)。
+    if (row && row.direction === "out" && row.status === "withdrawn" && a.type === "general" && !isOwnerPiiDocument(a)) {
+      try {
+        await repo.unlinkWithdrawnCopy(a.id, a.driveFileId);
+      } catch (e) {
+        if (isAuthError(e)) throw e;
+        r.failed++;
+      }
+      continue;
+    }
     if (!row || row.direction !== "out" || row.status !== "copied") continue;
     if (a.type === "registry" || isOwnerPiiDocument(a)) {
       // ★複製のあとで本人確認書類などに直されたもの・「謄本に移す」で謄本になったもの(2026-12-14)
