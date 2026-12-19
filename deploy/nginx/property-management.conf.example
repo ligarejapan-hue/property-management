@@ -21,7 +21,7 @@ server {
     server_name <YOUR_DOMAIN>;
 
     # 80番は https へ転送するだけなので、**アクセスログを丸ごと残さない**(2026-12-09 発注者)。
-    # 公開のリンク(/t/・/u/・/submit/・/photos/ など)のトークンが、転送の前にここで記録されないように。
+    # 公開のリンク(/t/・/u/・/submit/・/photos/・/rooms/ など)のトークンが、転送の前にここで記録されないように。
     # 下の location ごとの access_log off は、この行が無い設定へ写したときのための多層防御として残す。
     # エラーログは残す(server の外=全体の設定のまま)。
     access_log off;
@@ -57,6 +57,13 @@ server {
 
     # 物件の写真の共有リンクのトークンも http に残さない(2026-12-09)。
     location ^~ /photos/ {
+        access_log off;
+        error_log /dev/null crit;
+        return 301 https://$host$request_uri;
+    }
+
+    # 「間取り・3D」の公開リンクのトークンも http に残さない(2026-12-19)。
+    location ^~ /rooms/ {
         access_log off;
         error_log /dev/null crit;
         return 301 https://$host$request_uri;
@@ -315,6 +322,43 @@ server {
         proxy_send_timeout  300s;
     }
     location /photos/ {
+        access_log off;
+        error_log /dev/null crit;
+        return 404;
+    }
+
+    # 「間取り・3D」の公開リンク(2026-12-19)。/rooms/<トークン> のページと、その下のファイルだけ:
+    #   /f/<ファイルのID>(間取り図・写真・動画・3D の本体)・/t/<ファイルのID>(一覧の小さな画像)。ID は小文字の UUID。
+    # ⚠トークンの形は src/lib/rooms/share-token.ts と同じ。公開ホスト(app.ligarejapan.com)の vhost にも足す。
+    # ⚠写真の共有リンクと同じ3つの守り($request_uri も確かめる・$uri だけ渡す・形に合わない道は下で 404)。
+    # 動画・3D は少しずつ流す(Range に答える)ので、nginx でためない(proxy_buffering off)・待ち時間は 300 秒。受け取る本文は無い(GET だけ)。
+    # ⚠ページは Next の画面=公開ホストには /_next/static/ の location も要る(docs/deploy.md の「間取り・3D の公開リンク」)。
+    location ~ "^/rooms/[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(/[ft]/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$" {
+        access_log off;
+        error_log /dev/null crit;
+
+        if ($request_uri !~ "^/rooms/[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(/[ft]/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?(\?.*)?$") {
+            return 404;
+        }
+
+        client_max_body_size 1k;
+
+        # server の add_header を引き継がない(お客様の書類提出と同じ理由)。防御ヘッダも並べる。
+        add_header X-Frame-Options        "SAMEORIGIN"  always;
+        add_header X-Content-Type-Options "nosniff"     always;
+        add_header Referrer-Policy        "no-referrer" always;
+
+        proxy_pass         http://127.0.0.1:3000$uri;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_buffering    off;
+        proxy_read_timeout  300s;
+        proxy_send_timeout  300s;
+    }
+    location /rooms/ {
         access_log off;
         error_log /dev/null crit;
         return 404;

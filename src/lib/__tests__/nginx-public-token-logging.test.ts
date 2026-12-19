@@ -106,7 +106,7 @@ describe("nginx設定例: 公開トークンを運ぶ location のアクセス�
 
   it("443番の公開のリンクの location はどれもアクセスログを残さない(トークンを記録しない)", () => {
     const https = CONF.slice(CONF.indexOf("# HTTPS"));
-    for (const header of ["location ^~ /u/ {", "location ^~ /t/ {", "location ^~ /lp-assets/ {", 'location ~ "^/submit/', 'location ~ "^/photos/', "location /submit/ {", "location /photos/ {"]) {
+    for (const header of ["location ^~ /u/ {", "location ^~ /t/ {", "location ^~ /lp-assets/ {", 'location ~ "^/submit/', 'location ~ "^/photos/', 'location ~ "^/rooms/', "location /submit/ {", "location /photos/ {", "location /rooms/ {"]) {
       const start = https.indexOf(header);
       expect(start, header).toBeGreaterThan(-1);
       const block = https.slice(start, https.indexOf("\n    }", start));

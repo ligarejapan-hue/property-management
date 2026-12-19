@@ -51,6 +51,7 @@ import {
   roomFileUrl,
 } from "@/lib/rooms/constants";
 import RoomModelViewer from "@/components/properties/room-model-viewer";
+import RoomSharePanel from "@/components/properties/room-share-panel";
 import {
   createRoom,
   deleteFloorplan,
@@ -1125,6 +1126,8 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
         </span>
       </div>
       <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">⚠ {ROOM_AREA_CAUTION}</p>
+
+      <RoomSharePanel propertyId={propertyId} />
 
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
       {notice && <p className="whitespace-pre-line rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">{notice}</p>}
