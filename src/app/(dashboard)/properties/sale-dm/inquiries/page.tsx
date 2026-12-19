@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import SaleDmInquiryList from "@/components/sale-dm/inquiry-list";
+import { ConversionCsvPanel } from "@/components/sale-dm/conversion-csv-panel";
 
 // 「査定の申込」画面(発注者判断 2026-09-18): キャンペーン作成者に限らず、売却DMを使える人は
 // 誰でも見て対応できる横断一覧。通知メールの本文からは `?focus=<inquiryId>` 付きで飛んで来る
@@ -29,6 +30,7 @@ function SaleDmInquiriesPageInner() {
         description="公開LPから届いた査定のお申込みです。売却DMを使える人は誰でも対応できます。"
       />
       <SaleDmInquiryList mode="all" focusId={focusId} />
+      <ConversionCsvPanel />
     </div>
   );
 }

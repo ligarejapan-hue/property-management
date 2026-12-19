@@ -121,7 +121,7 @@ describe("POST /lp/[slug]/inquiry(広告用の公開ページの申込)", () => 
     const [, scenario, input, ad] = rec.mock.calls[0] as unknown as [unknown, { id: string; slug: string }, Record<string, unknown>, Record<string, unknown>];
     expect(scenario).toEqual({ id: "s1", slug: "souzoku" });
     expect(input).toEqual({ name: "山田", phone: "090-1234-5678", email: null, contactPref: null, contactTime: null, message: null, propertyAddress: "世田谷区経堂1-2-3" });
-    expect(ad).toEqual({ utmSource: "google", utmMedium: null, utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1" });
+    expect(ad).toEqual({ utmSource: "google", utmMedium: null, utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1", gbraid: null, wbraid: null, yclid: null, oppref: null });
     expect(notify).toHaveBeenCalledWith("inq1");
     expect(autoReply).toHaveBeenCalledWith("inq1");
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "lp_public_inquiry_submit", targetTable: "dm_scenarios", targetId: "s1" }));

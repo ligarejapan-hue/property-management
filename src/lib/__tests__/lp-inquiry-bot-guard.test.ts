@@ -203,7 +203,7 @@ describe("受け口(POST /lp/[slug]/inquiry)", () => {
     expect(findFirst).toHaveBeenCalledTimes(1); // GET の1回だけ=受け口は種類も引かない
     const b = botCalls("lp_inquiry_bot_blocked");
     expect(b).toHaveLength(1);
-    expect(b[0].detail).toEqual({ slug: "baikyaku", reasons: ["too_fast"], utmSource: "smartnews", utmCampaign: "camp1", utmContent: "cr1", hasGclid: true });
+    expect(b[0].detail).toEqual({ slug: "baikyaku", reasons: ["too_fast"], utmSource: "smartnews", utmCampaign: "camp1", utmContent: "cr1", hasGclid: true, hasClickId: true });
     expect(botCalls("lp_public_inquiry_submit")).toHaveLength(0);
   });
   it("JS なしの通常送信でも、速すぎれば「受け付けました」の画面(silent)で残さない", async () => {
@@ -226,7 +226,7 @@ describe("受け口(POST /lp/[slug]/inquiry)", () => {
     expect(botCalls("lp_public_inquiry_submit")).toHaveLength(1);
     const s = botCalls("lp_inquiry_bot_suspect");
     expect(s).toHaveLength(1);
-    expect(s[0].detail).toEqual({ slug: "baikyaku-form", reasons: ["no_js", "bad_sig"], utmSource: "smartnews", utmCampaign: "camp1", utmContent: "cr1", hasGclid: true });
+    expect(s[0].detail).toEqual({ slug: "baikyaku-form", reasons: ["no_js", "bad_sig"], utmSource: "smartnews", utmCampaign: "camp1", utmContent: "cr1", hasGclid: true, hasClickId: true });
   });
   it("署名が正しく lp_js だけ無い → 受け付けて no_js / 署名を改ざん・鍵なし → 受け付けて bad_sig", async () => {
     await post({ ...VALID, ...stamp("baikyaku", 5_000, false) });
@@ -247,7 +247,7 @@ describe("受け口(POST /lp/[slug]/inquiry)", () => {
     expect(JSON.parse(await res.text())).toEqual({ result: "done", silent: true });
     expect(rec).not.toHaveBeenCalled();
     expect(botCalls("lp_inquiry_bot_blocked").map((c) => c.detail)).toEqual([
-      { slug: "baikyaku", reasons: ["honeypot"], utmSource: null, utmCampaign: null, utmContent: null, hasGclid: false },
+      { slug: "baikyaku", reasons: ["honeypot"], utmSource: null, utmCampaign: null, utmContent: null, hasGclid: false, hasClickId: false },
     ]);
   });
   it("honeypot の記録に公開名を残すのは、そのページの署名が正しいときだけ(/lp/090-1234-5678 は残さない・@codex #785 P2)", async () => {
@@ -282,7 +282,7 @@ describe("受け口(POST /lp/[slug]/inquiry)", () => {
       }
       expect(a.ipAddress).toBeUndefined();
       expect(a.userAgent).toBeUndefined();
-      expect(Object.keys(a.detail as object).sort()).toEqual(["hasGclid", "reasons", "slug", "utmCampaign", "utmContent", "utmSource"]);
+      expect(Object.keys(a.detail as object).sort()).toEqual(["hasClickId", "hasGclid", "reasons", "slug", "utmCampaign", "utmContent", "utmSource"]);
       // 監査ログの画面(安全化のあと)でも同じ中身が読める
       expect(sanitizeAuditDetail(a.action as string, a.detail)).toEqual(a.detail);
     }

@@ -498,6 +498,42 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   lpUrl: string | null;
   /** 営業よけ(2026-12-14): 要確認の印・理由(recaptcha_low | manual)・reCAPTCHA の点数・未確認の理由(決まった値)。 */
   review?: SaleDmInquiryReview | null;
+  /** 広告の成約データ(2026-12-20・公開ページの申込だけ): 段階の日時とクリックIDの種類(値は来ない)。 */
+  adConversion?: SaleDmInquiryAdConversion | null;
+}
+
+export interface SaleDmInquiryStages {
+  appraisedAt: string | null;
+  mediationAt: string | null;
+  closedAt: string | null;
+}
+
+export interface SaleDmInquiryAdConversion {
+  stages: SaleDmInquiryStages;
+  clickIdKinds: Array<"google" | "yahoo" | "chatgpt">;
+  /** Google 広告用の CSV に出せるか(規則どおりの gclid がある)。gbraid / wbraid だけの申込は false。 */
+  csvEligible: boolean;
+}
+
+// 申込の段階(査定実施・媒介契約・成約)の記録・直し・取り消し(at=null で消す)。売却DMの書き込み権限(サーバーで確かめる)。
+export async function updateSaleDmInquiryStage(inquiryId: string, stage: "appraised" | "mediation" | "closed", at: string | null) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { inquiry: { id: inquiryId, stages: { appraisedAt: null, mediationAt: null, closedAt: null } as SaleDmInquiryStages } };
+  }
+  return apiFetch<{ inquiry: { id: string; stages: SaleDmInquiryStages } }>(
+    `/api/properties/sale-dm/inquiries/${inquiryId}/stage`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stage, at }) },
+  );
+}
+
+/** Google 広告のオフラインコンバージョン用 CSV の取得先(from/to は日本時間の YYYY-MM-DD・空なら絞らない)。 */
+export function saleDmConversionCsvUrl(from: string, to: string): string {
+  const q = new URLSearchParams();
+  if (from) q.set("from", from);
+  if (to) q.set("to", to);
+  const qs = q.toString();
+  return `/api/properties/sale-dm/inquiries/conversions-csv${qs ? `?${qs}` : ""}`;
 }
 
 export interface SaleDmInquiryReview {

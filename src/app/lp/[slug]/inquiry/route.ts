@@ -8,7 +8,7 @@ import { startInquiryNotify } from "@/lib/sale-dm-letter/inquiry-notify";
 import { startInquiryAutoReply } from "@/lib/sale-dm-letter/inquiry-auto-reply";
 import { hasRenderableLpVariant } from "@/lib/sale-dm-letter/lp-render-input";
 import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
-import { normalizePublicSlug, readAdParams, publicLpPath, safeUtmValue } from "@/lib/sale-dm-letter/lp-public";
+import { clickIdQuery, normalizePublicSlug, readAdParams, publicLpPath, safeUtmValue } from "@/lib/sale-dm-letter/lp-public";
 import { recordPublicInquiry } from "@/lib/sale-dm-letter/lp-public-record";
 import { lpDesignAsksContactPref } from "@/lib/sale-dm-letter/lp-design-pages";
 import { createResponder, readFormBody, wantsJsonReply } from "@/lib/sale-dm-letter/inquiry-http";
@@ -75,6 +75,8 @@ async function writeBotAudit(
       utmCampaign: safeUtmValue(ad.utmCampaign),
       utmContent: safeUtmValue(ad.utmContent),
       hasGclid: ad.gclid !== null,
+      // ほかのクリックIDも有無だけ(値は書かない・2026-12-20)。
+      hasClickId: [ad.gclid, ad.gbraid, ad.wbraid, ad.yclid, ad.oppref].some((v) => v !== null),
     },
   });
 }
@@ -84,7 +86,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   const normalized = normalizePublicSlug(rawSlug);
   const slug = normalized.kind === "ok" ? normalized.value : null;
   const backHref = slug ? `${publicLpPath(slug)}#inquiry` : "/";
-  const reply = createResponder(wantsJsonReply(req), backHref);
+  const wantsJson = wantsJsonReply(req);
+  let reply = createResponder(wantsJson, backHref);
 
   if (!ipLimiter.hit(`lp-inq-ip:${clientRateKey(req.headers)}`)) return reply("throttled", 429);
   if (isCrossSiteOrigin(req.headers, req.url)) return reply("unavailable", 403);
@@ -106,6 +109,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   // ほかの公開名(今の LP・ほかの案)は今までどおり「メール」のときだけ。
   const parsed = parseInquiryForm(get, { emailRequiredForEither: lpDesignAsksContactPref(slug) });
   const ad = readAdParams(get);
+  // JS なしの送信で不備があったとき、「戻る」で開き直すページにも広告のクリックIDを付け直す(規則どおりの値だけ・2026-12-20)。
+  // 付けないと LP を開き直したときに隠し欄が空になり、直して送った申込から印が消える。
+  if (slug !== null) reply = createResponder(wantsJson, `${publicLpPath(slug)}${clickIdQuery(ad)}#inquiry`);
   const stampKey = deriveLpFormStampKey();
   // 機械送信は人と同じ「受け付けました」を返すが、silent=ページが申込完了の合図(Google のコンバージョン)を出さない。
   // honeypot は種類を引く前に返すので、公開名は「形が合うだけ」(/lp/090-1234-5678 も通る)。記録に公開名を残すのは、

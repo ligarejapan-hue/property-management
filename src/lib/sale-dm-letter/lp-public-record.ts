@@ -68,6 +68,11 @@ export async function recordPublicInquiry(
         utmTerm: ad.utmTerm,
         utmContent: ad.utmContent,
         gclid: ad.gclid,
+        // 広告のクリックID(2026-12-20)。readAdParams が許可リストで確かめた値だけ(合わなければ null)。
+        gbraid: ad.gbraid,
+        wbraid: ad.wbraid,
+        yclid: ad.yclid,
+        oppref: ad.oppref,
         spamSuspect: review.spamSuspect,
         spamReason: review.spamReason,
         recaptchaScore: review.recaptchaScore,

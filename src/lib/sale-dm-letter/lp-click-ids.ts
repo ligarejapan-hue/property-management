@@ -1,0 +1,73 @@
+/**
+ * 広告のクリックID(広告の成約データを送り返す準備 Phase 1・2026-12-20 発注者)。
+ *  - gclid / gbraid / wbraid = Google 広告、yclid = Yahoo!広告、oppref = ChatGPT の広告。
+ *  - LP を開いた URL から読み、フォームの隠し欄で申込と一緒に送る。ページ内の移動(ほかの公開名へのリンク)で
+ *    消えないよう、ブラウザのタブの中(sessionStorage)にだけ覚える。クッキー・長期保存はしない(発注者決定)。
+ *  - 値は広告の会社が発行する乱数の印。許可リスト(英数字と . _ - だけ・英字を1つ以上・256字まで)に合わないものは
+ *    保存しない(切り詰めない=形の崩れた印を送り返すと別の人の成果になり得る)。電話番号(数字と - だけ)・
+ *    メール(@)・空白を含む値はここで落ちる。
+ * ⚠このファイルは何も import しない(lp-page.ts と lp-public.ts の両方から読む=循環させない)。
+ */
+
+/** フォームの隠し欄の名前 = URL の query の鍵 = 保存する列名。並びは画面・CSV に出す順。 */
+export const LP_CLICK_ID_KEYS = ["gclid", "gbraid", "wbraid", "yclid", "oppref"] as const;
+export type LpClickIdKey = (typeof LP_CLICK_ID_KEYS)[number];
+
+/** Google 広告のクリックID(送り返す CSV の対象・Google のタグの page_location に付け直す対象)。 */
+export const GOOGLE_CLICK_ID_KEYS: readonly LpClickIdKey[] = ["gclid", "gbraid", "wbraid"];
+
+export const LP_CLICK_ID_MAX = 256;
+/** 英数字と . _ - だけ・英字を1つ以上・1〜256字。ブラウザ側の覚える処理(LP_CLICK_ID_KEEP_SCRIPT)も同じ規則。 */
+export const LP_CLICK_ID_RE = /^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/;
+
+/** 前後の空白を除いて、規則に合えばその値・合わなければ null。 */
+export function normalizeLpClickId(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  return LP_CLICK_ID_RE.test(v) ? v : null;
+}
+
+/** sessionStorage の鍵(タブを閉じると消える)。 */
+export const LP_CLICK_ID_STORAGE_KEY = "lp_click_ids";
+
+/**
+ * 公開ページに置く固定文字列のスクリプト(外部由来の文字は埋め込まない)。
+ *  1. URL に規則どおりのクリックIDが1つでもあれば、それだけを覚え直す(新しい広告のクリックが勝つ=前の印は捨てる)。
+ *     無ければタブの中に覚えている印をそのまま使う。
+ *  2. 申込フォーム(form[data-inquiry])に、その印の隠し欄が無ければ足す(URL にあった印はサーバーが隠し欄に書いている)。
+ *  - sessionStorage が使えない(プライベートモード等)・古いブラウザは何もしない(URL にあればサーバーの隠し欄で届く)。
+ *  - 覚えた値も同じ規則で読み直す(手で書き換えられても規則外は使わない。受け口でも同じ規則で確かめる)。
+ */
+export const LP_CLICK_ID_KEEP_SCRIPT = [
+  "(function(){try{",
+  "var S=window.sessionStorage;if(!S||!window.URLSearchParams)return;",
+  `var K=${JSON.stringify(LP_CLICK_ID_STORAGE_KEY)},N=${JSON.stringify(LP_CLICK_ID_KEYS)},R=${LP_CLICK_ID_RE.toString()};`,
+  "var q=new URLSearchParams(location.search),u={},hit=false,i,v;",
+  "for(i=0;i<N.length;i++){v=q.get(N[i]);if(typeof v===\"string\"){v=v.trim();if(R.test(v)){u[N[i]]=v;hit=true}}}",
+  "var d={};",
+  "if(hit){d=u;S.setItem(K,JSON.stringify(d))}else{try{var o=JSON.parse(S.getItem(K)||\"{}\");",
+  "if(o&&typeof o===\"object\"){for(i=0;i<N.length;i++){v=o[N[i]];if(typeof v===\"string\"&&R.test(v)){d[N[i]]=v}}}}catch(_){d={}}}",
+  "var fs=document.querySelectorAll(\"form[data-inquiry]\");",
+  "for(var j=0;j<fs.length;j++){for(i=0;i<N.length;i++){if(!d[N[i]])continue;",
+  "if(fs[j].querySelector('input[name=\"'+N[i]+'\"]'))continue;",
+  "var h=document.createElement(\"input\");h.type=\"hidden\";h.name=N[i];h.value=d[N[i]];fs[j].appendChild(h)}}",
+  "}catch(_){}})();",
+].join("");
+
+/**
+ * Google 広告用の CSV に出せるか(規則どおりの gclid があるか)。gbraid / wbraid は保存だけで CSV には出さない
+ * (conversion-csv.ts と同じ条件・@codex #859 P2: 画面の「CSV に出ます」を Google の印の有無で決めると食い違う)。
+ */
+export function hasCsvEligibleGclid(row: { gclid?: string | null }): boolean {
+  return normalizeLpClickId(row.gclid) !== null;
+}
+
+/** 申込の行から「どの広告のクリックIDがあるか」だけを返す(値は返さない・画面の札と CSV の対象の判定に使う)。 */
+export type LpClickIdKind = "google" | "yahoo" | "chatgpt";
+export function lpClickIdKinds(row: Partial<Record<LpClickIdKey, string | null>>): LpClickIdKind[] {
+  const out: LpClickIdKind[] = [];
+  if (GOOGLE_CLICK_ID_KEYS.some((k) => normalizeLpClickId(row[k]) !== null)) out.push("google");
+  if (normalizeLpClickId(row.yclid) !== null) out.push("yahoo");
+  if (normalizeLpClickId(row.oppref) !== null) out.push("chatgpt");
+  return out;
+}

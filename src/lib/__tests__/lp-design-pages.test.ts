@@ -22,7 +22,7 @@ const SAMPLE: Record<LpDesignKey, string> = {
   base: "design-0-base.html", form: "design-1-form.html", question: "design-2-question.html",
   compare: "design-5-compare.html", editorial: "design-8-editorial.html",
 };
-const NO_AD = { utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: null };
+const NO_AD = { utmSource: null, utmMedium: null, utmCampaign: null, utmTerm: null, utmContent: null, gclid: null, gbraid: null, wbraid: null, yclid: null, oppref: null };
 const PRIVACY = "当社は、ご入力いただいた個人情報を査定のご連絡のためにのみ使います。";
 
 const input = (over: Partial<LpRenderInput> = {}, pubOver: Partial<NonNullable<LpRenderInput["public"]>> = {}): LpRenderInput => ({
@@ -144,6 +144,14 @@ describe.each(LP_DESIGN_KEYS)("見た目 %s", (design) => {
     expect(h).toContain('<input type="hidden" name="utm_campaign" value="c1">');
     expect(h).toContain('<input type="hidden" name="gclid" value="G1">');
     expect(h).not.toContain('name="utm_medium"');
+  });
+
+  it("広告のクリックID(2026-12-20): 隠し欄と、タブの中に覚えるスクリプト", () => {
+    const h = renderLpDesignPage(design, input({}, { adParams: { ...NO_AD, gbraid: "GB1", yclid: "Y.1", oppref: "O1" } }));
+    expect(h).toContain('<input type="hidden" name="gbraid" value="GB1">');
+    expect(h).toContain('<input type="hidden" name="yclid" value="Y.1">');
+    expect(h).toContain('<input type="hidden" name="oppref" value="O1">');
+    expect(h).toContain('<script data-lp-click-ids="1">');
   });
 
   it("外部の書体・画像・スクリプトを読まない(ロゴは自サイト)", () => {
@@ -690,9 +698,11 @@ it("買取の版の文言・CSS は、もとの compare とほかの案には出
 
 // 2026-12-14: 営業よけで、送信ボタンの直前のお断り文と送信スクリプト(reCAPTCHA の券を取る部分)の分だけ変わった
 // (キーなしの出力を main と比べ、違いはこの2つだけと確かめてからハッシュを更新)。
+// 2026-12-20: 広告のクリックIDをタブの中に覚えるスクリプト(<script data-lp-click-ids>)が1つ増えた
+// (それを取り除いた出力が前のハッシュ fa164932… と一致すると確かめてから更新)。
 it("もとの compare(/lp/baikyaku-compare)の出力は変えない(main の出力のハッシュ)", () => {
   const sha = (h: string) => createHash("sha256").update(h).digest("hex");
-  expect(sha(renderLpDesignPage("compare", input()))).toBe("fa164932cb1c834c076708b9e79017dc5c5f9615e087f41aa620ba428a4f4423");
+  expect(sha(renderLpDesignPage("compare", input()))).toBe("e028f1fdbf46152701e0741c0c9fad8343561a9399359568be46dd5bdd4ab587");
 });
 
 describe("loadPublicLpPage と見た目の対応表", () => {

@@ -177,8 +177,15 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // 広告用の公開ページの申込のボット記録(2026-11-24・lp-form-stamp.ts)。blocked=止めた(honeypot/too_fast・何も残さない)・
   // suspect=受け付けたが入力操作なし(no_js/bad_sig)。slug=公開名・reasons=理由の列挙値・utmSource/utmCampaign/utmContent=広告の印・
   // hasGclid=gclid の有無だけ(値は書かない)。IP・UA・入力値は書かない(CLAUDE.md §8・§19)。
-  lp_inquiry_bot_blocked: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid"]),
-  lp_inquiry_bot_suspect: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid"]),
+  // hasClickId=広告のクリックID(gclid / gbraid / wbraid / yclid / oppref)のどれかがあるか(有無だけ・2026-12-20)。
+  lp_inquiry_bot_blocked: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid", "hasClickId"]),
+  lp_inquiry_bot_suspect: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid", "hasClickId"]),
+  // 申込の段階(査定実施・媒介契約・成約)の記録・直し・取り消し(2026-12-20)。stage=列挙値・op=set|clear・at=段階の日時(ISO)・
+  // changed=変わったか。入力値・連絡先は書かない。申込は targetId で辿る。
+  sale_dm_inquiry_stage_update: new Set(["stage", "op", "at", "changed"]),
+  // 広告の成約データ(オフラインコンバージョン)の CSV 出力(2026-12-20)。count=行数・inquiryCount=申込の数・
+  // from/to=条件の日付(YYYY-MM-DD)・format=google_ads_click。実行者は userId。クリックIDの値・申込の中身は書かない。
+  sale_dm_conversion_csv_export: new Set(["count", "inquiryCount", "from", "to", "format"]),
   // 社内の申込一覧の閲覧(PII アクセスの痕跡)。count=表示件数・viewedAt=ISO時刻。対象キャンペーンは targetId。
   sale_dm_inquiry_view: new Set(["count", "viewedAt"]),
   // 申込の対応状況の変更。handleStatus=列挙値・updatedAt=ISO時刻(メモ本文は載せない)。

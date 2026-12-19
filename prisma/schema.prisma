@@ -1743,6 +1743,17 @@ model DmInquiry {
   utmTerm           String?   @map("utm_term")
   utmContent        String?   @map("utm_content")
   gclid             String?
+  /// 広告のクリックID(2026-12-20・lp-click-ids.ts)。gbraid / wbraid=Google・yclid=Yahoo!・oppref=ChatGPT。
+  /// 許可リスト(英数字と . _ - ・英字1つ以上・256字まで)に合う値だけ入れる(合わなければ NULL)。
+  gbraid            String?
+  wbraid            String?
+  yclid             String?
+  oppref            String?
+  /// 申込のその後の段階(広告の成約データを送り返す準備・2026-12-20)。査定実施・媒介契約・成約の日時。
+  /// 段階ごとに残す(先の段階に進んでも前の日時は消さない)。画面から直す・消すができる。
+  appraisedAt       DateTime? @map("appraised_at")
+  mediationAt       DateTime? @map("mediation_at")
+  closedAt          DateTime? @map("closed_at")
   submittedAt       DateTime  @default(now()) @map("submitted_at")
   name              String
   phone             String

@@ -215,6 +215,8 @@ const ACTION_LABELS: Record<string, string> = {
   sale_dm_inquiry_view: "売却DM 申込一覧の閲覧",
   sale_dm_inquiry_status_update: "売却DM 申込の対応状況変更",
   sale_dm_inquiry_review_mark: "広告ページの申込の要確認の切り替え",
+  sale_dm_inquiry_stage_update: "広告ページの申込の段階(査定実施・媒介契約・成約)の記録",
+  sale_dm_conversion_csv_export: "広告の成約データ(Google 広告用 CSV)の出力",
   mail_settings_update: "メール送信設定更新",
   lead_followup_settings_update: "追客メールの設定更新",
   lead_followup_unsubscribe: "追客メールの配信停止",
