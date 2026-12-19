@@ -41,6 +41,7 @@ import {
 const NO_STORE = { "Cache-Control": "no-store" };
 type Ctx = { params: Promise<{ id: string }> };
 const idOf = async (ctx: Ctx) => z.string().uuid().parse((await ctx.params).id);
+const ATTACHMENT_HIDDEN_FILE_LABEL = "物件の添付ファイル";
 const NOT_SELECTABLE_MESSAGE = "送れないファイルが含まれています。画面を開き直してください";
 const uniqueIds = z
   .array(z.string().uuid())
@@ -118,9 +119,11 @@ async function sendOne(
 /** 送った記録(新しい順に 50 件)。 */
 export async function GET(_req: Request, ctx: Ctx) {
   try {
-    const { perms } = await requireDeal("read");
+    const { session, perms } = await requireDeal("read");
     const id = await idOf(ctx);
-    await loadDealForMail(id);
+    const deal = await loadDealForMail(id);
+    // 物件の添付を見られない人には、添付の名前を出さない(添付の一覧と同じ線・送ったこと・大きさは見せる)。
+    const showAttachmentNames = await canReadDealProperty(deal.propertyId, session, perms);
     const rows = await prisma.dealMailSend.findMany({
       where: { dealId: id },
       orderBy: { createdAt: "desc" },
@@ -144,8 +147,13 @@ export async function GET(_req: Request, ctx: Ctx) {
         : list.map((a) => {
             if (!a || typeof a !== "object") return a;
             const t = (a as { type?: unknown }).type;
+            if ((a as { kind?: unknown }).kind === "attachment" && !showAttachmentNames) {
+              return { ...(a as object), fileName: ATTACHMENT_HIDDEN_FILE_LABEL };
+            }
+            // 謄本かつ本人確認書類(同じファイルを両方の記録が指す)もある=両方の権限がそろうときだけ元の名前。
+            const isIdentity = t === "identity" || (a as { identity?: unknown }).identity === true;
+            if (isIdentity && !showIdentityName) return { ...(a as object), fileName: IDENTITY_HIDDEN_FILE_LABEL };
             if (t === "registry" && !showRegistryName) return { ...(a as object), fileName: REGISTRY_HIDDEN_FILE_LABEL };
-            if (t === "identity" && !showIdentityName) return { ...(a as object), fileName: IDENTITY_HIDDEN_FILE_LABEL };
             return a;
           });
     return NextResponse.json(
@@ -275,7 +283,10 @@ export async function POST(request: Request, ctx: Ctx) {
     // 実際に読んだ大きさで上限を確かめる(記録の大きさは手で書ける)。
     const storage = getStorage();
     const files: MailAttachment[] = [];
-    const record: { kind: "document" | "attachment"; id: string; fileName: string; fileSize: number; type: DealMailFileType }[] = [];
+    // identity=本人確認書類の印(謄本と両方に当たるときも残す=履歴で両方の権限を求める・@codex P1)。
+    const record: {
+      kind: "document" | "attachment"; id: string; fileName: string; fileSize: number; type: DealMailFileType; identity?: true;
+    }[] = [];
     let readBytes = 0;
     const take = (n: number) => {
       readBytes += n;
@@ -298,7 +309,10 @@ export async function POST(request: Request, ctx: Ctx) {
       // ファイルの種類もストレージの値を使う(記録の mimeType は手で書ける)。
       files.push({ filename: g.row.fileName, content: got.body, contentType: got.contentType });
       const type: DealMailFileType = g.effectiveType === "registry" ? "registry" : g.identity ? "identity" : "general";
-      record.push({ kind: "attachment", id: g.row.id, fileName: g.row.fileName, fileSize: got.body.length, type });
+      record.push({
+        kind: "attachment", id: g.row.id, fileName: g.row.fileName, fileSize: got.body.length, type,
+        ...(g.identity ? { identity: true as const } : {}),
+      });
     }
 
     // 予約(一意制約で二重送信を防ぐ)。宛先ごとの行と、控えの行を同じ取引で作る。

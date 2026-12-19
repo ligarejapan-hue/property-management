@@ -246,6 +246,15 @@ describe("送れるファイル", () => {
     const rec = pm.dealMailSend.create.mock.calls[0][0].data.attachments;
     expect(rec[0]).toMatchObject({ kind: "attachment", type: "identity" });
   });
+  it("謄本の行に本人確認書類の記録も重なるファイルは、記録に両方の印を残す(@codex P1)", async () => {
+    setAtts([att({ type: "registry", docKind: "identity_document" })]);
+    grant([...IDENTITY_OK, g("registry_pdf", "preview"), g("registry_pdf", "download")]);
+    h.meta.mockResolvedValue({ kind: "registry", isRegistry: true, attachmentId: A1, propertyId: PROP_ID, certificateType: null, createdAt: null });
+    const res = await post(body({ documentIds: [], attachmentIds: [A1] }));
+    expect(res.status).toBe(201);
+    const rec = pm.dealMailSend.create.mock.calls[0][0].data.attachments;
+    expect(rec[0]).toMatchObject({ kind: "attachment", type: "registry", identity: true });
+  });
   it("反響資料・査定報告書は、本人確認書類を開ける人でも送らない(記録が同じファイルを指すときも)", async () => {
     grant(IDENTITY_OK);
     setAtts([att({ type: "referral" })]);
@@ -437,5 +446,34 @@ describe("送付履歴", () => {
     pm.dealMailSend.findMany.mockResolvedValue([row()]);
     const j = await (await HISTORY(new Request("http://x"), ctx)).json();
     expect(j.items[0].attachments.map((a: { fileName: string }) => a.fileName)).toEqual(["登記_元の名前.pdf", "免許証_元の名前.jpg", "資金計画表.pdf"]);
+  });
+  it("謄本かつ本人確認書類のファイルは、両方の権限がそろうときだけ元の名前(@codex P1)", async () => {
+    const both = { kind: "attachment", id: "e", fileName: "重なり_元の名前.pdf", fileSize: 1, type: "registry", identity: true };
+    pm.dealMailSend.findMany.mockResolvedValue([{ ...row(), attachments: [both] }]);
+    grant([...READ_ONLY, g("registry_pdf", "preview")]);
+    let j = await (await HISTORY(new Request("http://x"), ctx)).json();
+    expect(j.items[0].attachments[0].fileName).toBe("本人確認書類");
+    grant(IDENTITY_OK);
+    j = await (await HISTORY(new Request("http://x"), ctx)).json();
+    expect(j.items[0].attachments[0].fileName).toBe("謄本PDF");
+    grant([...IDENTITY_OK, g("registry_pdf", "preview")]);
+    j = await (await HISTORY(new Request("http://x"), ctx)).json();
+    expect(j.items[0].attachments[0].fileName).toBe("重なり_元の名前.pdf");
+  });
+  it("物件を見られない人には、添付の名前を出さない(発行した書類の名前は出す)", async () => {
+    grant([g("deal", "read"), g("registry_pdf", "preview"), g("owner", "read"), ...OWNER_FIELDS.map((f) => g(f, "full"))]);
+    pm.dealMailSend.findMany.mockResolvedValue([
+      { ...row(), attachments: [...row().attachments, { kind: "attachment", id: "d", fileName: "図面_元の名前.pdf", fileSize: 1, type: "general" }] },
+    ]);
+    const j = await (await HISTORY(new Request("http://x"), ctx)).json();
+    expect(j.items[0].attachments.map((a: { fileName: string }) => a.fileName)).toEqual([
+      "物件の添付ファイル", "物件の添付ファイル", "資金計画表.pdf", "物件の添付ファイル",
+    ]);
+  });
+  it("物件がない取引でも履歴は読める", async () => {
+    pm.deal.findUnique.mockResolvedValue({ id: DEAL_ID, dealNo: "2099-0001", name: "サンプル", propertyId: null });
+    pm.dealMailSend.findMany.mockResolvedValue([]);
+    const res = await HISTORY(new Request("http://x"), ctx);
+    expect(res.status).toBe(200);
   });
 });
