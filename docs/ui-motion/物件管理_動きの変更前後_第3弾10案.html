@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>動きの変更前と変更後（第3弾10案）</title>
+<style>
+:root{
+  --bg:#F6F7F9;--surface:#fff;--surface-2:#F1F3F5;--line:#E3E6EA;--line-2:#EEF0F2;
+  --text:#16181D;--text-2:#4A515C;--text-3:#8A919C;
+  --accent:#1F3A5F;--accent-soft:#E6ECF4;--ok:#15803D;--err:#C62828;--hl:#FFF1B8;
+  --ease:cubic-bezier(.23,1,.32,1);--r:10px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0E1116;--surface:#161B22;--surface-2:#1E242D;--line:#2A313B;--line-2:#222831;
+  --text:#E6EAF0;--text-2:#AEB6C2;--text-3:#77808D;--accent:#6E9BD8;--accent-soft:#1A2636;
+  --ok:#3FB971;--err:#F0686A;--hl:#4A3F12;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--text-2);margin:0 0 6px}
+.note{color:var(--text-3);font-size:12.5px;margin:0 0 22px}
+.toc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 24px}
+.toc a{font-size:12.5px;color:var(--text-2);text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px}
+.demo{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin:0 0 18px;overflow:hidden}
+.demo-h{padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.demo-h h2{margin:0;font-size:16px}
+.demo-h h2 .n{color:var(--text-3);font-weight:500;margin-right:8px;font-variant-numeric:tabular-nums}
+.demo-h p{margin:4px 0 0;color:var(--text-2);font-size:13px}
+.demo-h .where{color:var(--text-3);font-size:12px;margin-top:2px}
+.pair{display:grid;grid-template-columns:1fr 1fr}
+.side{padding:16px 18px 18px;min-width:0}
+.side+.side{border-left:1px solid var(--line-2)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:5px;margin-bottom:10px}
+.before .tag{background:var(--surface-2);color:var(--text-3)}
+.after .tag{background:var(--accent-soft);color:var(--accent)}
+.stage{background:var(--surface-2);border-radius:var(--r);padding:16px;min-height:180px;position:relative;overflow:hidden}
+.cap{font-size:12px;color:var(--text-3);margin-top:8px}
+@media (max-width:720px){.pair{grid-template-columns:1fr}.side+.side{border-left:0;border-top:1px solid var(--line-2)}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:default}
+.after .btn{transition:transform 120ms var(--ease)}
+.after .btn:active:not(:disabled){transform:scale(.97)}
+.field{display:flex;flex-direction:column;gap:3px;margin-bottom:9px;position:relative}
+.field label{font-size:12px;color:var(--text-2)}
+.input{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;background:var(--surface);color:var(--text);width:100%}
+.input.bad{border-color:var(--err)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--text-3);font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px}
+@keyframes fadein{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+/* 1 追加・削除 */
+.it{display:grid;grid-template-rows:1fr}
+.it>div{overflow:hidden}
+.it .in{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-top:1px solid var(--line);font-size:13px}
+.list1 .it:first-child .in{border-top:0}
+.after .it.enter .in{animation:enter 900ms var(--ease)}
+@keyframes enter{0%{opacity:0;transform:translateY(-4px);background:var(--hl)}20%{opacity:1;transform:none;background:var(--hl)}100%{background:transparent}}
+.after .it.leaving{grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms var(--ease),opacity 150ms ease}
+.linkbtn{background:none;border:0;color:var(--err);font:inherit;font-size:12px;cursor:pointer;padding:0}
+
+/* 2 並び替え */
+.dl{position:relative;-webkit-user-select:none;user-select:none}
+.di{height:38px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:6px;font-size:13px;position:relative}
+.after .di{transition:transform 180ms var(--ease)}
+.after .di.lift{transition:box-shadow 150ms ease;box-shadow:0 10px 24px rgba(0,0,0,.16);z-index:2;cursor:grabbing}
+.handle{cursor:grab;color:var(--text-3);display:grid;place-items:center;width:20px;height:28px;touch-action:none}
+.ord{width:52px;height:26px;font-size:12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text)}
+
+/* 3 ドロップ */
+.dz{border:1.5px dashed var(--line);border-radius:10px;padding:16px;text-align:center;font-size:13px;color:var(--text-2);background:var(--surface)}
+.after .dz{transition:border-color 150ms ease,background-color 150ms ease,transform 150ms var(--ease)}
+.after .dz.over{border-color:var(--accent);background:var(--accent-soft);transform:scale(1.01)}
+.fl{margin-top:10px}
+.fr{font-size:12.5px;padding:6px 0;border-top:1px solid var(--line)}
+.fr:first-child{border-top:0}
+.after .fr{animation:fadein 180ms var(--ease)}
+.pb{height:4px;background:var(--line);border-radius:4px;margin-top:4px;overflow:hidden}
+.pb>i{display:block;height:100%;width:0;background:var(--accent);transition:width 150ms linear}
+.fr.ok .pb>i{background:var(--ok)}
+.fr .st{float:right;font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.fr.ok .st{color:var(--ok)}
+
+/* 4 一括操作バー */
+.ck{display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--line);font-size:13px}
+.ck:first-of-type{border-top:0}
+.ck input{width:16px;height:16px;accent-color:var(--accent)}
+.topbar{display:flex;gap:6px;margin-bottom:8px}
+.bulk{position:absolute;left:10px;right:10px;bottom:10px;background:var(--text);color:var(--surface);border-radius:10px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-size:12.5px;transform:translateY(130%);transition:transform 220ms cubic-bezier(.32,.72,0,1);box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.bulk.on{transform:none}
+.bulk .btn{background:transparent;color:inherit;border-color:rgba(255,255,255,.3);height:26px;font-size:12px;padding:0 9px}
+.bulk .n{font-weight:700;font-variant-numeric:tabular-nums;margin-right:auto}
+
+/* 5 列の並び替え */
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--surface);border-radius:8px;overflow:hidden}
+.tbl th{text-align:left;font-weight:600;color:var(--text-2);padding:7px 10px;border-bottom:1px solid var(--line);font-size:12px}
+.tbl th button{background:none;border:0;font:inherit;color:inherit;cursor:pointer;padding:0;display:inline-flex;align-items:center;gap:3px}
+.tbl td{padding:7px 10px;border-top:1px solid var(--line-2);font-variant-numeric:tabular-nums}
+.tbl tr{position:relative}
+.arr{display:inline-block}
+.after .arr{transition:transform 200ms var(--ease)}
+.arr.desc{transform:rotate(180deg)}
+
+/* 6 入力しながら確認 */
+.okmark{position:absolute;right:10px;top:27px;color:var(--ok);opacity:0;transform:scale(.7);transition:opacity 150ms ease,transform 150ms var(--ease)}
+.okmark.on{opacity:1;transform:none}
+.hint{font-size:12px;color:var(--err)}
+.after .hint{animation:fadein 150ms var(--ease)}
+
+/* 7 検索候補 */
+.sug{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.1);z-index:3;overflow:hidden;transform-origin:top;animation:pop 140ms var(--ease)}
+@keyframes pop{from{opacity:0;transform:scale(.98) translateY(-4px)}to{opacity:1;transform:none}}
+.sg{padding:7px 10px;font-size:12.5px;cursor:pointer;display:flex;justify-content:space-between}
+.sg.act,.sg:hover{background:var(--accent-soft)}
+.sg b{color:var(--accent)}
+.res7 .r{font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
+
+/* 8 金額 */
+.helper{font-size:12px;color:var(--accent);min-height:18px;font-variant-numeric:tabular-nums}
+.after .helper span{display:inline-block;animation:fadein 120ms var(--ease)}
+
+/* 9 固定見出し */
+.scroller{height:170px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;position:relative}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface);font-size:13px;font-weight:600;border-bottom:1px solid var(--line)}
+.after .hd{position:sticky;top:0;z-index:2;transition:box-shadow 180ms ease}
+.after .hd.shadow{box-shadow:0 4px 12px rgba(0,0,0,.08)}
+.sbody{padding:10px}
+
+/* 10 説明の吹き出し */
+.icons{display:flex;gap:8px;flex-wrap:wrap}
+.ib{width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);display:grid;place-items:center;cursor:pointer;position:relative}
+.abbr{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--surface);cursor:help;position:relative}
+.tip{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translate(-50%,4px);background:var(--text);color:var(--surface);font-size:12px;line-height:1.5;padding:5px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity 120ms ease,transform 120ms var(--ease);z-index:5}
+.tip.on{opacity:1;transform:translate(-50%,0)}
+.tip.instant{transition:none}
+
+@media (prefers-reduced-motion:reduce){
+  .after *{animation-duration:1ms!important;transition-duration:1ms!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>物件管理システムの動き　変更前と変更後（第3弾10案）</h1>
+  <p class="lead">左が今の動きのイメージ、右が変更後の動きです。中のボタンや欄を触って比べてください。</p>
+  <p class="note">中身はすべてサンプルで、物件名・金額・電話番号は架空です。3はパソコンのファイルを実際にドラッグしても試せますが、ファイルはどこにも送られません。</p>
+  <nav class="toc" id="toc"></nav>
+  <div id="demos"></div>
+</div>
+<script>
+const ic={
+ grip:'<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>',
+ check:'<svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+ up:'<svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="m6 15 6-6 6 6"/></svg>',
+ print:'<svg class="i" viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 17H4v-6h16v6h-3M7 14h10v7H7z"/></svg>',
+ dl:'<svg class="i" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>',
+ link:'<svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>'};
+const props=[["中町 302","目黒区",4280,"2026/11/02"],["桜新町 戸建","世田谷区",6980,"2026/10/15"],["笹塚 501","渋谷区",3150,"2026/12/01"],["白金 土地","港区",9800,"2026/09/20"]];
+const tips={print:"印刷する",dl:"PDFで保存する",link:"提出ページのURLを作る",DM:"ダイレクトメール（郵送の案内）",謄本:"登記簿謄本（登記事項証明書）",清算人:"相続財産清算人"};
+
+const D=[
+ {t:"行の追加・削除がすっと入る・消える",w:"添付ファイル・段取りの項目・所有者の一覧など",p:"どこに追加されたか、何が消えたかが分かります。「追加」と「削除」を何回か押してください。",
+  b:`<button class="btn sm" data-act="add1-b">書類を追加</button><div class="card list1" id="l1b" style="margin-top:10px"></div>`,
+  a:`<button class="btn sm" data-act="add1-a">書類を追加</button><div class="card list1" id="l1a" style="margin-top:10px"></div>`,
+  cb:"一瞬で増えたり消えたりして、どの行が変わったか分かりません。",ca:"追加した行は色付きで入り、消した行は縮んで消えます。"},
+ {t:"つかんで動かして並び替える",w:"物件の写真の並び・段取りの項目の順番",p:"順番を直感的に入れ替えられます。右は左端の点々をつかんで上下に動かしてください。",
+  b:`<div id="l2b"></div>`,a:`<div class="dl" id="l2a"></div>`,
+  cb:"番号を選び直して並び替えます。どこへ行ったか追いにくいです。",ca:"つかむと浮き上がり、ほかの行がよけて隙間が空きます。"},
+ {t:"ファイルを落とす場所が反応し、1件ずつ進み具合が出る",w:"謄本PDF・写真・提出書類のアップロード",p:"複数のファイルを入れたとき、どれが終わったかが分かります。ボタンを押すか、パソコンのファイルを枠の上に持ってきてください。",
+  b:`<div class="dz" id="z3b">ここにファイルを置く<br><button class="btn sm" data-act="up3-b" style="margin-top:8px">サンプルを3件入れる</button></div><div class="fl" id="f3b"></div>`,
+  a:`<div class="dz" id="z3a">ここにファイルを置く<br><button class="btn sm" data-act="up3-a" style="margin-top:8px">サンプルを3件入れる</button></div><div class="fl" id="f3a"></div>`,
+  cb:"ファイルを持ってきても枠は変わらず、「アップロード中…」の文字だけです。",ca:"枠が色付きで反応し、ファイルごとに進み具合と完了が出ます。"},
+ {t:"選ぶと下から一括操作のバーが出る",w:"物件一覧・謄本の名義の確認・DMの対象の一覧",p:"何件選んでいて、何ができるかが分かります。チェックを入れてみてください。",
+  b:`<div class="topbar"><button class="btn sm" disabled>DMを保留にする</button><button class="btn sm" disabled>担当を変える</button></div><div id="l4b"></div>`,
+  a:`<div id="l4a"></div><div class="bulk" id="bk4"><span class="n" id="bn4"></span><button class="btn">DMを保留にする</button><button class="btn">担当を変える</button></div>`,
+  cb:"操作のボタンは上に置いたままで、何件選んだかは数えないと分かりません。",ca:"選ぶと下から件数と操作のバーが出ます。外すと消えます。"},
+ {t:"列の見出しで並び替えると、行が滑って入れ替わる",w:"物件一覧・取引一覧・所有者の一覧の表",p:"並び替えた結果、どの行がどこへ行ったか追えます。「価格」や「更新日」の見出しを押してください。",
+  b:`<table class="tbl" id="t5b"></table>`,a:`<table class="tbl" id="t5a"></table>`,
+  cb:"押すと一瞬で並びが変わります。",ca:"行が新しい位置へ滑って動き、矢印の向きも変わります。"},
+ {t:"入力しながら正しいか確かめる",w:"電話番号・メール・郵便番号・金額などの欄",p:"保存する前に、正しく入ったかが分かります。電話番号を入れてみてください（例：03-1234-5678）。",
+  b:`<div class="field"><label>電話番号</label><input class="input" id="i6b" inputmode="tel"></div><div id="e6b"></div><button class="btn primary" data-act="sv6-b">保存する</button>`,
+  a:`<div class="field"><label>電話番号</label><input class="input" id="i6a" inputmode="tel"><span class="okmark" id="ok6">${ic.check}</span><span class="hint" id="h6" hidden></span></div><button class="btn primary" data-act="sv6-a">保存する</button>`,
+  cb:"保存を押すまで、間違っているかどうか分かりません。",ca:"正しい形になるとチェックが付きます。欄から離れたときだけ、間違いを知らせます（入力の途中では責めません）。"},
+ {t:"入力すると候補がすぐ出る",w:"物件・所有者・取引の検索、担当者の選択",p:"打ち始めるとすぐ候補が出ます。「中」や「桜」を入れてください。右は矢印キーとEnterでも選べます。",
+  b:`<div class="row"><input class="input" id="i7b" style="flex:1" placeholder="物件を探す"><button class="btn" data-act="s7-b">検索</button></div><div class="res7" id="r7b" style="margin-top:8px"></div>`,
+  a:`<div class="field" style="margin:0"><input class="input" id="i7a" placeholder="物件を探す" autocomplete="off" role="combobox" aria-expanded="false"><div id="sg7"></div></div><div class="res7" id="r7a" style="margin-top:8px"></div>`,
+  cb:"最後まで打って「検索」を押さないと、結果が出ません。",ca:"打つたびに候補が出て、合っている部分が太字になります。"},
+ {t:"金額を打つとカンマと「万円」がその場で出る",w:"売買価格・手付金・精算金・査定額など金額の欄",p:"桁の打ち間違いを防ぎます。金額を打ってください（例：42800000）。",
+  b:`<div class="field"><label>売買価格（円）</label><input class="input num" id="i8b" inputmode="numeric"></div>`,
+  a:`<div class="field"><label>売買価格（円）</label><input class="input num" id="i8a" inputmode="numeric"></div><div class="helper" id="hp8"></div>`,
+  cb:"数字がつながって出るので、桁を数えないと分かりません。",ca:"打つたびにカンマが付き、下に「＝4,280万円」と出ます。"},
+ {t:"下へ動かしても、見出しと保存ボタンが上に残る",w:"取引の詳細・物件の基本情報など縦に長い画面",p:"長い画面の下の方でも、すぐ保存できます。枠の中を下へ動かしてください。",
+  b:`<div class="scroller"><div class="hd">取引の詳細<button class="btn sm primary">保存する</button></div><div class="sbody" id="sb9b"></div></div>`,
+  a:`<div class="scroller" id="sc9"><div class="hd" id="hd9">取引の詳細<button class="btn sm primary">保存する</button></div><div class="sbody" id="sb9a"></div></div>`,
+  cb:"下へ動かすと保存ボタンが見えなくなり、上まで戻る必要があります。",ca:"見出しと保存ボタンが上に残り、動かすと下に薄い影が付きます。"},
+ {t:"アイコンや略語に説明が出る",w:"印刷・保存などのアイコンだけのボタン、DM・謄本などの略語",p:"初めての人でも、何のボタンかが分かります。アイコンや言葉の上にマウスを乗せてください。",
+  b:`<div class="icons"><span class="ib" title="${tips.print}">${ic.print}</span><span class="ib" title="${tips.dl}">${ic.dl}</span><span class="ib" title="${tips.link}">${ic.link}</span></div><div class="icons" style="margin-top:12px"><span class="abbr" title="${tips.DM}">DM</span><span class="abbr" title="${tips.謄本}">謄本</span><span class="abbr" title="${tips.清算人}">清算人</span></div>`,
+  a:`<div class="icons"><button class="ib" data-tip="print" aria-label="${tips.print}">${ic.print}</button><button class="ib" data-tip="dl" aria-label="${tips.dl}">${ic.dl}</button><button class="ib" data-tip="link" aria-label="${tips.link}">${ic.link}</button></div><div class="icons" style="margin-top:12px"><span class="abbr" data-tip="DM" tabindex="0">DM</span><span class="abbr" data-tip="謄本" tabindex="0">謄本</span><span class="abbr" data-tip="清算人" tabindex="0">清算人</span></div>`,
+  cb:"ブラウザの小さな説明が、しばらく待ってからやっと出ます（スマホでは出ません）。",ca:"少し待つと上に説明が出ます。続けて隣に移ると、待たずにすぐ出ます。"}
+];
+const toc=document.getElementById("toc"),box=document.getElementById("demos");
+D.forEach((d,i)=>{const id="d"+(i+1);
+  toc.insertAdjacentHTML("beforeend",`<a href="#${id}">${i+1}. ${d.t.replace(/[、，].*$/,"")}</a>`);
+  box.insertAdjacentHTML("beforeend",`<section class="demo" id="${id}"><div class="demo-h"><h2><span class="n">${String(i+1).padStart(2,"0")}</span>${d.t}</h2><p>${d.p}</p><div class="where">使う場所：${d.w}</div></div><div class="pair"><div class="side before"><span class="tag">変更前（今）</span><div class="stage">${d.b}</div><div class="cap">${d.cb}</div></div><div class="side after"><span class="tag">変更後</span><div class="stage">${d.a}</div><div class="cap">${d.ca}</div></div></div></section>`);});
+const $=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const yen=n=>n.toLocaleString("ja-JP");
+
+/* 1 */
+const docs=["売買契約書.pdf","重要事項説明書.pdf","登記簿謄本.pdf","固定資産税評価証明.pdf","本人確認書類.pdf","建物図面.pdf"];
+const n1={b:2,a:2};
+const item1=(name,s,enter)=>`<div class="it${enter?" enter":""}"><div><div class="in"><span>${name}</span><button class="linkbtn" data-del="${s}">削除</button></div></div></div>`;
+["b","a"].forEach(s=>$("l1"+s).innerHTML=docs.slice(0,2).map(x=>item1(x,s)).join(""));
+function add1(s){const name=docs[n1[s]++%docs.length];$("l1"+s).insertAdjacentHTML("afterbegin",item1(name,s,true));}
+function del1(btn){const it=btn.closest(".it");if(btn.dataset.del==="b"){it.remove();return;}
+  if(it.classList.contains("leaving"))return;it.classList.add("leaving");setTimeout(()=>it.remove(),220);}
+
+/* 2 */
+const steps=["外観","リビング","キッチン","浴室","眺望"];
+let ord2b=[...steps];
+function draw2b(){$("l2b").innerHTML=ord2b.map((x,k)=>`<div class="di"><select class="ord" data-ord="${k}">${ord2b.map((_,j)=>`<option${j===k?" selected":""}>${j+1}番</option>`).join("")}</select>${x}</div>`).join("");}
+draw2b();
+document.addEventListener("change",e=>{if(e.target.dataset.ord!==undefined){const from=+e.target.dataset.ord,to=e.target.selectedIndex;const [x]=ord2b.splice(from,1);ord2b.splice(to,0,x);draw2b();}});
+let ord2a=[...steps];const H2=44;
+function draw2a(){$("l2a").innerHTML=ord2a.map((x,k)=>`<div class="di" data-k="${k}"><span class="handle" data-handle="${k}" aria-label="つかんで動かす">${ic.grip}</span><span class="muted num" style="width:18px">${k+1}</span>${x}</div>`).join("");}
+draw2a();
+let drag=null;
+document.addEventListener("pointerdown",e=>{const h=e.target.closest("[data-handle]");if(!h)return;e.preventDefault();
+  const el=h.closest(".di"),from=+el.dataset.k;drag={el,from,to:from,y0:e.clientY,items:[...$("l2a").children]};el.classList.add("lift");h.setPointerCapture(e.pointerId);});
+document.addEventListener("pointermove",e=>{if(!drag)return;const dy=e.clientY-drag.y0;drag.el.style.transform=`translateY(${dy}px) scale(1.02)`;
+  const to=Math.max(0,Math.min(ord2a.length-1,Math.round(drag.from+dy/H2)));drag.to=to;
+  drag.items.forEach((it,k)=>{if(it===drag.el)return;let sh=0;if(drag.from<to&&k>drag.from&&k<=to)sh=-H2;if(drag.from>to&&k<drag.from&&k>=to)sh=H2;it.style.transform=sh?`translateY(${sh}px)`:"";});});
+document.addEventListener("pointerup",async()=>{if(!drag)return;const d=drag;drag=null;
+  d.el.classList.remove("lift");d.el.style.transform=`translateY(${(d.to-d.from)*H2}px)`;await wait(180);
+  const [x]=ord2a.splice(d.from,1);ord2a.splice(d.to,0,x);
+  const l=$("l2a");l.style.visibility="hidden";draw2a();l.style.visibility="";});
+
+/* 3 */
+let busy3={b:false,a:false};
+async function up3(s,names){if(busy3[s])return;busy3[s]=true;const f=$("f3"+s);
+  if(s==="b"){f.innerHTML='<p class="muted">アップロード中…</p>';await wait(2600);f.innerHTML='<p class="muted">アップロードしました</p>';busy3[s]=false;return;}
+  f.innerHTML="";const rows=names.map((n,k)=>{f.insertAdjacentHTML("beforeend",`<div class="fr" id="fr${k}"><span>${n}</span><span class="st">0%</span><div class="pb"><i></i></div></div>`);return $("fr"+k);});
+  const speed=[9,5,14];const p=rows.map(()=>0);
+  while(p.some(x=>x<100)){await wait(100);rows.forEach((r,k)=>{if(p[k]>=100)return;p[k]=Math.min(100,p[k]+speed[k%3]);r.querySelector("i").style.width=p[k]+"%";
+    r.querySelector(".st").textContent=p[k]<100?p[k]+"%":"完了";if(p[k]>=100)r.classList.add("ok");});}
+  busy3[s]=false;}
+const z3=$("z3a");
+["dragenter","dragover"].forEach(ev=>z3.addEventListener(ev,e=>{e.preventDefault();z3.classList.add("over");}));
+z3.addEventListener("dragleave",e=>{if(!z3.contains(e.relatedTarget))z3.classList.remove("over");});
+z3.addEventListener("drop",e=>{e.preventDefault();z3.classList.remove("over");const n=[...e.dataTransfer.files].slice(0,3).map(f=>f.name.replace(/[<>&"]/g,""));if(n.length)up3("a",n);});
+const z3b=$("z3b");["dragover","drop"].forEach(ev=>z3b.addEventListener(ev,e=>{e.preventDefault();if(ev==="drop")up3("b");}));
+window.addEventListener("dragover",e=>e.preventDefault());window.addEventListener("drop",e=>e.preventDefault());
+
+/* 4 */
+["b","a"].forEach(s=>$("l4"+s).innerHTML=props.map(p=>`<label class="ck"><input type="checkbox" data-ck="${s}">${p[0]}<span class="muted">${p[1]}</span></label>`).join(""));
+document.addEventListener("change",e=>{if(e.target.dataset.ck==="a"){const n=document.querySelectorAll('[data-ck="a"]:checked').length;$("bk4").classList.toggle("on",n>0);if(n)$("bn4").textContent=n+"件を選択中";}});
+
+/* 5 */
+const sort5={b:{k:null,d:1},a:{k:null,d:1}};let data5={b:[...props],a:[...props]};
+function draw5(s){const st=sort5[s],t=$("t5"+s);
+  const head=(k,l)=>`<th><button data-sort="${s}" data-k="${k}">${l}${st.k===k?`<span class="arr${st.d<0?" desc":""}">${ic.up}</span>`:(s==="a"?`<span class="arr" style="opacity:.3">${ic.up}</span>`:"")}</button></th>`;
+  t.innerHTML=`<thead><tr><th>物件</th>${head(2,"価格")}${head(3,"更新日")}</tr></thead><tbody>${data5[s].map(p=>`<tr data-id="${p[0]}"><td>${p[0]}</td><td>${yen(p[2])}万円</td><td>${p[3]}</td></tr>`).join("")}</tbody>`;}
+function sort(s,k){const st=sort5[s];st.d=st.k===k?-st.d:1;st.k=k;
+  if(s==="b"){data5.b.sort((x,y)=>(x[k]>y[k]?1:-1)*st.d);draw5("b");return;}
+  const t=$("t5a"),before={};t.querySelectorAll("tbody tr").forEach(r=>before[r.dataset.id]=r.getBoundingClientRect().top);
+  const oldArr=t.querySelector(`[data-k="${k}"] .arr`);const wasDesc=oldArr&&oldArr.classList.contains("desc");
+  data5.a.sort((x,y)=>(x[k]>y[k]?1:-1)*st.d);draw5("a");
+  const arr=t.querySelector(`[data-k="${k}"] .arr`);if(arr&&oldArr&&oldArr.style.opacity===""){arr.classList.toggle("desc",wasDesc);void arr.offsetWidth;arr.classList.toggle("desc",st.d<0);}
+  t.querySelectorAll("tbody tr").forEach(r=>{const dy=before[r.dataset.id]-r.getBoundingClientRect().top;if(!dy)return;
+    r.style.transform=`translateY(${dy}px)`;r.style.transition="none";requestAnimationFrame(()=>{r.style.transition="transform 260ms cubic-bezier(.23,1,.32,1)";r.style.transform="";});});}
+draw5("b");draw5("a");
+
+/* 6 */
+const telOk=v=>/^0\d{1,4}-?\d{1,4}-?\d{3,4}$/.test(v)&&v.replace(/-/g,"").length>=10&&v.replace(/-/g,"").length<=11;
+$("i6a").addEventListener("input",()=>{const v=$("i6a").value.trim();$("ok6").classList.toggle("on",telOk(v));if(telOk(v)||!v){$("h6").hidden=true;$("i6a").classList.remove("bad");}});
+$("i6a").addEventListener("blur",()=>{const v=$("i6a").value.trim();const bad=v&&!telOk(v);$("h6").hidden=!bad;$("h6").textContent="電話番号の形になっていません（例：03-1234-5678）";$("i6a").classList.toggle("bad",!!bad);});
+function sv6b(){const v=$("i6b").value.trim();$("e6b").innerHTML=!v||telOk(v)?'<p class="muted">保存しました</p>':'<p class="hint">入力エラーがあります</p>';}
+
+/* 7 */
+const all7=[...props.map(p=>[p[0],p[1]]),["中目黒 1102","目黒区"],["桜丘町 土地","渋谷区"],["上用賀 戸建","世田谷区"]];
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const show7=(s,q)=>{const hit=all7.filter(p=>q&&p[0].includes(q));$("r7"+s).innerHTML=q?(hit.map(p=>`<div class="r">${esc(p[0])}　<span class="muted">${p[1]}</span></div>`).join("")||'<div class="r muted">見つかりません</div>'):"";};
+let act7=-1,hits7=[];
+function sug7(){const q=$("i7a").value.trim();hits7=q?all7.filter(p=>p[0].includes(q)):[];act7=-1;const box=$("sg7");
+  $("i7a").setAttribute("aria-expanded",hits7.length?"true":"false");
+  box.innerHTML=hits7.length?`<div class="sug" role="listbox">${hits7.map((p,k)=>`<div class="sg" role="option" data-sg="${k}"><span>${esc(p[0]).split(esc(q)).join(`<b>${esc(q)}</b>`)}</span><span class="muted">${p[1]}</span></div>`).join("")}</div>`:"";}
+function pick7(k){$("i7a").value=hits7[k][0];$("sg7").innerHTML="";$("i7a").setAttribute("aria-expanded","false");show7("a",hits7[k][0]);}
+$("i7a").addEventListener("input",sug7);
+$("i7a").addEventListener("keydown",e=>{if(!hits7.length)return;if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();act7=(act7+(e.key==="ArrowDown"?1:-1)+hits7.length)%hits7.length;document.querySelectorAll(".sg").forEach((x,k)=>x.classList.toggle("act",k===act7));}
+  else if(e.key==="Enter"&&act7>=0){e.preventDefault();pick7(act7);}else if(e.key==="Escape"){$("sg7").innerHTML="";}});
+$("i7b").addEventListener("keydown",e=>{if(e.key==="Enter")show7("b",$("i7b").value.trim());});
+
+/* 8 */
+$("i8b").addEventListener("input",e=>{e.target.value=e.target.value.replace(/[^\d]/g,"");});
+$("i8a").addEventListener("input",e=>{const raw=e.target.value.replace(/[^\d]/g,"");e.target.value=raw?yen(+raw):"";
+  const n=+raw;const t=n>=10000?`＝${(n/10000).toLocaleString("ja-JP",{maximumFractionDigits:4})}万円`:"";
+  $("hp8").innerHTML=t?`<span>${t}</span>`:"";});
+
+/* 9 */
+const fields9=["売主","買主","物件","売買価格","手付金","契約日","決済日","仲介手数料","ローン特約の期日","担当者","メモ"];
+["b","a"].forEach(s=>$("sb9"+s).innerHTML=fields9.map(f=>`<div class="field"><label>${f}</label><input class="input" value="（サンプル）"></div>`).join(""));
+$("sc9").addEventListener("scroll",e=>$("hd9").classList.toggle("shadow",e.target.scrollTop>2));
+
+/* 10 */
+let tipT,lastHide=0,cur=null;
+function showTip(el){clearTimeout(tipT);const fast=Date.now()-lastHide<400;
+  tipT=setTimeout(()=>{hideTip(true);const t=document.createElement("span");t.className="tip"+(fast?" instant":"");t.textContent=tips[el.dataset.tip];el.appendChild(t);cur=t;requestAnimationFrame(()=>t.classList.add("on"));},fast?0:400);}
+function hideTip(silent){clearTimeout(tipT);if(cur){cur.remove();cur=null;if(!silent)lastHide=Date.now();}}
+document.querySelectorAll("[data-tip]").forEach(el=>{el.addEventListener("pointerenter",()=>showTip(el));el.addEventListener("pointerleave",()=>hideTip());el.addEventListener("focus",()=>showTip(el));el.addEventListener("blur",()=>hideTip());});
+
+/* クリック */
+document.addEventListener("click",e=>{const t=e.target.closest("[data-act],[data-del],[data-sort],[data-sg]");if(!t)return;
+  if(t.dataset.del){del1(t);return;}
+  if(t.dataset.sort){sort(t.dataset.sort,+t.dataset.k);return;}
+  if(t.dataset.sg!==undefined){pick7(+t.dataset.sg);return;}
+  const a=t.dataset.act,names=["謄本_中町302.pdf","写真_外観.jpg","本人確認書類.pdf"];
+  ({"add1-b":()=>add1("b"),"add1-a":()=>add1("a"),"up3-b":()=>up3("b"),"up3-a":()=>up3("a",names),
+    "sv6-b":sv6b,"sv6-a":()=>$("i6a").dispatchEvent(new Event("blur")),"s7-b":()=>show7("b",$("i7b").value.trim())}[a]||(()=>{}))();
+});
+document.addEventListener("click",e=>{if(!e.target.closest("#sg7")&&e.target.id!=="i7a")$("sg7").innerHTML="";});
+</script>
+</body>
+</html>
