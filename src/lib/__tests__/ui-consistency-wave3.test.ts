@@ -91,6 +91,7 @@ describe("(⑪) モーダルの器の手書き禁止(ラチェット)", () => {
       "src/components/properties/attachment-tab.tsx",
       "src/components/buildings/building-photo-tab.tsx",
       "src/components/sales-sheet/editor/PhotoGalleryPanel.tsx",
+      "src/components/rooms-public/room-share-page.tsx", // 社外の公開ページ(間取り・3D)の写真・動画の拡大表示
       // 書類を撮る=全画面のカメラ(黒地の撮影ビューア・器の規約対象外)
       "src/components/properties/doc-scan/doc-scan-dialog.tsx",
       // ── 以下は既存モーダル(順次 ModalShell へ移行待ち)。新規追加は不可 ──

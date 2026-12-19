@@ -365,6 +365,7 @@ const TARGET_TABLE_LABELS: Record<string, string> = {
   property_photos: "写真",
   property_photo_shares: "写真の共有リンク",
   property_rooms: "部屋(間取り・3D)",
+  property_room_shares: "公開リンク(間取り・3D)",
   property_investigation_logs: "調査ログ",
   // B-5(@codex): action 側の日本語化に合わせ、実際に記録される対象テーブル名も
   // 日本語で収載する(未知の値は従来どおり生表示フォールバック)。
