@@ -348,6 +348,30 @@ describe("syncOneLink", () => {
     expect(r.renamed).toBe(0);
   });
 
+  it("★複製したあとで「謄本に移す」で謄本にしたものも、アプリが置いた写しだけゴミ箱へ(2026-12-14)", async () => {
+    const { drive, log } = fakeDrive({ root1: [] });
+    const ledger: LedgerRow[] = [
+      { driveFileId: "w1", md5: null, direction: "out", status: "copied", name: "旧.pdf", attachmentId: "a1", modifiedTime: null },
+      { driveFileId: "w2", md5: null, direction: "out", status: "matched", name: "人の.pdf", attachmentId: "a2", modifiedTime: null },
+      { driveFileId: "w3", md5: null, direction: "in", status: "imported", name: "原本.pdf", attachmentId: "a3", modifiedTime: null },
+    ];
+    const reg = { type: "registry", docKind: null, docStage: null, docTitle: null };
+    const { repo, log: rlog } = fakeRepo({
+      ledger,
+      copied: [
+        att("a1", { ...reg, driveFileId: "w1" }),
+        att("a2", { ...reg, driveFileId: "w2" }),
+        att("a3", { ...reg, driveFileId: "w3" }),
+      ],
+    });
+    const r = await syncOneLink(drive, repo, LINK, { transfers: 20 });
+    // 人が置いたファイル(matched)・取り込んだ原本(in)は触らない・名前も合わせない
+    expect(log).toEqual(["trash:w1"]);
+    expect(rlog).toEqual(["withdrawn:w1"]);
+    expect(r.withdrawn).toBe(1);
+    expect(r.renamed).toBe(0);
+  });
+
   it("★中に別の物件に紐づけたフォルダがあれば、そこは見ない(ほかの物件の書類を混ぜない)", async () => {
     const { drive } = fakeDrive({
       root1: [folder("other", "売却"), file("f0", "a.pdf", "a")],

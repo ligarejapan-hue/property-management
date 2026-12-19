@@ -320,8 +320,9 @@ export async function syncOneLink(
     if (!a.driveFileId) continue;
     const row = ledgerById.get(a.driveFileId);
     if (!row || row.direction !== "out" || row.status !== "copied") continue;
-    if (isOwnerPiiDocument(a)) {
-      // ★複製のあとで本人確認書類などに直されたもの=アプリが置いた写しだけゴミ箱へ(名前は合わせない)。
+    if (a.type === "registry" || isOwnerPiiDocument(a)) {
+      // ★複製のあとで本人確認書類などに直されたもの・「謄本に移す」で謄本になったもの(2026-12-14)
+      //   =アプリが置いた写しだけゴミ箱へ(名前は合わせない)。
       //   人が置いたファイル(matched)・取り込んだ原本には触らない
       try {
         await drive.trash(a.driveFileId);

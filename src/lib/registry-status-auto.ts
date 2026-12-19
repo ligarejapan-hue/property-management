@@ -6,6 +6,9 @@
  *   ここでは変更履歴を残すだけ=logRegistryObtainedByFetch)
  *
  * ⚠上げるだけ・下げない。謄本の添付を消しても取得済のまま。
+ *   例外は1つだけ(2026-12-15 発注者 案a): 「通常に戻す」で物件の謄本が0件になり、
+ *   「謄本に移す」で自動で上げたあとだれも変えていないとき=autoRevertRegistryObtainedAfterMoveBack。
+ *   取得中(scheduled)からは下げない(取得済のときだけ)。
  * ⚠**「取得中」(scheduled)からは上げない**。取得中は謄本の取得の鍵を兼ねる
  *   (auto-fetch.ts が物件の行のロックの中で scheduled にし、duplicate-guard の already_running が見る)。
  *   取得の最中に添付で取得済にすると鍵が外れ、同じ物件の2回目の購入が通る=二重課金の隙になる。
@@ -16,6 +19,7 @@
  *   編集ウィンドウは変えた欄だけ送るので、上げなくても自動の値を上書きしない。
  * ⚠変更履歴には状態の値だけ(所有者名・住所・PDF の中身は入れない)。画面では「自動」と出る。
  */
+import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { lockPropertyRow } from "@/lib/property-record-guard";
 import type { RegistryStatus } from "@/generated/prisma";
@@ -42,6 +46,8 @@ export interface AutoRegistryObtainedTx {
 }
 
 interface RegistryStatusChangeLogData {
+  /** 「謄本に移す」で上げたとき、どの行で上げたかを記録に残すために先に決める */
+  id?: string;
   targetTable: "properties";
   targetId: string;
   fieldName: "registryStatus";
@@ -80,6 +86,75 @@ export async function autoMarkRegistryObtained(
   });
   if (res.count !== 1) return false;
   await tx.changeLog.create({ data: changeLogData(args.propertyId, "unconfirmed", args.changedBy) });
+  return true;
+}
+
+/**
+ * 「謄本に移す」用: 上げたら、その変更履歴の行の id も返す(戻すときに「そのあとだれも変えていない」を確かめる)。
+ * 呼び出し側の tx の中で使う(物件の行を先にロックしている前提)。
+ */
+export async function autoMarkRegistryObtainedWithLogId(
+  tx: AutoRegistryObtainedTx,
+  args: { propertyId: string; changedBy: string },
+): Promise<{ raised: boolean; changeLogId: string | null }> {
+  const row = await tx.property.findUnique({ where: { id: args.propertyId }, select: { registryStatus: true } });
+  if (!row || !canAutoMarkRegistryObtained(row.registryStatus)) return { raised: false, changeLogId: null };
+  const res = await tx.property.updateMany({
+    where: { id: args.propertyId, registryStatus: "unconfirmed" },
+    data: { registryStatus: "obtained" },
+  });
+  if (res.count !== 1) return { raised: false, changeLogId: null };
+  const changeLogId = randomUUID();
+  await tx.changeLog.create({ data: { id: changeLogId, ...changeLogData(args.propertyId, "unconfirmed", args.changedBy) } });
+  return { raised: true, changeLogId };
+}
+
+export interface AutoRevertRegistryTx {
+  property: {
+    updateMany: (args: {
+      where: { id: string; registryStatus: "obtained" };
+      data: { registryStatus: "unconfirmed" };
+    }) => Promise<{ count: number }>;
+  };
+  changeLog: {
+    create: (args: {
+      data: {
+        targetTable: "properties";
+        targetId: string;
+        fieldName: "registryStatus";
+        oldValue: "obtained";
+        newValue: "unconfirmed";
+        source: "auto";
+        changedBy: string;
+      };
+    }) => Promise<unknown>;
+  };
+}
+
+/**
+ * 「通常に戻す」で、自動で上げた取得済を未確認へ戻す(案a)。戻してよいかは registry-move.ts decideStatusRevert で
+ * 決めてから呼ぶ。取得済のままなら、の条件付き。版(version)は上げない(上げるときと同じ)。戻したら true。
+ */
+export async function autoRevertRegistryObtainedAfterMoveBack(
+  tx: AutoRevertRegistryTx,
+  args: { propertyId: string; changedBy: string },
+): Promise<boolean> {
+  const res = await tx.property.updateMany({
+    where: { id: args.propertyId, registryStatus: "obtained" },
+    data: { registryStatus: "unconfirmed" },
+  });
+  if (res.count !== 1) return false;
+  await tx.changeLog.create({
+    data: {
+      targetTable: "properties",
+      targetId: args.propertyId,
+      fieldName: "registryStatus",
+      oldValue: "obtained",
+      newValue: "unconfirmed",
+      source: "auto",
+      changedBy: args.changedBy,
+    },
+  });
   return true;
 }
 

@@ -38,6 +38,7 @@ import { scheduleAppraisalDraft } from "@/lib/appraisal-deck/schedule";
 import { isGeneralAppraisalPdf } from "@/lib/appraisal-deck/source";
 import { parseScopeInput } from "@/lib/attachments/deal-scope";
 import { autoMarkRegistryObtainedBestEffort } from "@/lib/registry-status-auto";
+import { isMovedFromGeneral, latestTypeChanges, type TypeChangeAuditReader } from "@/lib/attachments/registry-move";
 
 const ATTACHMENT_TYPES = ["general", "registry"] as const;
 type AttachmentType = (typeof ATTACHMENT_TYPES)[number];
@@ -117,13 +118,22 @@ export async function GET(
       prisma,
       attachments.filter((a) => a.type === "registry"),
     );
+    // 「謄本に移す」で移した謄本だけ「通常に戻す」を出す(操作の記録で見分ける・2026-12-14 発注者 案A)。
+    const typeChanges = await latestTypeChanges(
+      prisma as unknown as TypeChangeAuditReader,
+      attachments.filter((a) => a.type === "registry").map((a) => a.id),
+    );
 
     // 過去保存の絶対URL（http://host:3000/uploads/...）を相対パスに正規化
     return apiResponse({
       data: attachments.map((a) => {
         const row = normalizeFileUrlsInRecord(a);
         return a.type === "registry"
-          ? { ...row, registryNameSeq: registryNameSeqs.get(a.id) ?? 1 }
+          ? {
+              ...row,
+              registryNameSeq: registryNameSeqs.get(a.id) ?? 1,
+              movedFromGeneral: isMovedFromGeneral(typeChanges.get(a.id)),
+            }
           : row;
       }),
     });

@@ -61,6 +61,7 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     property: { findUnique: vi.fn() },
     attachment: { findMany: vi.fn() },
+    auditLog: { findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -75,6 +76,7 @@ const OTHER_ID = "33333333-3333-4333-8333-333333333333";
 const prismaMock = prisma as unknown as {
   property: { findUnique: Mock };
   attachment: { findMany: Mock };
+  auditLog: { findMany: Mock };
 };
 const getApiSessionMock = getApiSession as unknown as Mock;
 const getUserPermissionsMock = getUserPermissions as unknown as Mock;
@@ -166,6 +168,23 @@ describe("GET attachments — 謄本PDFは registry_pdf:preview の無い人に�
       isDeleted: false,
       NOT: { type: "registry" },
     });
+  });
+  it("謄本の行には「謄本に移す」で移したものか(movedFromGeneral)を付ける・通常の行には付けない(2026-12-14)", async () => {
+    getUserPermissionsMock.mockResolvedValue([...ALL_PERMS, { resource: "registry_pdf", action: "preview", granted: true }]);
+    getApiSessionMock.mockResolvedValue(session("admin", OTHER_ID));
+    prismaMock.property.findUnique.mockResolvedValue(prop(STAFF_ID, STAFF_ID));
+    const row = (id: string, type: string) => ({
+      id, type, targetType: "property", targetId: PROPERTY_ID, createdAt: new Date("2026-12-01T00:00:00Z"),
+      fileUrl: `/uploads/${id}`, uploader: { id: "u", name: "U" },
+    });
+    prismaMock.attachment.findMany
+      .mockResolvedValueOnce([row("r1", "registry"), row("r2", "registry"), row("g1", "general")])
+      .mockResolvedValue([]);
+    prismaMock.auditLog.findMany.mockResolvedValueOnce([{ targetId: "r1", detail: { to: "registry" } }]);
+    const res = await GET(new Request("http://t/") as never, ctx());
+    const body = (await res.json()) as { data: Array<{ id: string; movedFromGeneral?: boolean }> };
+    expect(prismaMock.auditLog.findMany.mock.calls[0][0].where.targetId).toEqual({ in: ["r1", "r2"] });
+    expect(body.data.map((a) => [a.id, a.movedFromGeneral])).toEqual([["r1", true], ["r2", false], ["g1", undefined]]);
   });
   it("preview があれば今までどおり謄本も返す(何も足さない)", async () => {
     getUserPermissionsMock.mockResolvedValue([...ALL_PERMS, { resource: "registry_pdf", action: "preview", granted: true }]);

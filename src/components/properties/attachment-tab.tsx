@@ -30,6 +30,7 @@ import {
   updateAttachmentDealScope,
   updateAttachmentKind,
   setRegistryAttachmentType,
+  changeAttachmentType,
   uploadFile,
   applyRegistryBasicInfo,
   type BundleAnalysisResult,
@@ -53,7 +54,8 @@ import { docKindLabel } from "@/lib/doc-classify/custom-kinds";
 import DocKindSelect from "@/components/doc-kinds/doc-kind-select";
 import { reloadCustomDocKinds, useCustomDocKinds } from "@/components/doc-kinds/use-custom-doc-kinds";
 import { defaultOpenStage } from "@/lib/doc-classify/stage";
-import { displayTitle, groupAttachmentsByStage, needsKindCheck, visibleFolders, showsEmptyAttachmentState } from "@/lib/attachments/doc-folders";
+import { displayTitle, groupAttachmentsByStage, needsKindCheck, visibleFolders, showsEmptyAttachmentState, REGISTRY_FOLDER_STAGE } from "@/lib/attachments/doc-folders";
+import { IDENTITY_DOC_KIND } from "@/lib/attachments/identity-display-name";
 import { normalizeFileUrl } from "@/lib/url-normalize";
 import { sendsDownloadIntent } from "@/lib/attachments/download-intent";
 import {
@@ -78,6 +80,21 @@ type SplitOutcome =
 /** 中身を確かめられなかった PDF の答え。 */
 type RegistryAnswer = "registry" | "general" | "cancelled";
 
+/** 「謄本に移す」を出す通常の添付: PDF で、本人確認書類ではないもの(サーバーも同じ決まりで確かめる)。 */
+function canMoveToRegistry(att: { type?: string; mimeType: string; fileName: string; docKind?: string | null }): boolean {
+  if (att.type !== undefined && att.type !== "general") return false;
+  if (att.docKind === IDENTITY_DOC_KIND) return false;
+  return att.mimeType === "application/pdf" || att.fileName.toLowerCase().endsWith(".pdf");
+}
+
+const MOVE_TO_REGISTRY_MESSAGE =
+  "謄本として扱います。この物件は謄本ありになり、有料で謄本を取るときに「もうある」と注意が出ます。" +
+  "登記状況が未確認なら取得済にし、基本情報の空いている欄を謄本から埋めます。" +
+  "Google ドライブに置いた写しは、次の見回りでゴミ箱へ移ります。";
+const MOVE_BACK_MESSAGE =
+  "通常の添付に戻します。謄本が0件になると、有料で謄本を取るときの「もうある」の注意は出なくなります。" +
+  "登記状況は、謄本に移したときに自動で取得済にした分だけ、未確認に戻します。";
+
 interface AttachmentData {
   id: string;
   type?: AttachmentType;
@@ -85,6 +102,8 @@ interface AttachmentData {
   registryCertificateType?: string | null;
   /** 謄本の名前の「同じ分の何番目か」(サーバーが削除済みも含めて数えた値)。2以上で `_2` を付ける。 */
   registryNameSeq?: number | null;
+  /** 謄本の行だけ: 「謄本に移す」で移したもの(=「通常に戻す」を出す)。サーバーが操作の記録で決める。 */
+  movedFromGeneral?: boolean;
   fileName: string;
   fileUrl: string;
   fileSize: number;
@@ -166,6 +185,7 @@ export default function AttachmentTab({
   caseStatus = null,
   occupancyStatus = null,
   canApplyRegistry = false,
+  canMoveRegistry = false,
   deals = null,
   fixedDealId = null,
 }: {
@@ -201,6 +221,11 @@ export default function AttachmentTab({
   onRegistryMutated?: () => void;
   /** 「この謄本から基本情報に反映」を出すか(物件を編集できる人だけ)。 */
   canApplyRegistry?: boolean;
+  /**
+   * 「謄本に移す」「通常に戻す」を出すか(物件を編集できて、謄本を見られる人だけ・2026-12-14 発注者)。
+   * サーバーも同じ2つの権限で確かめる。
+   */
+  canMoveRegistry?: boolean;
 }) {
   const [attachments, setAttachments] = useState<AttachmentData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -234,6 +259,9 @@ export default function AttachmentTab({
   // 種類を直している最中の添付(二重送信を防ぐ)。
   const [kindSavingId, setKindSavingId] = useState<string | null>(null);
   const [registryTypeSavingId, setRegistryTypeSavingId] = useState<string | null>(null);
+  // 「謄本に移す」「通常に戻す」の確認中の添付と、送っている最中か。
+  const [moveTarget, setMoveTarget] = useState<{ id: string; to: "registry" | "general" } | null>(null);
+  const [moving, setMoving] = useState(false);
   // 書類を撮ったあとの知らせ。「写真タブへ移す」のために、撮った元の写真と入れた添付を控える。
   const [scanNotice, setScanNotice] = useState<ScanNotice | null>(null);
   const scanMoveRef = useRef<{ attachmentId: string; originals: readonly Blob[]; uploaded: number } | null>(null);
@@ -404,7 +432,7 @@ export default function AttachmentTab({
       return {
         reason,
         registry: reason === null,
-        outcome: reason === null ? ["謄本として保存しました（謄本PDFの一覧にあります）", notice].filter(Boolean).join(" / ") : null,
+        outcome: reason === null ? ["謄本として保存しました（①調査資料等の先頭にあります）", notice].filter(Boolean).join(" / ") : null,
       };
     }
     return { reason: await uploadOne(file, "general"), registry: false, outcome: null };
@@ -569,6 +597,32 @@ export default function AttachmentTab({
     }
   };
 
+  /** 「謄本に移す」「通常に戻す」。登記状況・基本情報の件数も変わるので親にも伝える。 */
+  const handleMoveType = async (id: string, to: "registry" | "general") => {
+    if (moving) return;
+    setMoving(true);
+    setUploadError(null);
+    setUploadNotice(null);
+    try {
+      const r = await changeAttachmentType(propertyId, id, to);
+      const notes = [
+        to === "registry" ? "謄本に移しました" : "通常の添付に戻しました",
+        r.data.statusRaised ? "登記状況を「取得済」にしました" : null,
+        r.data.statusReverted ? "登記状況を「未確認」に戻しました" : null,
+        r.data.registryNotice,
+      ].filter(Boolean);
+      setUploadNotice(notes.join(" / "));
+      await fetchAttachmentsData({ silent: true });
+      onRegistryMutated?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : to === "registry" ? "謄本に移せませんでした" : "通常に戻せませんでした");
+      await fetchAttachmentsData({ silent: true });
+    } finally {
+      setMoving(false);
+      setMoveTarget(null);
+    }
+  };
+
   /** どの取引の書類かを決める(1件・まとめて)。一覧を静かに読み直す。 */
   const saveScopes = async (items: Array<{ attachmentId: string; scope: string | null }>) => {
     if (scopeSaving || items.length === 0) return;
@@ -641,8 +695,7 @@ export default function AttachmentTab({
 
   // 取引で絞り込んだ一覧(分けない物件は全部)。
   const shown = scopeEnabled ? filterByScope(attachments, scopeDeals, scopeFilter) : attachments;
-  const registryAttachments = shown.filter((a) => a.type === "registry");
-  const generalAttachments = shown.filter((a) => a.type !== "registry");
+  // 謄本も同じ一覧に並べる(①調査資料等の先頭・2026-12-14 発注者「添付ファイルと謄本PDFを一緒に」)。
   const scopeControl = (att: AttachmentData) =>
     scopeEnabled ? (
       <DealScopeSelect
@@ -654,13 +707,17 @@ export default function AttachmentTab({
     ) : undefined;
   // 最初に開いておく段階。その段階が空のときは「その他」に中身があればそちらも開く(古い添付が隠れないように)。
   const openStage = defaultOpenStage(caseStatus);
-  const openStageEmpty = !generalAttachments.some((a) => a.docStage === openStage);
+  const openStageEmpty = !shown.some((a) => (a.type === "registry" ? REGISTRY_FOLDER_STAGE : a.docStage) === openStage);
 
   return (
     <div className="space-y-8">
       {/* ============================== 通常添付 ============================== */}
       <section>
         <h3 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">添付ファイル</h3>
+        {/* 謄本の枠は無くした(2026-12-14)。謄本も同じ一覧の ①調査資料等 の先頭に入る。 */}
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          謄本は自動で見分けて、①調査資料等の先頭に入ります（上限 {MAX_SIZE_MB}MB・縮めずにそのまま保存）。
+        </p>
 
         {/* 書類を撮る(スマホ・タブレットだけ) */}
         <DocScanLauncher
@@ -735,7 +792,7 @@ export default function AttachmentTab({
           <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
             <p className="mb-2 font-medium">このPDFの中身を確かめられませんでした。謄本ですか？</p>
             <p className="mb-3 text-xs">
-              謄本なら「謄本として入れる」を押してください（謄本PDFの一覧に入り、面積を読みます）。
+              謄本なら「謄本として入れる」を押してください（①調査資料等に入り、面積を読みます）。
             </p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" onClick={() => finishAsk("registry")}>
@@ -808,7 +865,7 @@ export default function AttachmentTab({
 
         {/* 0件のときは空の表示。ただし賃貸中の物件は、0件でも ⑤賃貸関係 を含むフォルダを並べる
             (doc-folders.ts showsEmptyAttachmentState・2026-11-15)。 */}
-        {showsEmptyAttachmentState(generalAttachments.length, {
+        {showsEmptyAttachmentState(shown.length, {
           occupancyStatus,
           scoped: scopeEnabled && scopeFilter !== "all",
         }) ? (
@@ -820,7 +877,7 @@ export default function AttachmentTab({
           // 段階ごとのフォルダ(①調査資料等 ②管理関係 ③契約関係 ④決済関係 ⑤賃貸関係[賃貸中のときだけ] 本人確認 その他)。
           // 案件ステータスに合う段階を開いた状態にし、ほかは件数だけ見せる。
           <div className="space-y-2">
-            {visibleFolders(groupAttachmentsByStage(generalAttachments), { occupancyStatus }).map((folder) => (
+            {visibleFolders(groupAttachmentsByStage(shown), { occupancyStatus }).map((folder) => (
               <details
                 key={folder.code}
                 open={folder.code === openStage || (folder.code === "other" && folder.items.length > 0 && openStageEmpty)}
@@ -841,52 +898,44 @@ export default function AttachmentTab({
                   <p className="px-3 pb-2 text-xs text-gray-400 dark:text-gray-500">まだありません</p>
                 ) : (
                   <div className="space-y-2 px-2 pb-2">
-                    {folder.items.map((att) => (
-                      <AttachmentRow
-                        key={att.id}
-                        att={att}
-                        onPreviewClick={() => setPreviewTarget(att)}
-                        onDeleteClick={() => setDeleteTargetId(att.id)}
-                        onKindChange={(kind) => void handleKindChange(att.id, kind)}
-                        kindSaving={kindSavingId === att.id}
-                        scopeControl={scopeControl(att)}
-                      />
-                    ))}
+                    {folder.items.map((att) =>
+                      att.type === "registry" ? (
+                        <AttachmentRow
+                          key={att.id}
+                          att={att}
+                          onPreviewClick={() => setPreviewTarget(att)}
+                          onDeleteClick={() => setDeleteTargetId(att.id)}
+                          onApplyRegistry={canApplyRegistry ? () => void handleApplyRegistry(att.id) : undefined}
+                          applyingRegistry={applyingRegistryId === att.id}
+                          onRegistryTypeSet={canApplyRegistry ? (type) => void handleRegistryTypeSet(att.id, type) : undefined}
+                          registryTypeSaving={registryTypeSavingId === att.id}
+                          onMoveType={
+                            canMoveRegistry && att.movedFromGeneral === true
+                              ? () => setMoveTarget({ id: att.id, to: "general" })
+                              : undefined
+                          }
+                          scopeControl={scopeControl(att)}
+                        />
+                      ) : (
+                        <AttachmentRow
+                          key={att.id}
+                          att={att}
+                          onPreviewClick={() => setPreviewTarget(att)}
+                          onDeleteClick={() => setDeleteTargetId(att.id)}
+                          onKindChange={(kind) => void handleKindChange(att.id, kind)}
+                          kindSaving={kindSavingId === att.id}
+                          onMoveType={
+                            canMoveRegistry && canMoveToRegistry(att)
+                              ? () => setMoveTarget({ id: att.id, to: "registry" })
+                              : undefined
+                          }
+                          scopeControl={scopeControl(att)}
+                        />
+                      ),
+                    )}
                   </div>
                 )}
               </details>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ============================== 謄本PDF ============================== */}
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">謄本PDF</h3>
-        {/* 謄本は上の枠に入れると自動で見分けてここに入る(2026-10-28 枠を1つに)。縮めずにそのまま保存。 */}
-        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-          謄本は上の枠に入れると、自動で見分けてここに入ります（上限 {MAX_SIZE_MB}MB・縮めずにそのまま保存）。
-        </p>
-
-        {registryAttachments.length === 0 ? (
-          <div className="flex flex-col items-center py-6 text-gray-400 dark:text-gray-500">
-            <FileText className="mb-2 h-8 w-8" />
-            <p className="text-sm">謄本PDFはまだありません</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {registryAttachments.map((att) => (
-              <AttachmentRow
-                key={att.id}
-                att={att}
-                onPreviewClick={() => setPreviewTarget(att)}
-                onDeleteClick={() => setDeleteTargetId(att.id)}
-                onApplyRegistry={canApplyRegistry ? () => void handleApplyRegistry(att.id) : undefined}
-                applyingRegistry={applyingRegistryId === att.id}
-                onRegistryTypeSet={canApplyRegistry ? (type) => void handleRegistryTypeSet(att.id, type) : undefined}
-                registryTypeSaving={registryTypeSavingId === att.id}
-                scopeControl={scopeControl(att)}
-              />
             ))}
           </div>
         )}
@@ -926,6 +975,19 @@ export default function AttachmentTab({
         <PreviewModal att={previewTarget} onClose={() => setPreviewTarget(null)} />
       )}
 
+      {/* 「謄本に移す」「通常に戻す」の確認(有料取得の重複の注意・登記状況・ドライブの写しを先に伝える) */}
+      {moveTarget && (
+        <ConfirmDialog
+          title={moveTarget.to === "registry" ? "謄本に移しますか？" : "通常の添付に戻しますか？"}
+          message={moveTarget.to === "registry" ? MOVE_TO_REGISTRY_MESSAGE : MOVE_BACK_MESSAGE}
+          confirmLabel={moveTarget.to === "registry" ? "謄本に移す" : "通常に戻す"}
+          confirmVariant="primary"
+          busy={moving}
+          onCancel={() => { if (!moving) setMoveTarget(null); }}
+          onConfirm={() => void handleMoveType(moveTarget.id, moveTarget.to)}
+        />
+      )}
+
       {/* Delete confirmation dialog(第3弾⑪: 共通 ConfirmDialog) */}
       {deleteTargetId && (
         <ConfirmDialog
@@ -949,8 +1011,11 @@ function AttachmentRow({
   applyingRegistry = false,
   onRegistryTypeSet,
   registryTypeSaving = false,
+  onMoveType,
   scopeControl,
 }: {
+  /** 「謄本に移す」(通常の行)・「通常に戻す」(移した謄本の行)。出さない行では渡さない。 */
+  onMoveType?: () => void;
   /** どの取引の書類かの欄(取引で分ける物件だけ)。 */
   scopeControl?: ReactNode;
   att: AttachmentData;
@@ -1096,6 +1161,17 @@ function AttachmentRow({
               </Button>
             )}
           </label>
+        )}
+        {onMoveType && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onMoveType}
+            title={isRegistry ? "「謄本に移す」で移した謄本を、通常の添付に戻します" : "この PDF を謄本として扱います"}
+            className="mt-1 h-6 px-2 text-xs text-indigo-600 dark:text-indigo-400"
+          >
+            {isRegistry ? "通常に戻す" : "謄本に移す"}
+          </Button>
         )}
         {scopeControl}
       </div>

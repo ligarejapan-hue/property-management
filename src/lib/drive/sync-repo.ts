@@ -107,7 +107,8 @@ export function createSyncRepo(uploaderId: string): SyncRepo {
           where: {
             targetType: "property",
             targetId: propertyId,
-            type: "general",
+            // 謄本(registry)も読む=「謄本に移す」で謄本になった添付の、アプリが置いた写しをゴミ箱へ移すため(2026-12-14)。
+            type: { in: ["general", "registry"] },
             isDeleted: false,
             driveFileId: { not: null },
           },

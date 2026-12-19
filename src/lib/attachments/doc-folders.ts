@@ -12,7 +12,12 @@ export interface FolderItem {
   docKind?: string | null;
   docTitle?: string | null;
   docConfidence?: string | null;
+  /** 添付の種別(general / registry など)。謄本は ①調査資料等 の先頭に並べる。 */
+  type?: string | null;
 }
+
+/** 謄本(registry)を入れるフォルダ(2026-12-14 発注者「添付ファイルと謄本PDFを一緒に」)。 */
+export const REGISTRY_FOLDER_STAGE = "pre_contract";
 
 export interface DocFolder<T extends FolderItem> {
   /** 段階 code。その他は "other"。 */
@@ -27,13 +32,21 @@ export function groupAttachmentsByStage<T extends FolderItem>(items: readonly T[
   const folders: DocFolder<T>[] = DOC_STAGES.map((s) => ({ code: s.code, label: s.label, short: s.short, items: [] }));
   const other: DocFolder<T> = { code: "other", label: "その他", short: "", items: [] };
   const byCode = new Map<string, DocFolder<T>>(folders.map((f) => [f.code, f]));
+  const registry: T[] = [];
   for (const it of items) {
+    // 謄本は ①調査資料等 の先頭にまとめる(渡された順のまま=新しいものが上)。
+    if (it.type === "registry") {
+      registry.push(it);
+      continue;
+    }
     // 種類があれば種類の表から段階を引く(段階の並びを変えたとき、保存済みの doc_stage が古くても
     // 正しいフォルダに出る)。種類が無ければ保存されている段階。
     const stage = docStageOfKind(it.docKind) ?? it.docStage;
     const folder = (stage && byCode.get(stage)) || other;
     folder.items.push(it);
   }
+  const registryFolder = byCode.get(REGISTRY_FOLDER_STAGE);
+  if (registryFolder) registryFolder.items.unshift(...registry);
   return [...folders, other];
 }
 

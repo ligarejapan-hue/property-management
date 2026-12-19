@@ -129,3 +129,46 @@ describe("logRegistryObtainedByFetch(登記取得の成功)", () => {
     err.mockRestore();
   });
 });
+
+describe("「謄本に移す」「通常に戻す」(2026-12-14・12-15 案a)", () => {
+  it("★移したときに上げたら、その変更履歴の行の id を返す(戻すときの見分けに使う)", async () => {
+    const { autoMarkRegistryObtainedWithLogId } = await import("@/lib/registry-status-auto");
+    const tx = fakeTx("unconfirmed");
+    const r = await autoMarkRegistryObtainedWithLogId(tx, { propertyId: "p-1", changedBy: "u-1" });
+    expect(r.raised).toBe(true);
+    expect(r.changeLogId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(tx.changeLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ id: r.changeLogId, oldValue: "unconfirmed", newValue: "obtained", source: "auto" }),
+    });
+  });
+
+  it.each(["scheduled", "obtained"])("★%s からは上げない(id も無い)", async (status) => {
+    const { autoMarkRegistryObtainedWithLogId } = await import("@/lib/registry-status-auto");
+    const tx = fakeTx(status);
+    expect(await autoMarkRegistryObtainedWithLogId(tx, { propertyId: "p-1", changedBy: "u-1" })).toEqual({ raised: false, changeLogId: null });
+    expect(tx.property.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("★戻すときは取得済のままなら、の条件付きで未確認へ・変更履歴は自動", async () => {
+    const { autoRevertRegistryObtainedAfterMoveBack } = await import("@/lib/registry-status-auto");
+    const tx = { property: { updateMany: vi.fn(async () => ({ count: 1 })) }, changeLog: { create: vi.fn(async () => ({})) } };
+    expect(await autoRevertRegistryObtainedAfterMoveBack(tx, { propertyId: "p-1", changedBy: "u-1" })).toBe(true);
+    expect(tx.property.updateMany).toHaveBeenCalledWith({
+      where: { id: "p-1", registryStatus: "obtained" },
+      data: { registryStatus: "unconfirmed" },
+    });
+    expect(tx.changeLog.create).toHaveBeenCalledWith({
+      data: {
+        targetTable: "properties", targetId: "p-1", fieldName: "registryStatus",
+        oldValue: "obtained", newValue: "unconfirmed", source: "auto", changedBy: "u-1",
+      },
+    });
+  });
+
+  it("★間に変わっていたら(取得済でない)何もしない・履歴も残さない", async () => {
+    const { autoRevertRegistryObtainedAfterMoveBack } = await import("@/lib/registry-status-auto");
+    const tx = { property: { updateMany: vi.fn(async () => ({ count: 0 })) }, changeLog: { create: vi.fn(async () => ({})) } };
+    expect(await autoRevertRegistryObtainedAfterMoveBack(tx, { propertyId: "p-1", changedBy: "u-1" })).toBe(false);
+    expect(tx.changeLog.create).not.toHaveBeenCalled();
+  });
+});

@@ -304,11 +304,22 @@ const ALLOWED_WITHOUT_VERSION: Record<string, AllowedEntry> = {
       "版を進めると取引の保存で物件の編集中の人が 409 で負けるので進めない(status-link.ts と同じ理由)",
     keys: ["contractPlannedOn", "settlementPlannedOn"],
   },
-  "src/lib/registry-status-auto.ts:77": {
+  "src/lib/registry-status-auto.ts:83": {
     reason:
       "property.registryStatus のみ(謄本の添付で未取得→取得済の自動 2026-11-06)。編集ウィンドウは" +
       "変えた欄だけ送る=登記状況を触っていない人の保存は自動の値を上書きしない。版を進めると、謄本を添付しただけで" +
       "編集中の人の保存が 409 で負けるので進めない。その人が登記状況の欄を自分で変えて保存したら、人の選択が後勝ちでよい",
+    keys: ["registryStatus"],
+  },
+  "src/lib/registry-status-auto.ts:102": {
+    reason:
+      "property.registryStatus のみ(「謄本に移す」で未取得→取得済の自動 2026-12-14)。上の添付のときと同じ理由で版を進めない",
+    keys: ["registryStatus"],
+  },
+  "src/lib/registry-status-auto.ts:142": {
+    reason:
+      "property.registryStatus のみ(「通常に戻す」で、移したときに自動で上げた取得済を未確認へ戻す 2026-12-15 案a)。" +
+      "取得済のままなら、の条件付き。上げるときと同じ理由で版を進めない",
     keys: ["registryStatus"],
   },
 };

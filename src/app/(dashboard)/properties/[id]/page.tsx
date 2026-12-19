@@ -1284,6 +1284,7 @@ export default function PropertyDetailPage({
             // 成功した添付操作ごとページをエラーに差し替えてしまう(@codex #429 P2)。
             onRegistryMutated={refreshPropertyQuietly}
             canApplyRegistry={canWriteProperty}
+            canMoveRegistry={canWriteProperty && property.registryAttachmentCounts != null}
           />
         )}
         {activeTab === "timeline" && (
