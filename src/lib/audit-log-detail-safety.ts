@@ -145,7 +145,13 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // 反響の資料送付(設計 2026-10-18)。files=ファイル数・totalSize=バイト数・outcome=unknown/sent_unrecorded・
   // statusChanged=反響を done にしたか。inquiryId/sendId=UUID。宛先・ファイル名は書かない設計(@codex 9巡目 P2)。
   agent_inquiry_material_send: new Set(["files", "totalSize", "outcome", "statusChanged"]),
-  registry_pdf_mail_send: new Set(["inquiryId", "sendId", "selectedAttachmentId"]),
+  registry_pdf_mail_send: new Set(["inquiryId", "dealId", "sendId", "selectedAttachmentId"]),
+  // 取引の書類をメールで送付(2026-12-20)。操作・ID・件数だけ(宛先・ファイル名・件名は書かない)。
+  // selfCopy=控えの結果(sent/failed/unknown/skipped)・sender=差出人の見え方(self/info)。
+  deal_mail_send: new Set([
+    "sendId", "recipients", "sent", "failed", "unknown", "selfCopy", "sender", "documents", "attachments", "files", "totalSize",
+  ]),
+  identity_document_mail_send: new Set(["dealId", "sendId"]),
   agent_inquiry_material_apply: new Set(["statusChanged", "contactChanged"]),
   // 名簿(マンション名簿)から棟にした・埋めた(設計 2026-10-18)。catalogId=名簿の行の UUID・
   // kind=created/linked・filled=埋めた欄の名前(builtYear など)・propertyId=保存した物件の UUID。

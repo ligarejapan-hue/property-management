@@ -101,6 +101,34 @@ export interface DealDocumentView {
   issuedAt: string; issuedByName: string; fileBaseName: string; hasPdf: boolean; hasXlsx: boolean;
 }
 
+/** 「メールで送る」の小窓の中身(取引の書類タブ・2026-12-20)。 */
+export interface DealMailCandidates {
+  mailConfigured: boolean;
+  /** メール設定の From(差出人のアドレス・いつもこれ)。 */
+  fromAddress: string | null;
+  companyName: string;
+  me: { name: string; email: string | null };
+  subject: string;
+  body: string;
+  documents: { id: string; title: string; version: number; fileName: string; issuedAt: string }[];
+  attachments: { id: string; fileName: string; fileSize: number; type: "general" | "registry" | "identity"; createdAt: string; warning: string | null }[];
+  previousRecipients: string[];
+  limits: { maxTotalBytes: number; maxFiles: number; maxRecipients: number; subject: number; body: number };
+}
+export interface DealMailSendResult {
+  id: string;
+  results: { recipientId: string; to: string; state: "sent" | "failed" | "unknown" | "sending" }[];
+  selfCopy: "sent" | "failed" | "unknown" | "sending" | "skipped";
+  partial?: boolean;
+  replayed?: boolean;
+}
+export interface DealMailSendView {
+  id: string; createdAt: string; subject: string; senderMode: string; totalSize: number; sentByName: string;
+  attachments: { kind: "document" | "attachment"; id: string; fileName: string; fileSize: number; type: string }[];
+  recipients: { id: string; to: string; isSelfCopy: boolean; state: string }[];
+}
+export interface DealMailAgent { id: string; companyName: string; branchName: string | null; email: string | null }
+
 /** 同じ物件のほかの取引(買取再販の仕入・売却を行き来する)。 */
 export type RelatedDeal = PropertyDealSummary & { price: number | null };
 export interface DealDetailResponse {
@@ -181,6 +209,16 @@ export const dealsApi = {
     call<{ id: string; version: number; title: string; fileBaseName: string }>(`/api/deals/${id}/documents`, {
       method: "POST", body: options === undefined ? { docType, version } : { docType, version, options },
     }),
+  /** 「メールで送る」の小窓の中身。 */
+  mailCandidates: (id: string) => call<DealMailCandidates>(`/api/deals/${id}/mail-candidates`),
+  /** メールの送付履歴(新しい順)。 */
+  mailSends: (id: string) => call<{ items: DealMailSendView[] }>(`/api/deals/${id}/mail-sends`),
+  /** メールで送る(自動でやり直さない=押し直しは同じ clientToken で)。 */
+  sendMail: (id: string, body: {
+    to: string[]; subject: string; body: string; documentIds: string[]; attachmentIds: string[]; sender: "self" | "info"; clientToken: string;
+  }) => call<DealMailSendResult>(`/api/deals/${id}/mail-sends`, { method: "POST", body }),
+  /** 宛先の候補(業者一覧から・会社名で探す)。見られない人は空。 */
+  mailAgents: (id: string, q: string) => call<{ agents: DealMailAgent[] }>(`/api/deals/${id}/mail-agents?${new URLSearchParams({ q })}`),
   availableDocuments: (id: string) => call<{ documents: AvailableDocument[]; version: number }>(`/api/deals/${id}/documents/available`),
   createRateTable: (body: Record<string, unknown>) => call<{ id: string }>("/api/admin/deal-settings/rate-tables", { method: "POST", body }),
   updateRateTable: (id: string, body: Record<string, unknown>) => call<{ ok: true }>(`/api/admin/deal-settings/rate-tables/${id}`, { method: "PUT", body }),

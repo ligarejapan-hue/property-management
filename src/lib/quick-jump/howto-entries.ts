@@ -283,6 +283,16 @@ export const HOWTO_ENTRIES: HowtoEntry[] = [
     minRole: "field_staff",
   },
   {
+    id: "deal-mail-send",
+    title: "取引の書類をメールで送りたい",
+    answer:
+      "取引の「書類」タブの「メールで送る」(発行の履歴の行の「送る」でも開けます)で、宛先・件名・本文を入れ、発行した書類(PDF)と取引の添付ファイルを選んで「N人に送る」を押します。1人ずつ別のメールで送り、自分に控えが届きます。送った記録は「メールの送付履歴」に残ります。",
+    keywords: ["メール", "送る", "送付", "書類を送る", "PDF", "添付", "メール送信", "控え", "送付履歴"],
+    href: "/deals",
+    hrefLabel: "取引の一覧へ",
+    minRole: "field_staff",
+  },
+  {
     id: "doc-key-receipt",
     title: "鍵受領書を出したい",
     answer:

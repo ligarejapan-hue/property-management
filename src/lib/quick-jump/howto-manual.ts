@@ -50,6 +50,7 @@ export const HOWTO_MANUAL_SECTION: Record<string, string> = {
   "deal-mailbox": "deal-keys",
   "deal-keys": "deal-keys",
   "doc-key-receipt": "deal-keys",
+  "deal-mail-send": "deal-mail-send",
   "doc-receipts": "deals",
   "doc-settlement-statement": "deals",
   "doc-settlement-guide": "deals",
