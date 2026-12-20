@@ -16,3 +16,13 @@ export function toastLifeMs(item: { tone: string; undo?: unknown; action?: unkno
   if (item.tone === "green") return MOTION_MS.toastLife;
   return null;
 }
+
+/**
+ * トーストを止めている理由(マウス・選択)を足し引きする(@codex #861 P2)。
+ * 両方が離れたときだけ数え直す。戻り値は「まだ止めておくか」。
+ */
+export function updateToastHold(holds: Set<string>, reason: string, hold: boolean): boolean {
+  if (hold) holds.add(reason);
+  else holds.delete(reason);
+  return holds.size > 0;
+}

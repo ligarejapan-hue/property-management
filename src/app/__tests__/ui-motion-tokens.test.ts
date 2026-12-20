@@ -118,6 +118,11 @@ describe("配線", () => {
     expect(provider).not.toMatch(/setToasts\(\(prev\)/);
     expect(provider).toContain("<ToastStack toasts={toasts} onDismiss={dismissToast} onUndo={undoToast} onHold={holdToast} />");
     expect(provider).toContain("toastLifeMs(item)");
+    // マウスと選択は別々に覚え、両方が離れたときだけ数え直す(@codex #861 P2)
+    expect(provider).toContain("if (updateToastHold(holds, reason, hold)) {");
+    const stack = read("src/components/ui/toast-stack.tsx");
+    expect(stack).toContain('onHold(t.id, "hover", false)');
+    expect(stack).toContain("e.currentTarget.contains(e.relatedTarget)");
   });
 
   it("M01・M02・M03: 物件の編集は二度押しを止め、成功したらトースト、入力の間違いは欄に示す", () => {

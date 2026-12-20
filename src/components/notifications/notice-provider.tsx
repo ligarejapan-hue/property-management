@@ -10,8 +10,8 @@
  * - Provider の外(テストの静的描画など)では何もしない既定値を返す。
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ToastStack, type ToastIcon, type ToastItem, type ToastTone, type ToastUndo } from "@/components/ui/toast-stack";
-import { toastLifeMs } from "@/lib/ui/toast-life";
+import { ToastStack, type ToastHoldReason, type ToastIcon, type ToastItem, type ToastTone, type ToastUndo } from "@/components/ui/toast-stack";
+import { toastLifeMs, updateToastHold } from "@/lib/ui/toast-life";
 import { MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
 import {
   NOTICE_SWITCH_KEY,
@@ -187,6 +187,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
 
   // 画面の動きの改善 P1a(M02): 自動で消すトーストのタイマー(id ごと)。
   const toastTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // 止めている理由(マウス・選択)をトーストごとに。両方が離れたときだけ数え直す(@codex #861 P2)。
+  const toastHoldsRef = useRef(new Map<string, Set<ToastHoldReason>>());
   const commitToasts = useCallback((next: ToastItem[]) => {
     toastsRef.current = next;
     setToasts(next);
@@ -199,6 +201,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const removeToast = useCallback((id: string) => {
+    toastHoldsRef.current.delete(id);
     commitToasts(toastsRef.current.filter((t) => t.id !== id));
   }, [commitToasts]);
   /** 消える動きを見せてから外す(視差効果を減らす人にはすぐ外す)。 */
@@ -239,9 +242,11 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     startToastTimer(item);
   }, [clearToastTimer, commitToasts, startToastTimer]);
 
-  /** マウスを乗せている・中を選んでいる間は消さない。離れたら、また最初から数える。 */
-  const holdToast = useCallback((id: string, hold: boolean) => {
-    if (hold) {
+  /** マウスを乗せている・中を選んでいる間は消さない。両方が離れたら、また最初から数える。 */
+  const holdToast = useCallback((id: string, reason: ToastHoldReason, hold: boolean) => {
+    const holds = toastHoldsRef.current.get(id) ?? new Set<ToastHoldReason>();
+    toastHoldsRef.current.set(id, holds);
+    if (updateToastHold(holds, reason, hold)) {
       clearToastTimer(id);
       return;
     }
