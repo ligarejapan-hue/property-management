@@ -52,7 +52,9 @@ describe("accent 暗所コントラスト: 素accent文字に dark 変種(add-on
 
   it("properties/[id]: アクティブタブ indigo / エラー red / 成功 green に dark 変種", () => {
     const s = read("app/(dashboard)/properties/[id]/page.tsx");
-    expect(s).toContain("text-indigo-600 dark:text-indigo-400"); // active tab
+    // active tab: 画面の動きの改善 P1b(M16)で共通の Tabs へ移した(色の dark 変種は部品が持つ)
+    expect(s).toContain('from "@/components/ui/tabs"');
+    expect(read("components/ui/tabs.tsx")).toContain("text-indigo-700 dark:border-indigo-400 dark:text-indigo-400");
     expect(s).toContain("text-red-600 dark:text-red-400"); // inline error
     expect(s).toContain("text-green-600 dark:text-green-400"); // save success
   });

@@ -12,6 +12,18 @@
 }
 
 /*
+ * 画面の動きの改善 P1b(M51): 左のメニューを細くたたんだとき(広い画面だけ)。
+ * html の data-sidebar="mini" は画面を描く前に付く(boot-script)=一瞬広いメニューが出ない。
+ */
+@custom-variant sidebar-mini {
+  @media (min-width: 64rem) {
+    &:where(html[data-sidebar="mini"] *) {
+      @slot;
+    }
+  }
+}
+
+/*
  * 見た目の設定 段階1(2026-10-31): 意味の名前の変数。名前は付録A(色)・付録B(文字サイズ)。
  * スタンダード=今の見た目なので、値は Tailwind の色の変数(gray・indigo・white)を指すだけ。
  * テーマ(段階2)は gray・indigo・white の元の値を差し替える=ここの変数も各画面の gray-* / indigo-* も一緒に変わる。
@@ -111,6 +123,8 @@
   --animate-pm-pop: pm-pop 300ms var(--ease-out-soft);
   --animate-pm-shimmer: pm-shimmer 1.4s linear infinite;
   --animate-pm-shake: pm-shake var(--pm-dur-shake) var(--ease-out-soft);
+  --animate-pm-menu-in: pm-menu-in var(--pm-dur-menu-in) var(--ease-out-soft) both;
+  --animate-pm-menu-out: pm-menu-out var(--pm-dur-menu-out) var(--ease-pm-exit) forwards;
 }
 
 /*
@@ -147,6 +161,46 @@
   --pm-copied-life: 1200ms;
   --pm-dur-progress-done: 200ms;
   --pm-dur-progress-run: 8000ms;
+  --pm-dur-collapse: 220ms;
+  --pm-dur-sidebar: 200ms;
+  --pm-dur-totop: 180ms;
+  --pm-dur-tab: 220ms;
+}
+
+/*
+ * 画面の動きの改善 P1b(M18): 開いたり閉じたりする欄を伸び縮みさせる枠(src/components/ui/collapse-panel.tsx)。
+ * 高さは grid の行(0fr⇔1fr)で動かす=中身の高さを測らない。
+ * 閉じている間と動いている間は中身をはみ出させない。開ききったら、はみ出しを戻す
+ * (フォーカスの枠・中の小さなメニューが切れないように)。視差効果を減らす人には動かさない。
+ */
+.pm-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--pm-dur-collapse) var(--ease-out-soft);
+}
+.pm-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.pm-collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.pm-collapse[data-open="true"] > * {
+  animation: pm-collapse-unclip 0s var(--pm-dur-collapse) forwards;
+}
+@keyframes pm-collapse-unclip {
+  to {
+    overflow: visible;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pm-collapse {
+    transition: none;
+  }
+  .pm-collapse[data-open="true"] > * {
+    animation: none;
+    overflow: visible;
+  }
 }
 
 /*
@@ -704,6 +758,23 @@ body {
   }
   to {
     opacity: 1;
+  }
+}
+/* 画面の動きの改善 P1b(M49): メニューはボタンの角から開き、閉じるときは速く消える。 */
+@keyframes pm-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pm-menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
   }
 }
 @keyframes pm-pop {

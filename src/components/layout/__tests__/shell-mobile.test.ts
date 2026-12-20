@@ -73,7 +73,9 @@ describe("sidebar — 管理系は折りたたみグループ(既定閉)", () =>
   it("開閉は現在地＋手動トグルから毎レンダー導出(client-side遷移に追従)", () => {
     // useState初期化のみだと永続layoutで再マウントされず遷移に追従しない(@codex P3)。
     // 手動トグル(openMap)が無ければ現在地(isActive)から開くよう導出する。
-    expect(sidebar).toMatch(/openMap\[g\.key\] \?\? g\.items\.some/);
+    // 画面の動きの改善 P1b(M18): 手動の開閉はこの端末に覚える(useRememberedOpen)。覚えた値が無ければ現在地から。
+    expect(sidebar).toContain("const here = g.items.some((i) => isActive(i.href));");
+    expect(sidebar).toContain("useRememberedOpen(`sidebar:${g.key}`, here)");
   });
   it("グループ見出しは aria-expanded を持つ", () => {
     expect(sidebar).toMatch(/aria-expanded=\{open\}/);

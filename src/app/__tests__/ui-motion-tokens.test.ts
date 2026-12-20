@@ -42,6 +42,11 @@ describe("時間の変数(:root の --pm-*)", () => {
       "--pm-shake-distance": "6px",
       "--pm-dur-check": "200ms",
       "--pm-copied-life": "1200ms",
+      // P1b(見本の値): 伸び縮み 220ms・左のメニューの幅 200ms・上へ戻る 180ms
+      "--pm-dur-collapse": "220ms",
+      "--pm-dur-sidebar": "200ms",
+      "--pm-dur-totop": "180ms",
+      "--pm-dur-tab": "220ms",
     };
     for (const [name, value] of Object.entries(expected)) {
       expect(rootBlock, name).toContain(`${name}: ${value};`);
@@ -85,6 +90,13 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/components/layout/dashboard-layout.tsx",
     "src/components/notifications/notice-provider.tsx",
     "src/hooks/use-save-action.ts",
+    // P1b-1
+    "src/components/ui/menu-button.tsx",
+    "src/components/ui/collapse-panel.tsx",
+    "src/components/ui/tabs.tsx",
+    "src/components/layout/sidebar.tsx",
+    "src/components/layout/back-to-top.tsx",
+    "src/hooks/use-remembered-open.ts",
   ]) {
     it(f, () => {
       const src = read(f);

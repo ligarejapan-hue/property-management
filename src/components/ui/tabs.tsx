@@ -30,6 +30,11 @@ export interface TabsProps<K extends string = string> {
    */
   idBase: string;
   className?: string;
+  /**
+   * 折り返さずに横へ流す(はみ出したら横に送れる)。タブが多い画面用
+   * (物件の詳細の11タブ・画面の動きの改善 P1b M16)。既定は折り返す。
+   */
+  scroll?: boolean;
 }
 
 /**
@@ -55,6 +60,7 @@ export function Tabs<K extends string = string>({
   onChange,
   idBase,
   className,
+  scroll = false,
 }: TabsProps<K>) {
   const listRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
@@ -119,7 +125,7 @@ export function Tabs<K extends string = string>({
       ref={listRef}
       role="tablist"
       onKeyDown={handleKeyDown}
-      className={`group/tabs relative flex flex-wrap border-b border-gray-200 dark:border-gray-800${className ? ` ${className}` : ""}`}
+      className={`group/tabs relative flex ${scroll ? "overflow-x-auto" : "flex-wrap"} border-b border-gray-200 dark:border-gray-800${className ? ` ${className}` : ""}`}
     >
       {tabs.map((t) => (
         <button
@@ -131,7 +137,7 @@ export function Tabs<K extends string = string>({
           aria-controls={`${idBase}-panel`}
           tabIndex={tabStop === t.key ? 0 : -1}
           onClick={() => onChange(t.key)}
-          className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors group-data-[slider=ready]/tabs:border-transparent dark:group-data-[slider=ready]/tabs:border-transparent ${
+          className={`${scroll ? "shrink-0 whitespace-nowrap " : ""}border-b-2 px-4 py-2 text-sm font-medium transition-colors group-data-[slider=ready]/tabs:border-transparent dark:group-data-[slider=ready]/tabs:border-transparent ${
             active === t.key
               ? "border-indigo-600 text-indigo-700 dark:border-indigo-400 dark:text-indigo-400"
               : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -144,7 +150,7 @@ export function Tabs<K extends string = string>({
         ref={barRef}
         data-tab-indicator
         aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-0 h-0.5 bg-indigo-600 opacity-0 duration-180 ease-out-soft group-data-[slider=ready]/tabs:transition-[translate,width] motion-reduce:transition-none dark:bg-indigo-400"
+        className="pointer-events-none absolute left-0 top-0 h-0.5 bg-indigo-600 opacity-0 duration-(--pm-dur-tab) ease-out-soft group-data-[slider=ready]/tabs:transition-[translate,width] motion-reduce:transition-none dark:bg-indigo-400"
       />
     </div>
   );

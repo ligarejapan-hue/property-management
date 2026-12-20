@@ -1,7 +1,8 @@
 import { toNextTheme, type Appearance } from "./options";
 
 // 端末に覚える見た目(ちらつき防止のキャッシュ)。正は DB。テーマの鍵 "theme" は next-themes と同じもの。
-export const STORAGE_KEYS = { theme: "theme", density: "pm-density", layout: "pm-layout" } as const;
+// sidebar=左のメニューを細くたたんだか(画面の動きの改善 P1b・M51)。これだけは DB に無く、この端末にだけ覚える。
+export const STORAGE_KEYS = { theme: "theme", density: "pm-density", layout: "pm-layout", sidebar: "pm-sidebar" } as const;
 
 /**
  * <head> の最初で同期的に走らせる小さなスクリプト(画面を描く前に文字サイズ・レイアウトを付ける)。
@@ -24,6 +25,7 @@ export function appearanceBootScript(server: Appearance | null): string {
     `else{d=r("${STORAGE_KEYS.density}");l=r("${STORAGE_KEYS.layout}");}` +
     'if(d==="compact"||d==="normal"||d==="large")e.setAttribute("data-density",d);' +
     'if(l==="side"||l==="top")e.setAttribute("data-layout",l);' +
+    `if(r("${STORAGE_KEYS.sidebar}")==="mini")e.setAttribute("data-sidebar","mini");` +
     "})();"
   );
 }
