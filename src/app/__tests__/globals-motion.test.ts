@@ -19,9 +19,13 @@ describe("動きのトークン", () => {
       expect(css).toContain(`@keyframes ${name}`);
     }
   });
-  it("出入りは 220ms", () => {
-    expect(css).toMatch(/--animate-pm-dialog-in: pm-dialog-in 220ms var\(--ease-out-soft\)/);
-    expect(css).toMatch(/--animate-pm-toast-in: pm-toast-in 220ms var\(--ease-out-soft\)/);
+  // 画面の動きの改善 P1a(2026-12-20・docs/ui-motion/plan.md §1.3): 小窓は 200ms・トーストは 220ms。
+  //   時間は :root の --pm-dur-* が正(ui-motion-tokens.test.ts)。
+  it("出入りの時間は変数から読む(小窓 200ms・トースト 220ms)", () => {
+    expect(css).toMatch(/--animate-pm-dialog-in: pm-dialog-in var\(--pm-dur-dialog-in\) var\(--ease-out-soft\)/);
+    expect(css).toMatch(/--animate-pm-toast-in: pm-toast-in var\(--pm-dur-toast-in\) var\(--ease-out-soft\)/);
+    expect(css).toContain("--pm-dur-dialog-in: 200ms;");
+    expect(css).toContain("--pm-dur-toast-in: 220ms;");
   });
 });
 
@@ -43,8 +47,11 @@ describe("全ボタンの手応え(@layer base)", () => {
   it("押せない状態では沈まない", () => {
     expect(base).toContain(':disabled, [aria-disabled="true"]');
   });
-  it("押下は 120ms", () => {
-    expect(base).toContain("transition-duration: 180ms, 180ms, 180ms, 180ms, 120ms;");
+  it("色の変化は 150ms・押下は 120ms(変数から読む)", () => {
+    expect(base).toContain("transition-duration: var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-press);");
+    expect(base).toContain("transition-duration: var(--pm-dur-hover);");
+    expect(css).toContain("--pm-dur-hover: 150ms;");
+    expect(css).toContain("--pm-dur-press: 120ms;");
   });
   it("沈みと影の動きは reduced-motion で出さない(no-preference の中だけ)", () => {
     const np = base.slice(base.indexOf("@media (prefers-reduced-motion: no-preference)"));

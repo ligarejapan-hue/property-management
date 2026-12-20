@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { formatJaDateTime } from "@/lib/format-datetime";
 import { TIMELINE_CATEGORIES, TIMELINE_FILTER_LABELS, type TimelineEvent, type TimelineFilter, type TimelineSummary } from "@/lib/history-timeline/events";
@@ -140,7 +141,9 @@ export default function HistoryTimeline({ url }: { url: string }) {
         </ol>
       )}
       {!loading && !error && events.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">表示できる経緯はありません。</p>}
-      {loading && <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> 読み込み中…</p>}
+      {/* 画面の動きの改善 P1a(M04): 最初の読み込みは経緯の形を先に出す。「もっと見る」の続きは今までどおり下にくるくる。 */}
+      {loading && events.length === 0 && <SkeletonRows rows={5} label="経緯を読み込み中" />}
+      {loading && events.length > 0 && <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> 読み込み中…</p>}
       {nextBefore && !loading && <Button variant="secondary" onClick={() => void more()}>もっと見る</Button>}
     </div>
   );

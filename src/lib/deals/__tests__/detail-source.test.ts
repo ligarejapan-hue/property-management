@@ -81,7 +81,9 @@ describe("取引の詳しい画面", () => {
 
 describe("保存のあとの読み込みに失敗しても「保存中」のまま固まらない(最終レビュー I1)", () => {
   it("基本・物件のタブは finally で保存中を解く", () => {
-    expect(read(PANELS[0])).toMatch(/finally \{\s*setSaving\(false\);/);
+    // 画面の動きの改善 P1a: 基本タブは useSaveAction。保存中を解くのは共通の判断(save-action.ts)の finally。
+    expect(read(PANELS[0])).toContain("void saveAction.run(async () => {");
+    expect(read("src/lib/ui/save-action.ts")).toMatch(/finally \{\s*busy = false;/);
     expect(read(PANELS[1])).toMatch(/finally \{\s*setBusy\(false\);/);
   });
 });
@@ -142,7 +144,8 @@ describe("@codex 3巡目: 計算の読み直しに失敗したら、古い計算
 describe("基本タブ: 場所の欄が足りないときの保存ボタン(2026-12-10 実機確認)", () => {
   const src = () => read(PANELS[0]);
   it("足りない欄があってもボタンは押せる(押せないと反応が無いように見える)", () => {
-    expect(src()).toContain("disabled={saving || (!dirty && blocks.length === 0)}");
+    // 画面の動きの改善 P1a: 「保存しました」の間は押せる見た目のまま(薄くしない)。
+    expect(src()).toContain('disabled={saving || (!dirty && blocks.length === 0 && saveAction.state !== "done")}');
     expect(src()).not.toMatch(/disabled=\{[^}]*placeBlocked/);
   });
   it("押したら保存せずに、最初の足りない欄へ動かす", () => {

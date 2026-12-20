@@ -25,10 +25,12 @@ describe("編集の画面(property-edit-form)", () => {
   it("★付け替えの確認は、検証のあと・保存を始める前に出し、キャンセルなら保存しない", () => {
     const confirmAt = form.indexOf("relinkConfirmMessage(property.building ?? null, values.buildingName ?? \"\", buildingChoice)");
     const tooLongAt = form.indexOf("const tooLong = allFields.find(");
-    const savingAt = form.indexOf("setSaving(true);");
+    // 画面の動きの改善 P1a: 確かめ(checkBeforeSave)が済んでから送る(sendSave)。「保存中」は送るときだけ。
+    const savingAt = form.indexOf("const sendSave = async");
     expect(confirmAt).toBeGreaterThan(tooLongAt);
     expect(savingAt).toBeGreaterThan(confirmAt);
-    expect(form).toMatch(/if \(msg && !window\.confirm\(msg\)\) return;/);
+    expect(form).toMatch(/if \(!checkBeforeSave\(\)\) return;\s*void saveAction\.run\(sendSave\);/);
+    expect(form).toMatch(/if \(msg && !window\.confirm\(msg\)\) return false;/);
     // 名前を変えた/選び直したときだけ確かめる
     expect(form).toMatch(/nameChanged \|\| buildingChoice\.kind !== "auto"/);
   });
@@ -107,9 +109,9 @@ describe("編集の画面: 種別を区分マンション以外へ変えると�
       /typeChangeUnlinkConfirmMessage\(\s*property\.building \?\? null,\s*property\.propertyType,\s*values\.propertyType \?\? property\.propertyType,?\s*\)/.exec(form);
     expect(m).not.toBeNull();
     const at = m!.index;
-    const savingAt = form.indexOf("setSaving(true);");
+    const savingAt = form.indexOf("const sendSave = async");
     expect(at).toBeGreaterThan(form.indexOf("if (isUnit) {"));
     expect(savingAt).toBeGreaterThan(at);
-    expect(form).toMatch(/if \(typeMsg && !window\.confirm\(typeMsg\)\) return;/);
+    expect(form).toMatch(/if \(typeMsg && !window\.confirm\(typeMsg\)\) return false;/);
   });
 });
