@@ -817,6 +817,12 @@ body {
   [data-pm-sticky] {
     transition: box-shadow var(--pm-dur-toggle) var(--ease-out-soft);
   }
+  /* P2(M24): 電話・メール・郵便番号の欄の形が合ったときのチェック(contact-check.tsx)。 */
+  [data-pm-check] {
+    transition:
+      opacity var(--pm-dur-hover) var(--ease-out-soft),
+      scale var(--pm-dur-hover) var(--ease-out-soft);
+  }
 }
 @media (min-width: 48rem) {
   [data-pm-sticky][data-stuck] {

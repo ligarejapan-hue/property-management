@@ -35,6 +35,7 @@ import {
 } from "@/lib/drafts/screens/new-property";
 import { useDraftAutosave, useRestoredDraft } from "@/hooks/use-draft";
 import { DraftPendingNotice, DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
+import { ContactCheck } from "@/components/ui/contact-check";
 
 interface Props {
   onClose: () => void;
@@ -357,15 +358,21 @@ export default function NewPropertyModal({ onClose, typeFilter, onCreated, draft
               <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
                 郵便番号 <span className="text-xs text-gray-400 dark:text-gray-500">任意</span>
               </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={postalCode}
-                onChange={(e) => setPostalCode(e.target.value)}
-                disabled={submitting}
-                placeholder="例: 1000005"
-                className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-50 dark:disabled:bg-gray-800"
-              />
+              {/* M24: 7けたでなければ離れたときに知らせる(保存は止めない)。 */}
+              <ContactCheck kind="zip" value={postalCode}>
+                {(check) => (
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    {...check}
+                    disabled={submitting}
+                    placeholder="例: 1000005"
+                    className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 pr-8 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-50 dark:disabled:bg-gray-800"
+                  />
+                )}
+              </ContactCheck>
             </div>
 
             {/* 住所 */}

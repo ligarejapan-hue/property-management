@@ -20,6 +20,7 @@ import { isLatestRequest } from "@/lib/building-link/combobox-model";
 import { debounce } from "@/lib/debounce";
 import { displayHalfWidth } from "@/lib/notation";
 import { AddressLookupControls } from "@/components/address/address-lookup-controls";
+import { ContactCheck } from "@/components/ui/contact-check";
 
 interface BuildingItem {
   id: string;
@@ -266,14 +267,20 @@ function CreateBuildingModal({
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
               郵便番号 <span className="text-gray-400 dark:text-gray-500">任意</span>
             </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={form.postalCode}
-              onChange={(e) => setField("postalCode", e.target.value)}
-              placeholder="例: 1000005"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700 dark:placeholder:text-gray-500"
-            />
+            {/* M24: 7けたでなければ離れたときに知らせる(保存は止めない)。 */}
+            <ContactCheck kind="zip" value={form.postalCode}>
+              {(check) => (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={form.postalCode}
+                  onChange={(e) => setField("postalCode", e.target.value)}
+                  {...check}
+                  placeholder="例: 1000005"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 pr-8 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700 dark:placeholder:text-gray-500"
+                />
+              )}
+            </ContactCheck>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
