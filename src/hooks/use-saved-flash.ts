@@ -18,6 +18,7 @@ import {
   fieldValue,
   flashFieldsAt,
   isWatchedField,
+  scopeIsDirty,
   watchedFields,
 } from "@/lib/ui/saved-flash";
 
@@ -52,20 +53,37 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
   }, []);
   // 最初に触ったときの値(欄ごと)。作り直されて画面から外れた欄は数えない。
   const initial = useRef(new Map<HTMLElement, string>());
+  // 初めて触ったときの欄の数(まとまりの包みごと)。減ったら=保存してある行を消した=未保存。
+  const baseCount = useRef(new Map<HTMLElement, number>());
   // 保存が通ったまとまりの「直した欄の番目と、その時の欄の数」。読み直したら光らせる。
   const pending = useRef<{ scope: string; indexes: number[]; count: number }[]>([]);
   const [dirtyScopes, setDirtyScopes] = useState<readonly string[]>([]);
 
   const recompute = useCallback(() => {
-    const dirty = new Set<string>();
+    const edited = new Set<HTMLElement>();
     for (const [el, value] of initial.current) {
       if (!el.isConnected) {
         initial.current.delete(el);
         continue;
       }
       if (fieldValue(el) === value) continue;
-      const scope = scopeElementOf(el)?.getAttribute(SAVE_SCOPE_ATTR);
-      if (scope) dirty.add(scope);
+      const scopeEl = scopeElementOf(el);
+      if (scopeEl) edited.add(scopeEl);
+    }
+    const dirty = new Set<string>();
+    const scopes = new Set<HTMLElement>([...edited, ...baseCount.current.keys()]);
+    for (const scopeEl of scopes) {
+      if (!scopeEl.isConnected) {
+        baseCount.current.delete(scopeEl);
+        continue;
+      }
+      const isDirty = scopeIsDirty({
+        editedField: edited.has(scopeEl),
+        baseCount: baseCount.current.get(scopeEl),
+        nowCount: watchedFields(scopeEl).length,
+      });
+      const name = scopeEl.getAttribute(SAVE_SCOPE_ATTR);
+      if (isDirty && name) dirty.add(name);
     }
     const next = [...dirty].sort();
     setDirtyScopes((prev) => (sameList(prev, next) ? prev : next));
@@ -79,7 +97,9 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
       if (!(e.target instanceof Element)) return;
       const scope = scopeElementOf(e.target);
       if (!scope) return;
-      for (const el of watchedFields(scope)) {
+      const fields = watchedFields(scope);
+      if (!baseCount.current.has(scope)) baseCount.current.set(scope, fields.length);
+      for (const el of fields) {
         if (!initial.current.has(el)) initial.current.set(el, fieldValue(el));
       }
     };
@@ -110,8 +130,9 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
       if (!scopeEl) return;
       const fields = watchedFields(scopeEl);
       const indexes = editedIndexes(fields, (el) => initial.current.get(el), fieldValue);
-      // 保存できた=覚えた値を捨てる(次に触ったときに覚え直す)。
+      // 保存できた=覚えた値・欄の数を捨てる(次に触ったときに覚え直す)。
       for (const el of fields) initial.current.delete(el);
+      baseCount.current.delete(scopeEl);
       pending.current.push({ scope, indexes, count: fields.length });
       recompute();
     },

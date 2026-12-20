@@ -12,8 +12,11 @@ import { MOTION_MS } from "./motion";
 /** 値を持たない入力(隠し・ファイル・ボタン)。比べない。 */
 const SKIPPED_INPUT_TYPES = ["hidden", "file", "button", "submit", "reset"];
 
-/** 比べる欄。入力欄と、表示だけの欄(`data-pm-watch` を付けた要素)。 */
-export const WATCHED_FIELD_SELECTOR = `input${SKIPPED_INPUT_TYPES.map((t) => `:not([type="${t}"])`).join("")}, select, textarea, [data-pm-watch]`;
+/**
+ * 比べる欄。入力欄・スイッチ(`role="switch"` のボタン=宅配ボックス・集合ポストの有無など)と、
+ * 表示だけの欄(`data-pm-watch` を付けた要素)。
+ */
+export const WATCHED_FIELD_SELECTOR = `input${SKIPPED_INPUT_TYPES.map((t) => `:not([type="${t}"])`).join("")}, select, textarea, [role="switch"], [data-pm-watch]`;
 
 /** これを付けた要素の中は見ない(検索の欄など、保存しない入力)。 */
 export const NO_WATCH_ATTR = "data-pm-nowatch";
@@ -36,6 +39,7 @@ function isCheckLike(el: Element): boolean {
 
 /** 欄の今の値(比べるためだけ)。 */
 export function fieldValue(el: Element): string {
+  if (el.getAttribute("role") === "switch") return el.getAttribute("aria-checked") === "true" ? "1" : "0";
   if (el.tagName === "INPUT") {
     const input = el as HTMLInputElement;
     return isCheckLike(el) ? (input.checked ? "1" : "0") : input.value;
@@ -67,6 +71,15 @@ export function editedIndexes<T>(
     if (before !== undefined && before !== valueOf(field)) out.push(i);
   });
   return out;
+}
+
+/**
+ * まとまりに保存していない変更があるか。純関数。
+ * 値を変えた欄がある、または初めて触ったときより欄が減った(保存してある行を消した)とき。
+ * 増えただけ(行を足した・編集の欄を開いた)は、足した欄に打つまで変更とみなさない。
+ */
+export function scopeIsDirty(input: { editedField: boolean; baseCount: number | undefined; nowCount: number }): boolean {
+  return input.editedField || (input.baseCount !== undefined && input.nowCount < input.baseCount);
 }
 
 /** 前と後で値が違う番目(数が違えば比べない=空)。純関数。 */

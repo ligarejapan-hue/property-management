@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   NO_WATCH_ATTR,
   SAVED_ATTR,
+  WATCHED_FIELD_SELECTOR,
+  scopeIsDirty,
   changedIndexes,
   editedIndexes,
   fieldValue,
@@ -35,6 +37,7 @@ class FakeField {
   get type() { return this.props.type ?? "text"; }
   get checked() { return this.props.checked ?? false; }
   get textContent() { return this.props.textContent ?? ""; }
+  getAttribute(k: string) { return this.attrs.get(k) ?? null; }
   closest(sel: string) {
     if (sel === `[${NO_WATCH_ATTR}]`) return this.noWatch ? this : null;
     if (sel === "label") return this.label;
@@ -67,6 +70,27 @@ describe("M10 直した欄を見つける(純関数)", () => {
     expect(fieldValue(asEl(new FakeField("SELECT", { value: "v" })))).toBe("v");
     expect(fieldValue(asEl(new FakeField("TEXTAREA", { value: "t" })))).toBe("t");
     expect(fieldValue(asEl(new FakeField("DD", { textContent: "表示" })))).toBe("表示");
+    // スイッチ(button role="switch")は aria-checked(@codex P2: 宅配ボックス・集合ポストの有無)
+    const sw = new FakeField("BUTTON");
+    sw.setAttribute("role", "switch");
+    sw.setAttribute("aria-checked", "true");
+    expect(fieldValue(asEl(sw))).toBe("1");
+    sw.setAttribute("aria-checked", "false");
+    expect(fieldValue(asEl(sw))).toBe("0");
+  });
+
+  it("スイッチも比べる欄に入る", () => {
+    expect(WATCHED_FIELD_SELECTOR).toContain('[role="switch"]');
+  });
+
+  it("未保存: 値を変えた欄がある/初めて触ったときより欄が減った(保存してある行を消した・@codex P2)", () => {
+    expect(scopeIsDirty({ editedField: true, baseCount: 3, nowCount: 3 })).toBe(true);
+    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 2 })).toBe(true);
+    // 足しただけ・足して消した・編集の欄を開いて閉じた=変更なし
+    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 5 })).toBe(false);
+    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 3 })).toBe(false);
+    // まだ触っていない
+    expect(scopeIsDirty({ editedField: false, baseCount: undefined, nowCount: 0 })).toBe(false);
   });
 
   it("探す欄など(data-pm-nowatch の中)は数えない", () => {
