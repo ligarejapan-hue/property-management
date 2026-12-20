@@ -148,8 +148,9 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
    * 基本タブはボタンが「保存しました」に変わる・お金の受け渡しタブは自分で「保存しました」を出すので使わない。
    */
   const savedThenReload = useCallback(
-    (what: string, scope: string) => async () => {
-      markSaved(scope);
+    (what: string, scope: string | null) => async () => {
+      // scope=null は、開いた欄の保存ではない変更(未保存の印・覚えた値をそのままにする)。
+      if (scope) markSaved(scope);
       toast({ tone: "green", icon: "check", title: `${what}を保存しました` });
       await reload();
     },
@@ -322,7 +323,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
         <div hidden={tab !== "parties"} data-pm-save-scope="parties">
-          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={savedThenReload("当事者", "parties")} />
+          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={savedThenReload("当事者", "parties")} onOtherChange={savedThenReload("当事者", null)} />
         </div>
         <div hidden={tab !== "money"} data-pm-save-scope="money">
           <DealMoneyPanel key={k([deal.price, deal.deposit, deal.taxRateBp, deal.costs, pickOverrides(deal.overrides, MONEY_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("金額・費用", "money")}

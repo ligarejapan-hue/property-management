@@ -53,6 +53,11 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
   }, []);
   // 最初に触ったときの値(欄ごと)。作り直されて画面から外れた欄は数えない。
   const initial = useRef(new Map<HTMLElement, string>());
+  // 覚えた欄が入っていたまとまり(外れたあとも分かるように)。
+  const scopeOfField = useRef(new Map<HTMLElement, HTMLElement>());
+  // 直したまま画面から外れた欄があるまとまり(払い方を変えて振込先の欄が隠れた など)。
+  //   戻ってきた欄は別の要素なので比べられない=保存するまで「未保存」のままにする(@codex P2)。
+  const editedThenHidden = useRef(new Set<HTMLElement>());
   // 初めて触ったときの欄の数(まとまりの包みごと)。減ったら=保存してある行を消した=未保存。
   const baseCount = useRef(new Map<HTMLElement, number>());
   // 保存が通ったまとまりの「直した欄の番目と、その時の欄の数」。読み直したら光らせる。
@@ -64,6 +69,10 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
     for (const [el, value] of initial.current) {
       if (!el.isConnected) {
         initial.current.delete(el);
+        // 外れた欄は、外れた位置のまとまりが分からない=覚えたときのまとまりで見る。
+        const owner = scopeOfField.current.get(el);
+        scopeOfField.current.delete(el);
+        if (owner?.isConnected && fieldValue(el) !== value) editedThenHidden.current.add(owner);
         continue;
       }
       if (fieldValue(el) === value) continue;
@@ -71,6 +80,10 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
       if (scopeEl) edited.add(scopeEl);
     }
     const dirty = new Set<string>();
+    for (const scopeEl of editedThenHidden.current) {
+      if (scopeEl.isConnected) edited.add(scopeEl);
+      else editedThenHidden.current.delete(scopeEl);
+    }
     const scopes = new Set<HTMLElement>([...edited, ...baseCount.current.keys()]);
     for (const scopeEl of scopes) {
       if (!scopeEl.isConnected) {
@@ -100,7 +113,9 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
       const fields = watchedFields(scope);
       if (!baseCount.current.has(scope)) baseCount.current.set(scope, fields.length);
       for (const el of fields) {
-        if (!initial.current.has(el)) initial.current.set(el, fieldValue(el));
+        if (initial.current.has(el)) continue;
+        initial.current.set(el, fieldValue(el));
+        scopeOfField.current.set(el, scope);
       }
     };
     const onEdit = (e: Event) => {
@@ -131,8 +146,12 @@ export function useEditedFields(reloadKey: unknown): EditedFields {
       const fields = watchedFields(scopeEl);
       const indexes = editedIndexes(fields, (el) => initial.current.get(el), fieldValue);
       // 保存できた=覚えた値・欄の数を捨てる(次に触ったときに覚え直す)。
-      for (const el of fields) initial.current.delete(el);
+      for (const el of fields) {
+        initial.current.delete(el);
+        scopeOfField.current.delete(el);
+      }
       baseCount.current.delete(scopeEl);
+      editedThenHidden.current.delete(scopeEl);
       pending.current.push({ scope, indexes, count: fields.length });
       recompute();
     },

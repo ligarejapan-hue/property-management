@@ -241,6 +241,18 @@ describe("配線", () => {
     expect(owner).toContain('<Field label="バージョン" value={String(owner.version)} mono watch={false} />');
   });
 
+  it("当事者: 売主の候補を加えたのは開いた欄の保存ではない=未保存の印を消さない(@codex P2)", () => {
+    expect(deal).toContain('onOtherChange={savedThenReload("当事者", null)}');
+    expect(deal).toContain("if (scope) markSaved(scope);");
+    expect(read("src/components/deals/deal-parties-panel.tsx")).toContain("await (onOtherChange ?? onSaved)();");
+  });
+
+  it("直したまま画面から外れた欄があるまとまりは、保存するまで未保存のまま(@codex P2)", () => {
+    const hook = read("src/hooks/use-saved-flash.ts");
+    expect(hook).toContain("if (owner?.isConnected && fieldValue(el) !== value) editedThenHidden.current.add(owner);");
+    expect(hook).toContain("editedThenHidden.current.delete(scopeEl);");
+  });
+
   it("探す欄・選ぶ箱は保存しない=比べない", () => {
     expect(read("src/components/deals/deal-broker-search.tsx")).toContain('<div data-pm-nowatch="">');
     expect(read("src/components/deals/deal-seller-candidates.tsx")).toContain('<section data-pm-nowatch=""');
