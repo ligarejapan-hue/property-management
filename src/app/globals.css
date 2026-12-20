@@ -205,6 +205,24 @@
 }
 
 /*
+ * 画面の動きの改善 P2-3(M54): 長い文を N 行で切って見せる枠(src/components/ui/expandable-text.tsx)。
+ * 閉じているときだけ高さを「N 行ぶん」にする(lh が使えない端末は 1.5em で数える)。
+ * 開くときの高さ(px→上限なし)は部品が入れる。時間は上の開閉と同じ。視差効果を減らす人には動かさない。
+ */
+[data-pm-clamp] {
+  overflow: hidden;
+}
+[data-pm-clamp][data-open="false"] {
+  max-height: calc(var(--pm-lines, 2) * 1.5em);
+  max-height: calc(var(--pm-lines, 2) * 1lh);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-pm-clamp] {
+    transition: max-height var(--pm-dur-collapse) var(--ease-out-soft);
+  }
+}
+
+/*
  * 画面の動きの改善 P1a(M14): 画面を移るときの上の細い線(src/components/layout/route-progress.tsx)。
  * 押すとすぐ伸び始め(85% で止まる)、移り終わったら伸びきって消える。
  * 視差効果を減らす人には、伸びる動きを出さずに薄い線を出すだけにする(知らせは残す)。
