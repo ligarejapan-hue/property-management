@@ -5,6 +5,7 @@ import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { Field, SelectBox, inputCls, optionsOf } from "./form-parts";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { DealBrokerSearch } from "./deal-broker-search";
 import { DealPlaceField, DealPlaceSaveNotice, revealPlaceBlock } from "./deal-place-field";
 import { dealsApi, DealApiError, errorText, type UserOption } from "@/lib/deals/client";
@@ -135,7 +136,12 @@ export default function DealBasicPanel({
           <input value={form.brokerStaff} onChange={(e) => set("brokerStaff", e.target.value)} maxLength={100} aria-label="相手方の担当" className={inputCls} />
         </Field>
         <Field label="電話">
-          <input value={form.brokerTel} onChange={(e) => set("brokerTel", e.target.value)} maxLength={50} aria-label="相手方の電話" className={inputCls} />
+          {/* M24: 桁が違えば離れたときだけ知らせる(保存は止めない)。 */}
+          <ContactCheck kind="tel" value={form.brokerTel}>
+            {(check) => (
+              <input value={form.brokerTel} onChange={(e) => set("brokerTel", e.target.value)} {...check} maxLength={50} aria-label="相手方の電話" className={`${inputCls} pr-8`} />
+            )}
+          </ContactCheck>
         </Field>
       </div>
 

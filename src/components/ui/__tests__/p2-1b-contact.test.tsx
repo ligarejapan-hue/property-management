@@ -17,6 +17,7 @@ import {
   type ContactKind,
 } from "@/lib/ui/contact-format";
 import { createOwnerSchema, updateOwnerSchema } from "@/lib/validators";
+import { agentCreateSchema } from "@/lib/agent-inquiry/validators";
 import { ContactCheck, type ContactInputProps } from "../contact-check";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
@@ -170,7 +171,9 @@ describe("ContactCheck の描画", () => {
   it("チェックは読み上げない(色と形だけ)・欄の右に重ねる", () => {
     const { html } = render("a@example.com");
     expect(html).toMatch(/<span data-pm-check="off" aria-hidden="true" class="pointer-events-none absolute right-2/);
-    expect(html).toContain('<div class="relative">');
+    expect(html).toContain('<span class="relative block">');
+    // <label> の中にも置けるよう、包みは span だけ(div・p を使わない)。
+    expect(html).not.toMatch(/<(div|p)[ >]/);
   });
 });
 
@@ -215,6 +218,53 @@ describe("5つの画面の配線", () => {
       const src = read(rel);
       expect(src).not.toContain("!isValidPhoneJp(form.phone)");
       expect(src).not.toContain("電話番号の桁をご確認ください");
+    }
+  });
+});
+
+describe("P2-1b② 取引・業者・設定の配線", () => {
+  // [ファイル, 欄の種類(並び順), 欄へ印を渡す所の数(業者は1つの作りを欄ごとに使う), saveChecks を付けるメールの値]
+  const files: [string, string[], number, string[]][] = [
+    ["src/components/deals/deal-basic-panel.tsx", ["tel"], 1, []],
+    ["src/components/deals/deal-money-panel.tsx", ["tel"], 1, []],
+    ["src/components/deals/deal-parties-panel.tsx", ["tel"], 1, []],
+    ["src/components/agent-inquiry/agent-create-modal.tsx", ["tel", "email"], 1, ["v[k]"]],
+    ["src/components/agent-inquiry/agent-detail.tsx", ["tel", "email"], 1, ["value"]],
+    ["src/components/agent-inquiry/inquiry-form.tsx", ["tel", "email"], 2, ["s.contactEmail"]],
+    ["src/app/(dashboard)/admin/company-settings/page.tsx", ["tel", "tel", "email"], 3, []],
+    ["src/app/(dashboard)/admin/users/page.tsx", ["email", "email"], 2, ["form.email", "form.email"]],
+    ["src/components/admin/inquiry-notify-dialog.tsx", ["email"], 1, ["email"]],
+  ];
+
+  it.each(files)("%s: 欄を部品で包み、部品の印を欄へ渡す", (rel, kinds, spreads, strict) => {
+    const src = read(rel);
+    expect([...src.matchAll(/<ContactCheck[\s\S]{0,80}?kind="(\w+)"/g)].map((m) => m[1])).toEqual(kinds);
+    expect(src.split("{...check}").length - 1).toBe(spreads);
+    // サーバーも形の違うものを保存しないメールだけ saveChecks(会社の設定のメールはサーバーが確かめない)。
+    expect([...src.matchAll(/<ContactCheck kind="email" value=\{([^}]+)\} saveChecks>/g)].map((m) => m[1])).toEqual(strict);
+  });
+
+  it("会社の設定のメールは、サーバーが形を確かめない(=saveChecks を付けない根拠)", () => {
+    expect(read("src/app/api/admin/company-settings/route.ts")).toContain("email: z.string().trim().max(200).optional(),");
+  });
+
+  it("業者の画面の、打っている間に出ていた電話の知らせは無くした(離れたときだけにした)", () => {
+    for (const rel of files.map((f) => f[0]).filter((f) => f.includes("agent-inquiry"))) {
+      const src = read(rel);
+      expect(src).not.toContain("isValidPhoneJp");
+      expect(src).not.toContain("電話番号の桁をご確認ください");
+    }
+  });
+
+  it("電話の欄を離れたときのハイフン入れは今までどおり(部品の onBlur に渡す)", () => {
+    expect(read("src/components/agent-inquiry/agent-create-modal.tsx")).toMatch(/<ContactCheck kind="tel" value=\{v\[k\]\} onBlur=\{\(\) => set\(k, formatPhoneJp\(v\[k\]\)\.value\)\}>/);
+    expect(read("src/components/agent-inquiry/agent-detail.tsx")).toMatch(/<ContactCheck kind="tel" value=\{value\} onBlur=\{\(\) => onBlurPhone\(f\.key\)\}>/);
+    expect(read("src/components/agent-inquiry/inquiry-form.tsx")).toMatch(/kind="tel"\s+value=\{s\.contactMobile\}\s+onBlur=\{\(\) =>\s+dispatch\(\{ type: "contact", field: "contactMobile", value: formatPhoneJp\(s\.contactMobile\)\.value \}\)/);
+  });
+
+  it("業者・依頼のメールの決まり(optEmail)と同じ答え(空でない値)", () => {
+    for (const s of ["a@example.com", " a@example.com ", "a.b+c@example.co.jp", "a@b", "abc", "a@@example.com", "a @example.com"]) {
+      expect(contactFormatOk("email", s), s).toBe(agentCreateSchema.shape.email.safeParse(s).success);
     }
   });
 });

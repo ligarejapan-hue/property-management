@@ -18,7 +18,8 @@ import {
   shouldBlockEnterSubmit,
   tokenForSubmit,
 } from "@/lib/agent-inquiry/desk-form";
-import { formatPhoneJp, isValidPhoneJp } from "@/lib/phone-format-jp";
+import { formatPhoneJp } from "@/lib/phone-format-jp";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { AgentPicker } from "./agent-picker";
 import { PropertyPicker } from "./property-picker";
 import { AdPermissionChips } from "./ad-permission-chips";
@@ -109,29 +110,40 @@ export function InquiryFormView({
         </label>
         <label className="block">
           <Label>携帯</Label>
-          <input
+          {/* M24: 桁の知らせは欄を離れたときだけ・合えばチェック(このままでも保存できる)。
+              離れたときのハイフン入れは今までどおり(部品の onBlur に渡す)。 */}
+          <ContactCheck
+            kind="tel"
             value={s.contactMobile}
-            inputMode="tel"
-            onChange={(e) => dispatch({ type: "contact", field: "contactMobile", value: e.target.value })}
             onBlur={() =>
               dispatch({ type: "contact", field: "contactMobile", value: formatPhoneJp(s.contactMobile).value })
             }
-            className={inputCls}
-          />
-          {s.contactMobile.trim() !== "" && !isValidPhoneJp(s.contactMobile) && (
-            <span className="text-[11px] text-amber-700 dark:text-amber-300">
-              電話番号の桁をご確認ください(このままでも保存できます)
-            </span>
-          )}
+          >
+            {(check) => (
+              <input
+                value={s.contactMobile}
+                inputMode="tel"
+                onChange={(e) => dispatch({ type: "contact", field: "contactMobile", value: e.target.value })}
+                {...check}
+                className={`${inputCls} pr-8`}
+              />
+            )}
+          </ContactCheck>
         </label>
         <label className="block">
           <Label>メール(資料の送り先)</Label>
-          <input
-            type="email"
-            value={s.contactEmail}
-            onChange={(e) => dispatch({ type: "contact", field: "contactEmail", value: e.target.value })}
-            className={inputCls}
-          />
+          {/* M24: サーバーも形の違うものを保存しない(validators の optEmail)=saveChecks。 */}
+          <ContactCheck kind="email" value={s.contactEmail} saveChecks>
+            {(check) => (
+              <input
+                type="email"
+                value={s.contactEmail}
+                onChange={(e) => dispatch({ type: "contact", field: "contactEmail", value: e.target.value })}
+                {...check}
+                className={`${inputCls} pr-8`}
+              />
+            )}
+          </ContactCheck>
         </label>
       </section>
 

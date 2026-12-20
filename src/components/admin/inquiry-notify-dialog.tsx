@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { Button } from "@/components/ui/button";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { getUserInquiryNotify, updateUserInquiryNotify } from "@/lib/api-client";
 
 export interface InquiryNotifyDialogProps {
@@ -138,13 +139,19 @@ export function InquiryNotifyDialog({
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
               通知先メールアドレス(空欄=ログインのメールアドレスに送る)
             </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={loginEmail}
-              className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
-            />
+            {/* M24: サーバーも形の違うものを保存しない(inquiry-notify の email)=saveChecks。空欄=ログインのメール=確かめない。 */}
+            <ContactCheck kind="email" value={email} saveChecks>
+              {(check) => (
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  {...check}
+                  placeholder={loginEmail}
+                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
+                />
+              )}
+            </ContactCheck>
           </div>
         </div>
       )}

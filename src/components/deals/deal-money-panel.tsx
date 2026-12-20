@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { receivesBrokerageFrom, type BrokerageSide } from "@/lib/deals/brokerage-paid";
 import { Field, FreeYenField, OverrideField, YenInput, inputCls } from "./form-parts";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { BROKERAGE_QUICK_OPTIONS, brokerageInclOf, brokerageQuick, type BrokerageQuickMode } from "@/lib/deals/calc/brokerage";
 import { stampNote } from "@/lib/deals/calc/stamp";
 import { DealPropertySaleTax } from "./deal-property-sale-tax";
@@ -247,7 +248,14 @@ export default function DealMoneyPanel({
           <Field label="司法書士(名前)"><input value={costs.scrivener.name ?? ""} onChange={(e) => scr("name", e.target.value)} maxLength={100} aria-label="司法書士の名前" className={inputCls} /></Field>
           <Field label="司法書士(担当)"><input value={costs.scrivener.staff ?? ""} onChange={(e) => scr("staff", e.target.value)} maxLength={100} aria-label="司法書士の担当" className={inputCls} /></Field>
           <Field label="司法書士(住所)"><input value={costs.scrivener.address ?? ""} onChange={(e) => scr("address", e.target.value)} maxLength={300} aria-label="司法書士の住所" className={inputCls} /></Field>
-          <Field label="司法書士(電話)"><input value={costs.scrivener.tel ?? ""} onChange={(e) => scr("tel", e.target.value)} maxLength={50} aria-label="司法書士の電話" className={inputCls} /></Field>
+          {/* M24: 桁が違えば離れたときだけ知らせる(保存は止めない)。 */}
+          <Field label="司法書士(電話)">
+            <ContactCheck kind="tel" value={costs.scrivener.tel ?? ""}>
+              {(check) => (
+                <input value={costs.scrivener.tel ?? ""} onChange={(e) => scr("tel", e.target.value)} {...check} maxLength={50} aria-label="司法書士の電話" className={`${inputCls} pr-8`} />
+              )}
+            </ContactCheck>
+          </Field>
           <Field label="登記費用"><YenInput label="登記費用" value={fees.registrationFee} onChange={(v) => setFees((f) => ({ ...f, registrationFee: v }))} /></Field>
           <Field label="抹消費用"><YenInput label="抹消費用" value={fees.cancellationFee} onChange={(v) => setFees((f) => ({ ...f, cancellationFee: v }))} /></Field>
           <Field label="測量費"><YenInput label="測量費" value={fees.surveyFee} onChange={(v) => setFees((f) => ({ ...f, surveyFee: v }))} /></Field>

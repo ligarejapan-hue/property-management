@@ -1,7 +1,7 @@
 import { apiErrorCode, type AgentDetail, type AgentHistoryItem } from "@/lib/api-client";
 import { KIND_LABEL, STATUS_LABEL, isAmbiguousSaveError } from "@/lib/agent-inquiry/desk-form";
 import { AGENT_EDIT_FIELDS, agentFieldValue, formatJstFull, type AgentEditKey, type AgentEdits } from "@/lib/agent-inquiry/main-view";
-import { isValidPhoneJp } from "@/lib/phone-format-jp";
+import { ContactCheck, type ContactInputProps } from "@/components/ui/contact-check";
 
 const inputCls =
   "mt-0.5 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
@@ -56,18 +56,35 @@ export function AgentInfoFields({
             {"multiline" in f ? (
               <textarea value={value} onChange={(e) => onEdit(f.key, e.target.value)} rows={3} className={inputCls} />
             ) : (
-              <input
-                value={value}
-                onChange={(e) => onEdit(f.key, e.target.value)}
-                onBlur={isPhone ? () => onBlurPhone(f.key) : undefined}
-                inputMode={isPhone ? "tel" : undefined}
-                className={inputCls}
-              />
-            )}
-            {isPhone && value.trim() !== "" && !isValidPhoneJp(value) && (
-              <span className="text-[11px] text-amber-700 dark:text-amber-300">
-                電話番号の桁をご確認ください(このままでも保存できます)
-              </span>
+              (() => {
+                const field = (check?: ContactInputProps) => (
+                  <input
+                    value={value}
+                    onChange={(e) => onEdit(f.key, e.target.value)}
+                    {...check}
+                    inputMode={isPhone ? "tel" : undefined}
+                    className={check ? `${inputCls} pr-8` : inputCls}
+                  />
+                );
+                // M24: 電話・FAX は桁、メールは形を確かめる。合えばチェック・違えば離れたときだけ知らせる。
+                //   電話は離れたときにハイフンを入れる(今までどおり・部品の onBlur に渡す)。
+                //   メールはサーバーも形の違うものを保存しない(validators の optEmail)=saveChecks。
+                if (isPhone) {
+                  return (
+                    <ContactCheck kind="tel" value={value} onBlur={() => onBlurPhone(f.key)}>
+                      {field}
+                    </ContactCheck>
+                  );
+                }
+                if (f.key === "email") {
+                  return (
+                    <ContactCheck kind="email" value={value} saveChecks>
+                      {field}
+                    </ContactCheck>
+                  );
+                }
+                return field();
+              })()
             )}
           </label>
         );

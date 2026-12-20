@@ -23,6 +23,7 @@ import StatusBadge, { USER_ROLE_INTENT } from "@/components/ui/status-badge";
 import { ROLE_LABELS } from "@/lib/role-labels";
 import { InquiryNotifyDialog } from "@/components/admin/inquiry-notify-dialog";
 import { apiErrorMessage } from "@/lib/admin-user-rules";
+import { ContactCheck } from "@/components/ui/contact-check";
 
 interface UserItem {
   id: string;
@@ -563,13 +564,19 @@ function CreateUserModal({
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
               メールアドレス <span className="text-red-500">*</span>
             </label>
-            <input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setField("email", e.target.value)}
-              className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-            />
+            {/* M24: サーバーも形の違うものを保存しない(users の email)=saveChecks。 */}
+            <ContactCheck kind="email" value={form.email} saveChecks>
+              {(check) => (
+                <input
+                  type="email"
+                  required
+                  value={form.email}
+                  onChange={(e) => setField("email", e.target.value)}
+                  {...check}
+                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 pr-8 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                />
+              )}
+            </ContactCheck>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
@@ -701,13 +708,19 @@ function EditUserModal({
             <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
               メールアドレス <span className="text-red-500">*</span>
             </label>
-            <input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setField("email", e.target.value)}
-              className={inputClass}
-            />
+            {/* M24: サーバーも形の違うものを保存しない(users の email)=saveChecks。 */}
+            <ContactCheck kind="email" value={form.email} saveChecks>
+              {(check) => (
+                <input
+                  type="email"
+                  required
+                  value={form.email}
+                  onChange={(e) => setField("email", e.target.value)}
+                  {...check}
+                  className={`${inputClass} pr-8`}
+                />
+              )}
+            </ContactCheck>
             <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
               変えると、次からは新しいメールアドレスでログインします
             </p>

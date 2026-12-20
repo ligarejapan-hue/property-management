@@ -34,8 +34,11 @@ describe("業者の詳細の会社情報", () => {
   it("保存中は欄を止める(保存は押したときの値で進む)", () => {
     expect(fields({ saving: true })).toMatch(/<fieldset[^>]*disabled=""/);
   });
-  it("電話の桁がおかしければ黄色で知らせる(保存は止めない)", () => {
-    expect(fields({ edits: { phone: { value: "03-12", base: "03-1234-5678" } } })).toContain("電話番号の桁をご確認ください(このままでも保存できます)");
+  it("電話・FAX・メールの欄は形の確かめの部品で包む(P2 M24: 知らせは欄を離れたときだけ・保存は止めない)", () => {
+    const html = fields({ edits: { phone: { value: "03-12", base: "03-1234-5678" } } });
+    // 打っている間(離れる前)は責めない。知らせの文と決まりは src/lib/ui/contact-format.ts(p2-1b-contact.test が確かめる)。
+    expect(html).not.toContain("電話番号の桁をご確認ください");
+    expect(html.split("data-pm-check=").length - 1).toBe(3);
   });
 });
 
