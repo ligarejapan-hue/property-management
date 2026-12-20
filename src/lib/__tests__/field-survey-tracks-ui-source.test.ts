@@ -130,7 +130,8 @@ describe("3-b. 期間は面と線の共通設定として出す（@codex #334 P2
     // 面だけ OFF にすると選択肢が消えるのに、線は既定（直近1年）で絞られ
     // 続ける。古い道が出ていないことに気づけない。
     expect(MAP_SRC).toMatch(
-      /\{\(layers\.coverage \|\| layers\.tracks\) && \([\s\S]{0,400}?coverage-period-select/,
+      // 画面の動きの改善 P2-4(M09): スマホで下から出す部品(SheetSelect)で包んだ分だけ間を広げた。
+      /\{\(layers\.coverage \|\| layers\.tracks\) && \([\s\S]{0,1200}?coverage-period-select/,
     );
   });
 

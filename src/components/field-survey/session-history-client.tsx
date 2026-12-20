@@ -14,9 +14,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { SheetSelect } from "@/components/ui/sheet-select";
 
 type Scope = "mine" | "all";
 type StatusFilter = "ended" | "active" | "cancelled" | "all";
+
+/** 絞り込みの選択肢(広い画面の select とスマホの下から出す小窓で同じ並び)。 */
+const SCOPE_OPTIONS: { value: Scope; label: string }[] = [
+  { value: "mine", label: "自分" },
+  { value: "all", label: "全員" },
+];
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "ended", label: "終了" },
+  { value: "active", label: "記録中" },
+  { value: "cancelled", label: "中止" },
+  { value: "all", label: "すべて" },
+];
 
 interface SessionRow {
   id: string;
@@ -126,30 +139,43 @@ export default function SessionHistoryClient({
         {canSeeAll && (
           <label className="flex items-center gap-1">
             <span className="text-gray-600 dark:text-gray-300">範囲</span>
-            <select
-              data-testid="session-history-scope"
+            {/* 画面の動きの改善 P2-4(M09): スマホでは選択肢を下から大きく出す(広い画面は今の select)。 */}
+            <SheetSelect
+              label="範囲"
               value={scope}
-              onChange={(e) => onScopeChange(e.target.value as Scope)}
-              className="rounded border border-gray-300 px-2 py-1 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-            >
-              <option value="mine">自分</option>
-              <option value="all">全員</option>
-            </select>
+              onChange={(v) => onScopeChange(v as Scope)}
+              options={SCOPE_OPTIONS}
+              select={
+                <select
+                  data-testid="session-history-scope"
+                  value={scope}
+                  onChange={(e) => onScopeChange(e.target.value as Scope)}
+                  className="rounded border border-gray-300 px-2 py-1 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                >
+                  {SCOPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              }
+            />
           </label>
         )}
         <label className="flex items-center gap-1">
           <span className="text-gray-600 dark:text-gray-300">状態</span>
-          <select
-            data-testid="session-history-status"
+          <SheetSelect
+            label="状態"
             value={status}
-            onChange={(e) => onStatusChange(e.target.value as StatusFilter)}
-            className="rounded border border-gray-300 px-2 py-1 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-          >
-            <option value="ended">終了</option>
-            <option value="active">記録中</option>
-            <option value="cancelled">中止</option>
-            <option value="all">すべて</option>
-          </select>
+            onChange={(v) => onStatusChange(v as StatusFilter)}
+            options={STATUS_OPTIONS}
+            select={
+              <select
+                data-testid="session-history-status"
+                value={status}
+                onChange={(e) => onStatusChange(e.target.value as StatusFilter)}
+                className="rounded border border-gray-300 px-2 py-1 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              >
+                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            }
+          />
         </label>
       </div>
 

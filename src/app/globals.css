@@ -125,6 +125,8 @@
   --animate-pm-shake: pm-shake var(--pm-dur-shake) var(--ease-out-soft);
   --animate-pm-menu-in: pm-menu-in var(--pm-dur-menu-in) var(--ease-out-soft) both;
   --animate-pm-menu-out: pm-menu-out var(--pm-dur-menu-out) var(--ease-pm-exit) forwards;
+  /* P2-4(M09): スマホで選択肢を下から出す(ModalShell の placement="bottom")。 */
+  --animate-pm-sheet-in: pm-sheet-in var(--pm-dur-panel) var(--ease-out-soft);
 }
 
 /*
@@ -768,6 +770,14 @@ body {
   }
   to {
     opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pm-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
     transform: none;
   }
 }
