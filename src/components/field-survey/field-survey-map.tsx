@@ -115,6 +115,7 @@ import { useScreenProtection } from "@/components/screen-protection/screen-prote
 import { Button } from "@/components/ui/button";
 import { X } from "lucide-react";
 import { mapTypeControlOptionsFor, useNarrowMap } from "./map-narrow-controls";
+import { SheetSelect } from "@/components/ui/sheet-select";
 
 // 東京駅付近を初期表示の中心にする (海外案件用ではない国内利用前提)。
 const DEFAULT_CENTER = { lat: 35.6812, lng: 139.7671 };
@@ -2066,18 +2067,27 @@ function ControlPanel({
           className="mb-2 ml-6 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
         >
           <span>期間</span>
-          <select
-            value={coverageDays}
-            onChange={(e) => onChangeCoverageDays(Number(e.target.value))}
-            data-testid="coverage-period-select"
-            className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-700 dark:bg-gray-900"
-          >
-            {COVERAGE_PERIOD_DAYS.map((d) => (
-              <option key={d} value={d}>
-                {coveragePeriodLabel(d)}
-              </option>
-            ))}
-          </select>
+          {/* 画面の動きの改善 P2-4(M09): スマホでは選択肢を下から大きく出す(広い画面は今の select)。 */}
+          <SheetSelect
+            label="期間"
+            value={String(coverageDays)}
+            onChange={(v) => onChangeCoverageDays(Number(v))}
+            options={COVERAGE_PERIOD_DAYS.map((d) => ({ value: String(d), label: coveragePeriodLabel(d) }))}
+            select={
+              <select
+                value={coverageDays}
+                onChange={(e) => onChangeCoverageDays(Number(e.target.value))}
+                data-testid="coverage-period-select"
+                className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs dark:border-gray-700 dark:bg-gray-900"
+              >
+                {COVERAGE_PERIOD_DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    {coveragePeriodLabel(d)}
+                  </option>
+                ))}
+              </select>
+            }
+          />
           <span className="text-[10px] text-gray-500 dark:text-gray-400">
             （色と線の両方）
           </span>

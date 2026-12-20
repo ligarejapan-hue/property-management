@@ -123,6 +123,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/lib/ui/long-text.ts",
     "src/components/ui/grow-textarea.tsx",
     "src/components/ui/expandable-text.tsx",
+    // P2-4
+    "src/lib/ui/sheet-select.ts",
+    "src/components/ui/sheet-select.tsx",
   ]) {
     it(f, () => {
       const src = read(f);

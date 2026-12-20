@@ -76,7 +76,7 @@ export default function DealBasicPanel({
 
   const staff = (k: "assigneeId" | "licensedAgentId" | "salesStaffId" | "opsStaffId", label: string) => (
     <Field label={label} hint={k === "assigneeId" && !canChangeAssignee ? "管理者と担当者だけが変えられます" : undefined}>
-      <SelectBox label={label} value={form[k]} onChange={(v) => set(k, v)} options={userOptions} allowEmpty disabled={k === "assigneeId" && !canChangeAssignee} />
+      <SelectBox label={label} value={form[k]} onChange={(v) => set(k, v)} options={userOptions} allowEmpty disabled={k === "assigneeId" && !canChangeAssignee} sheet />
     </Field>
   );
 
@@ -85,7 +85,7 @@ export default function DealBasicPanel({
       {message && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{message.text}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="状態" hint={!canChangeStatus ? "管理者と担当者だけが変えられます" : !deal.propertyId ? undefined : canMoveCaseStatus ? "物件の案件ステータスと連動します" : "物件の編集権限がないため、案件ステータスは変わりません"}>
-          <SelectBox label="状態" value={form.status} onChange={(v) => set("status", v)} options={optionsOf(DEAL_STATUS_LABELS)} disabled={!canChangeStatus} />
+          <SelectBox label="状態" value={form.status} onChange={(v) => set("status", v)} options={optionsOf(DEAL_STATUS_LABELS)} disabled={!canChangeStatus} sheet />
         </Field>
         <Field label="事業区分">
           <SelectBox label="事業区分" value={form.businessType} onChange={(v) => set("businessType", v)} options={optionsOf(DEAL_BUSINESS_TYPE_LABELS)} />

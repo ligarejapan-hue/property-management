@@ -39,6 +39,11 @@ export interface ModalShellProps {
   /** Escape(cancel)の通知先。省略時は Escape で閉じない(状態の食い違い防止)。 */
   onClose?: () => void;
   className?: string;
+  /**
+   * 画面の動きの改善 P2-4(M09): "bottom" = 画面の下に横いっぱいで出す(スマホの選択肢の小窓)。
+   * 下から上がって現れる(--pm-dur-panel)。視差効果を減らす人には動かさない。既定は真ん中。
+   */
+  placement?: "center" | "bottom";
 }
 
 const SIZE_CLASSES: Record<NonNullable<ModalShellProps["size"]>, string> = {
@@ -49,6 +54,10 @@ const SIZE_CLASSES: Record<NonNullable<ModalShellProps["size"]>, string> = {
   xl: "max-w-[1080px]",
 };
 
+/** 下に出す小窓。横いっぱい・上の角だけ丸く・高すぎるときは中で動かす・下の安全域(iPhone の線)を空ける。 */
+const BOTTOM_CLASSES =
+  "mx-0 mb-0 mt-auto w-full max-w-none max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl backdrop:bg-black/50 animate-pm-sheet-in backdrop:animate-pm-backdrop-in motion-reduce:animate-none motion-reduce:backdrop:animate-none dark:bg-gray-900";
+
 export function ModalShell({
   title,
   children,
@@ -56,6 +65,7 @@ export function ModalShell({
   size = "md",
   onClose,
   className,
+  placement = "center",
 }: ModalShellProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -83,7 +93,10 @@ export function ModalShell({
         if (onClose) onClose();
         else e.preventDefault();
       }}
-      className={`m-auto w-full ${SIZE_CLASSES[size]} rounded-lg bg-white p-6 shadow-xl backdrop:bg-black/50 animate-pm-dialog-in backdrop:animate-pm-backdrop-in motion-reduce:animate-none motion-reduce:backdrop:animate-none dark:bg-gray-900${className ? ` ${className}` : ""}`}
+      // 下に出す選択肢の小窓の Esc は、この小窓だけを閉じる。後ろの画面が window で Esc を聞いていても届かせない
+      // (地点の詳細の Esc が「物件にする窓」ごと閉じて、打った住所を失う=@codex #870 P2)。閉じるのは上の cancel。
+      onKeyDown={placement === "bottom" ? (e) => { if (e.key === "Escape") e.stopPropagation(); } : undefined}
+      className={`${placement === "bottom" ? BOTTOM_CLASSES : `m-auto w-full ${SIZE_CLASSES[size]} rounded-lg bg-white p-6 shadow-xl backdrop:bg-black/50 animate-pm-dialog-in backdrop:animate-pm-backdrop-in motion-reduce:animate-none motion-reduce:backdrop:animate-none dark:bg-gray-900`}${className ? ` ${className}` : ""}`}
     >
       {/* 小窓はブラウザの最前面に出るので、外の透かしは隠れる。器で描けば全部の小窓にそろう(@codex #459 R8/R21 の一般化)。 */}
       {!bypass && watermarkText && <WatermarkOverlay text={watermarkText} />}

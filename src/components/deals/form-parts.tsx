@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ChangedValue } from "@/components/ui/changed-value";
 import { overrideInput, parseYen, yenText } from "@/lib/deals/money-forms";
 import { applyGroupedDigits, manReading } from "@/lib/ui/yen-typing";
+import { SheetSelect } from "@/components/ui/sheet-select";
 
 export const inputCls =
   "w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
@@ -21,7 +22,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 export function SelectBox({
-  label, value, onChange, options, allowEmpty, disabled,
+  label, value, onChange, options, allowEmpty, disabled, sheet,
 }: {
   label: string;
   value: string;
@@ -30,19 +31,26 @@ export function SelectBox({
   /** 空欄を選べる(「未設定」)。 */
   allowEmpty?: boolean;
   disabled?: boolean;
+  /** 画面の動きの改善 P2-4(M09): スマホでは選択肢を下から大きく出す(外出先で使う欄だけ)。 */
+  sheet?: boolean;
 }) {
   // 保存済みの値が選択肢に無い(担当者が無効になった・種別を設定から外した)ときも、
   // 「未設定」と誤って見せず、その値のまま出す(M2)。
   const unknown = value !== "" && !options.some((o) => o.value === value);
-  return (
+  const all = [
+    ...(allowEmpty ? [{ value: "", label: "未設定" }] : []),
+    ...(unknown ? [{ value, label: "(使えない値)" }] : []),
+    ...options,
+  ];
+  const select = (
     <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className={inputCls}>
-      {allowEmpty && <option value="">未設定</option>}
-      {unknown && <option value={value}>(使えない値)</option>}
-      {options.map((o) => (
+      {all.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </select>
   );
+  if (!sheet) return select;
+  return <SheetSelect label={label} value={value} onChange={onChange} options={all} disabled={disabled} select={select} buttonClassName="w-full" />;
 }
 
 /** Record の日本語名 → select の選択肢。 */

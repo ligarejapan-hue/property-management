@@ -12,6 +12,10 @@ import {
 import { buildExternalMapUrl } from "@/lib/external-maps-url";
 import { AddressLookupControls } from "@/components/address/address-lookup-controls";
 import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
+import { SheetSelect } from "@/components/ui/sheet-select";
+
+/** 地点から作れる物件種別(建物・部屋は作らない)。広い画面の select とスマホの小窓で同じ並び。 */
+const PIN_PROPERTY_TYPE_OPTIONS = PROPERTY_TYPE_OPTIONS.filter((o) => !["building", "unit"].includes(o.value));
 
 interface Props {
   pinId: string;
@@ -265,19 +269,30 @@ export default function ConvertPinToPropertyModal({ pinId, onClose, onSubmitting
             <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
               物件種別 <span className="text-red-500">*</span>
             </label>
-            <select
+            {/* 画面の動きの改善 P2-4(M09): スマホでは選択肢を下から大きく出す(広い画面は今の select)。 */}
+            <SheetSelect
+              label="物件種別"
               value={propertyType}
-              onChange={(e) => setPropertyType(e.target.value)}
+              onChange={setPropertyType}
+              options={PIN_PROPERTY_TYPE_OPTIONS}
               disabled={submitting}
-              className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-50 dark:disabled:bg-gray-800"
-            >
-              <option value="">選択してください</option>
-              {PROPERTY_TYPE_OPTIONS.filter((o) => !["building", "unit"].includes(o.value)).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              buttonClassName="w-full"
+              select={
+                <select
+                  value={propertyType}
+                  onChange={(e) => setPropertyType(e.target.value)}
+                  disabled={submitting}
+                  className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-50 dark:disabled:bg-gray-800"
+                >
+                  <option value="">選択してください</option>
+                  {PIN_PROPERTY_TYPE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
           </div>
 
           <div>
