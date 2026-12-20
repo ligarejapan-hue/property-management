@@ -61,6 +61,7 @@ const RoomsTab = dynamic(() => import("@/components/properties/rooms-tab"), { ss
 import CandidateList from "@/components/properties/candidate-list";
 import ActionBar, { usePropertyAction } from "@/components/properties/action-bar";
 import { MenuButton, type MenuItem } from "@/components/ui/menu-button";
+import { Tabs, tabPanelProps, type TabItem } from "@/components/ui/tabs";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { useSession } from "next-auth/react";
 import DmScenarioField from "@/components/properties/dm-scenario-field";
@@ -424,6 +425,26 @@ export default function PropertyDetailPage({
     initialPropertyTab(tabParam, tabs.map((t) => t.key)),
   );
   const [property, setProperty] = useState<ApiProperty | null>(null);
+  // 主タブ(画面の動きの改善 P1b M16: 共通の Tabs=下線が滑る・矢印キーで移れる)。所有者の数を見出しに添える。
+  const ownerCount = property?.propertyOwners.length ?? 0;
+  const tabItems = useMemo<TabItem<TabKey>[]>(
+    () =>
+      tabs.map((tab) => ({
+        key: tab.key,
+        label:
+          tab.key === "owner" && ownerCount > 0 ? (
+            <>
+              {tab.label}
+              <span className="ml-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-[10px] font-bold text-blue-700">
+                {ownerCount}
+              </span>
+            </>
+          ) : (
+            tab.label
+          ),
+      })),
+    [ownerCount],
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showEditForm, setShowEditForm] = useState(false);
@@ -1183,32 +1204,11 @@ export default function PropertyDetailPage({
       <BuildingLinkNotice outcome={buildingNotice} onClose={() => setBuildingNotice(null)} />
 
       {/* Tabs */}
-      <div className="mb-4 border-b border-gray-200 dark:border-gray-800">
-        <nav className="-mb-px flex gap-0 overflow-x-auto">
-          {tabs.map((tab) => (
-            // data-ui=raw: タブの見出し(下線で切り替える見た目・ボタンの形ではない)
-            <button data-ui="raw"
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                activeTab === tab.key
-                  ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
-                  : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-700 dark:hover:text-gray-200"
-              }`}
-            >
-              {tab.label}
-              {tab.key === "owner" && property.propertyOwners.length > 0 && (
-                <span className="ml-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-[10px] font-bold text-blue-700">
-                  {property.propertyOwners.length}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-      </div>
+      {/* 選んだタブの中身だけを作る=今までどおり */}
+      <Tabs tabs={tabItems} active={activeTab} onChange={setActiveTab} idBase="property-detail" scroll className="mb-4" />
 
       {/* Tab content */}
-      <div className="rounded-lg border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900">
+      <div {...tabPanelProps("property-detail", activeTab)} className="rounded-lg border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900">
         {activeTab === "basic" && (
           <BasicTab
             property={property}

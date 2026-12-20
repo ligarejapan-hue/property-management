@@ -166,7 +166,6 @@ describe("(⑪) タブ行の手書き禁止(ラチェット)", () => {
     const ALLOW = new Set([
       "src/components/ui/tabs.tsx", // 部品そのもの
       // 既存の大型・特殊タブ(順次移行待ち)。新規追加は不可。
-      "src/app/(dashboard)/properties/[id]/page.tsx", // 物件詳細の主タブ(件数バッジ+権限出し分けの大物)
       "src/app/(dashboard)/import/registry-pdf/page.tsx", // 取込方式の切替(ウィザード冒頭)
       "src/components/import/import-switcher.tsx", // 取込トップの方式切替
     ]);
@@ -182,6 +181,8 @@ describe("(⑪) タブ行の手書き禁止(ラチェット)", () => {
       "src/app/(dashboard)/admin/owners/correction/page.tsx",
       "src/components/owners/checks/postal-code-audit-panel.tsx",
       "src/components/owners/checks/display-name-audit-panel.tsx",
+      // 画面の動きの改善 P1b(M16・2026-12-20): 物件の詳細の主タブも Tabs へ(横に流す scroll 形)
+      "src/app/(dashboard)/properties/[id]/page.tsx",
     ]) {
       expect(
         readFileSync(join(process.cwd(), f), "utf8"),
@@ -196,6 +197,8 @@ describe("(⑪) タブ行の手書き禁止(ラチェット)", () => {
       "src/app/(dashboard)/admin/owners/correction/page.tsx",
       "src/components/owners/checks/postal-code-audit-panel.tsx",
       "src/components/owners/checks/display-name-audit-panel.tsx",
+      // 画面の動きの改善 P1b(M16・2026-12-20): 物件の詳細の主タブも Tabs へ(横に流す scroll 形)
+      "src/app/(dashboard)/properties/[id]/page.tsx",
     ]) {
       expect(
         readFileSync(join(process.cwd(), f), "utf8"),

@@ -12,6 +12,7 @@ import QuickJump from "./quick-jump";
 import { USE_MOCK } from "@/lib/api-client";
 import ScreenProtectionProvider from "@/components/screen-protection/screen-protection-provider";
 import RouteProgress from "./route-progress";
+import BackToTop from "./back-to-top";
 import { EASE_OUT_SOFT, MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
 import { locationKey } from "@/lib/ui/route-progress";
 
@@ -62,6 +63,8 @@ export default function DashboardLayout({
   // URL の ? 以降(タブへ飛ぶメニュー項目の現在地・@codex #784 P2)。読むのは下の SearchReporter
   // (useSearchParams は Suspense の中で使う=外枠ごと読み込み待ちにしない)。読むまでは空=前と同じ光り方。
   const [search, setSearch] = useState("");
+  // 縦に動く枠(画面の動きの改善 P1b M42: 下へ動かしたら「上へ戻る」を出す)。
+  const mainRef = useRef<HTMLElement>(null);
 
   // 受付の窓の「メイン画面で物件を開く」(target="pm-main")が、この窓に開くようにする。
   // 名前が空の窓だけ名乗る(受付の窓として開いた窓をメイン画面と呼ばない)。
@@ -130,12 +133,14 @@ export default function DashboardLayout({
            */}
           {/* pb-24(モバイルのみ): iOS Safari の下部ツールバーに最下部の
               コンテンツが隠れないよう、スクロール末尾に余白を確保する */}
-          <main className="flex-1 overflow-y-auto p-4 pb-24 lg:p-6 lg:pb-6">
+          <main ref={mainRef} className="flex-1 overflow-y-auto p-4 pb-24 lg:p-6 lg:pb-6 focus:outline-none">
             <PageSwap pathname={pathname}>{children}</PageSwap>
           </main>
         </div>
         {/* 画面の右下に浮かぶ「困ったらここ」(Ctrl+K でも開く・2026-11-26) */}
         <QuickJump userRole={userRole} currentPath={pathname ?? ""} />
+        {/* 画面の動きの改善 P1b(M42): 長い画面の「上へ戻る」(困ったらここ のすぐ上) */}
+        <BackToTop targetRef={mainRef} currentPath={pathname ?? ""} />
       </div>
     </ScreenProtectionProvider>
   );

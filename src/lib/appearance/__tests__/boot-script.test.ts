@@ -57,6 +57,16 @@ describe("appearanceBootScript", () => {
     expect(attrs.has("data-layout")).toBe(false);
   });
 
+  it("左のメニューをたたんだ印(この端末だけ・'mini' だけ)を、ログインの有無によらず html に付ける(P1b M51)", () => {
+    store.set("pm-sidebar", "mini");
+    run(appearanceBootScript({ theme: "auto", density: "normal", layout: "side" }));
+    expect(attrs.get("data-sidebar")).toBe("mini");
+    attrs.clear();
+    store.set("pm-sidebar", "weird");
+    run(appearanceBootScript(null));
+    expect(attrs.has("data-sidebar")).toBe(false);
+  });
+
   it("localStorage が使えない環境でも例外を出さない", () => {
     broken = true;
     expect(() => run(appearanceBootScript({ theme: "washi", density: "large", layout: "side" }))).not.toThrow();

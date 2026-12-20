@@ -19,6 +19,8 @@ export const MOTION_MS = {
   progressDone: 200,
   /** 上の細い線が 85% まで伸びる時間(--pm-dur-progress-run)。移り終わらなくてもこの先は伸びない。 */
   progressRun: 8000,
+  /** メニューが閉じる動き(--pm-dur-menu-out)。動き終わるまで中身を残す。 */
+  menuOut: 100,
 } as const;
 
 /** 移り終わったと知らせが来なくても、上の細い線を消すまで(押したのに移らなかったリンクなど)。 */
@@ -36,6 +38,7 @@ export const MOTION_CSS_VARS: Record<keyof typeof MOTION_MS, string> = {
   page: "--pm-dur-page",
   progressDone: "--pm-dur-progress-done",
   progressRun: "--pm-dur-progress-run",
+  menuOut: "--pm-dur-menu-out",
 };
 
 /** 端末で「視差効果を減らす」を選んでいるか(サーバーでの描画中は false)。 */
