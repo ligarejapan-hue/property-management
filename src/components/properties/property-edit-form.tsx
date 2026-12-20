@@ -1070,7 +1070,7 @@ export default function PropertyEditForm({
                             // 住所のユーザー直接編集だけ user-edit signal を立てる。
                             if (field.key === "address") setAddressEdited(true);
                             // 日本語入力で打っている途中は触らない(確定したときに付ける)。
-                            if (YEN_EDIT_KEYS.has(field.key) && (e.nativeEvent as InputEvent).isComposing !== true) applyGroupedDigits(e.target);
+                            if (YEN_EDIT_KEYS.has(field.key) && (e.nativeEvent as InputEvent).isComposing !== true) applyGroupedDigits(e.target, values[field.key], (e.nativeEvent as InputEvent).inputType);
                             handleChange(field.key, e.target.value);
                           }}
                           onCompositionEnd={YEN_EDIT_KEYS.has(field.key) ? (e) => {

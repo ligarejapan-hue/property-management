@@ -38,6 +38,28 @@ describe("M26 金額のカンマ", () => {
     expect(groupDigitsTyping("1,34", 2)).toEqual({ text: "134", caret: 1 });
   });
 
+  it("カンマの手前で Delete・直後で Backspace を押すと、隣の数字を消して進む(@codex)", () => {
+    // 「1|,234」で Delete → ブラウザはカンマだけ消して「1|234」 → 「2」も消して「134」
+    expect(groupDigitsTyping("1234", 1, "1,234", "deleteContentForward")).toEqual({ text: "134", caret: 1 });
+    // 「1,|234」で Backspace → ブラウザはカンマだけ消して「1|234」 → 「1」も消して「234」
+    expect(groupDigitsTyping("1234", 1, "1,234", "deleteContentBackward")).toEqual({ text: "234", caret: 0 });
+    // 大きい数: 「12,345|,678」で Delete → 「12,345,78」ではなく「1,234,578」
+    expect(groupDigitsTyping("12,345678", 6, "12,345,678", "deleteContentForward")).toEqual({ text: "1,234,578", caret: 7 });
+    // 続けて Delete で止まらない
+    let v = "1,234";
+    let c = 1;
+    for (const want of ["134", "14", "1"]) {
+      const after = v.slice(0, c) + v.slice(c + 1);
+      const r = groupDigitsTyping(after, c, v, "deleteContentForward")!;
+      expect(r.text).toBe(want);
+      v = r.text;
+      c = r.caret!;
+    }
+    // 数字を消したとき・打ったときは今までどおり
+    expect(groupDigitsTyping("124", 2, "1,234", "deleteContentBackward")).toEqual({ text: "124", caret: 2 });
+    expect(groupDigitsTyping("12345", 5, "1,234", "insertText")).toEqual({ text: "12,345", caret: 6 });
+  });
+
   it("付けたカンマのままでも、保存の読み取りは今までと同じ値", () => {
     for (const n of [0, 7, 999, 1000, 42800000, 123456789012]) {
       const t = groupDigitsTyping(String(n), null)!.text;
@@ -68,7 +90,7 @@ describe("M26 金額のカンマ", () => {
     expect(src).toContain('type={YEN_EDIT_KEYS.has(field.key) ? "text" : field.type}');
     expect(src).toContain('inputMode={YEN_EDIT_KEYS.has(field.key) ? "numeric" : undefined}');
     // 日本語入力で打っている途中は触らない
-    expect(src).toContain("(e.nativeEvent as InputEvent).isComposing !== true) applyGroupedDigits(e.target)");
+    expect(src).toContain("(e.nativeEvent as InputEvent).isComposing !== true) applyGroupedDigits(e.target, values[field.key], (e.nativeEvent as InputEvent).inputType)");
   });
 
   it("事業計画の「販売の取引の価格を使う」は読み取った値で比べる(カンマで食い違わない)", () => {

@@ -68,8 +68,8 @@ function YenTextInput({
   const [blamed, setBlamed] = useState(false);
   // 外から直った(「計算に戻す」・読み込み直し)ときも消えるよう、今の文字でも確かめる。
   const shown = blamed && invalid(value);
-  const accept = (el: HTMLInputElement, composing: boolean) => {
-    if (!composing) applyGroupedDigits(el);
+  const accept = (el: HTMLInputElement, composing: boolean, inputType?: string) => {
+    if (!composing) applyGroupedDigits(el, value, inputType);
     if (!invalid(el.value)) setBlamed(false);
     onText(el.value);
   };
@@ -79,7 +79,7 @@ function YenTextInput({
         inputMode="numeric"
         value={value}
         placeholder={placeholder}
-        onChange={(e) => accept(e.target, (e.nativeEvent as InputEvent).isComposing === true)}
+        onChange={(e) => accept(e.target, (e.nativeEvent as InputEvent).isComposing === true, (e.nativeEvent as InputEvent).inputType)}
         onCompositionEnd={(e) => accept(e.currentTarget, false)}
         onBlur={(e) => setBlamed(invalid(e.currentTarget.value))}
         aria-label={label}
