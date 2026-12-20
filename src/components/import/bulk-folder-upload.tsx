@@ -4,6 +4,8 @@ import { useCallback, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProgressRing } from "@/components/ui/progress-ring";
+import { useDoneTitle } from "@/hooks/use-done-title";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import {
   uploadRegistryPdfBulk,
@@ -63,6 +65,8 @@ export default function BulkFolderUpload({
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<BulkUploadSummary | null>(null);
   const [showExcluded, setShowExcluded] = useState(false);
+  // 画面の動きの改善 P1b(M45): 送り終わったらタブの題名を「（完了）…」に
+  useDoneTitle(uploading, summary !== null);
 
   // webkitdirectory は React の型に無いため callback ref で付与する。
   const folderRefCb = useCallback((el: HTMLInputElement | null) => {
@@ -293,23 +297,14 @@ export default function BulkFolderUpload({
       )}
 
       {(uploading || (sentCount > 0 && !summary)) && (
-        <div className="space-y-1">
-          <div
-            className="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-            role="progressbar"
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className="h-full bg-emerald-500 transition-all"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            送信 {sentCount} / {total}件（バッチ {batchDone} / {batchTotal}）
-          </p>
-        </div>
+        // 画面の動きの改善 P1b(M05): 件数付きの円(表示だけ=送り方・再開の仕組みは上のまま)
+        <ProgressRing
+          value={sentCount}
+          max={total}
+          label="謄本PDFの送信の進み具合"
+          tone="emerald"
+          caption={`${pct}%・バッチ ${batchDone} / ${batchTotal}`}
+        />
       )}
 
       {plan && plan.batches.length > 0 && !summary && (

@@ -16,6 +16,8 @@ import { Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
+import { ProgressRing } from "@/components/ui/progress-ring";
+import { useDoneTitle } from "@/hooks/use-done-title";
 import ReviewItem from "@/components/registry-owner-review/review-item";
 import {
   fetchRegistryOwnerReviewList,
@@ -48,7 +50,12 @@ export default function RegistryOwnerReviewPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [runCounts, setRunCounts] = useState<Record<string, number> | null>(null);
+  // 画面の動きの改善 P1b(M05): 比べ始めたときの「まだ比べていない」件数(円の全体)。
+  //   進んだ件数=始めの件数−今の残り(サーバーが返す remaining)。比べ方・止まる条件は下のまま。
+  const [runStart, setRunStart] = useState<number | null>(null);
   const stopRef = useRef(false);
+  // 画面の動きの改善 P1b(M45): 比べ終わったらタブの題名を「（完了）…」に(途中で失敗したときは付けない)
+  useDoneTitle(running, !running && runCounts !== null && errorMsg === null);
 
   const load = useCallback(async (nextOffset: number, nextSort: RegistryOwnerReviewSort = sort) => {
     setLoading(true);
@@ -85,6 +92,8 @@ export default function RegistryOwnerReviewPage() {
   const run = useCallback(async () => {
     if (!list) return;
     stopRef.current = false;
+    setRunStart(list.pending ?? 0);
+    setRunCounts(null);
     setRunning(true);
     setErrorMsg(null);
     const total: Record<string, number> = {};
@@ -152,6 +161,16 @@ export default function RegistryOwnerReviewPage() {
                 </Button>
               ) : null}
             </div>
+            {running && runStart !== null && runStart > 0 ? (
+              <div className="mt-3">
+                <ProgressRing
+                  value={runStart - (list.pending ?? 0)}
+                  max={runStart}
+                  label="謄本の名義を比べる進み具合"
+                  caption="謄本の名義を比べています"
+                />
+              </div>
+            ) : null}
             <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
               毎晩（日本時間 2〜5時）自動で少しずつ比べています（1晩2,000件まで）。急ぐときはこのボタンで今すぐ比べられます。添付済みの謄本を読むだけで、費用はかかりません。{list.runMax}件ずつ順番に比べます（100件で1分ほど）。この画面を開いたままにしてください。
             </p>

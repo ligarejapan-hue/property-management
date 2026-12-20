@@ -10,6 +10,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/ui/page-header";
+import { ProgressRing } from "@/components/ui/progress-ring";
+import { useDoneTitle } from "@/hooks/use-done-title";
 import { Button } from "@/components/ui/button";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -46,6 +48,11 @@ export default function RegistryBulkFetchProgressPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  // 画面の動きの改善 P1b(M45): 取得が終わったらタブの題名を「（完了）…」に(表示だけ・進め方には触らない)
+  useDoneTitle(
+    progress?.status === "pending" || progress?.status === "processing",
+    progress?.status === "completed",
+  );
   // 月の上限(2026-10-29)。今月の利用額を出す。1件終わるたびに取り直す(取得中の表示用)。
   const [usageReload, setUsageReload] = useState(0);
   const monthlyUsage = useRegistryMonthlyUsage(true, usageReload);
@@ -209,26 +216,14 @@ export default function RegistryBulkFetchProgressPage() {
         }
       />
 
-      {/* 進捗バー */}
+      {/* 進み具合(画面の動きの改善 P1b M05: 件数付きの円。表示だけ=1件ずつ進める・止まる条件は上のまま) */}
       <div className="mt-4">
-        <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400">
-          <span>
-            {finished} / {c.total} 件
-          </span>
-          <span>{pct}%</span>
-        </div>
-        <div
-          className="mt-1 h-3 w-full overflow-hidden rounded bg-gray-200 dark:bg-gray-700"
-          role="progressbar"
-          aria-valuenow={pct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <div
-            className="h-full bg-indigo-500 transition-all"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+        <ProgressRing
+          value={finished}
+          max={c.total}
+          label="謄本の取得の進み具合"
+          caption={`${pct}%・${statusText[progress.status] ?? progress.status}`}
+        />
       </div>
 
       {/* 月の上限(2026-10-29)。上限で止まったときは下の一時停止の帯に理由が出る。 */}

@@ -47,6 +47,8 @@ describe("時間の変数(:root の --pm-*)", () => {
       "--pm-dur-sidebar": "200ms",
       "--pm-dur-totop": "180ms",
       "--pm-dur-tab": "220ms",
+      // P1b-2: 進み具合の円(見本1-05)
+      "--pm-dur-ring": "200ms",
     };
     for (const [name, value] of Object.entries(expected)) {
       expect(rootBlock, name).toContain(`${name}: ${value};`);
@@ -97,6 +99,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/components/layout/sidebar.tsx",
     "src/components/layout/back-to-top.tsx",
     "src/hooks/use-remembered-open.ts",
+    // P1b-2
+    "src/components/ui/progress-ring.tsx",
+    "src/hooks/use-done-title.ts",
   ]) {
     it(f, () => {
       const src = read(f);

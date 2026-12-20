@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useDoneTitle } from "@/hooks/use-done-title";
 import { PageHeader } from "@/components/ui/page-header";
 import { FilterPanel } from "@/components/ui/filter-panel";
 import { Button } from "@/components/ui/button";
@@ -368,6 +369,10 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
   const [rpLoading, setRpLoading] = useState(false);
   // どちらのボタンの処理中か(ボタンの「処理中」の文言を押した側だけに出す。押せない状態は rpLoading のまま)
   const [rpBusy, setRpBusy] = useState<"preview" | "import" | null>(null);
+  // 画面の動きの改善 P1b(M45): 取り込みが終わったらタブの題名を「（完了）…」に(表示だけ)。
+  //   ⚠進み具合の円(M05)は出さない: 取り込みは1回の送信で、途中の件数が返らない(出すには API の変更が要る)。
+  useDoneTitle(roBusy === "import", roBusy === null && roResult !== null);
+  useDoneTitle(rpBusy === "import", rpBusy === null && rpResult !== null);
   const [rpError, setRpError] = useState<string | null>(null);
   const [rpDlFilter, setRpDlFilter] = useState<"marked" | "unmarked" | "all">(s0?.rp?.rpDlFilter ?? s0?.ro?.dlFilter ?? "marked");
   const [rpShinkiFilter, setRpShinkiFilter] = useState<"existing" | "new" | "all">(s0?.rp?.rpShinkiFilter ?? s0?.ro?.shinkiFilter ?? "existing");
