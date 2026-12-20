@@ -5,7 +5,8 @@ import { safeUuidV4 } from "@/lib/random-id";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { Button } from "@/components/ui/button";
 import { createDeskAgent, type AgentHit } from "@/lib/api-client";
-import { formatPhoneJp, isValidPhoneJp } from "@/lib/phone-format-jp";
+import { formatPhoneJp } from "@/lib/phone-format-jp";
+import { ContactCheck, type ContactInputProps } from "@/components/ui/contact-check";
 import { isAmbiguousSaveError, setFieldIfChanged, tokenForSubmit } from "@/lib/agent-inquiry/desk-form";
 import { useDeskAccess } from "./desk-access";
 
@@ -122,18 +123,35 @@ export function AgentCreateModal({
         {FIELDS.map(([k, label]) => (
           <label key={k} className="block text-sm">
             <span className="text-xs text-gray-500">{label}</span>
-            <input
-              value={v[k]}
-              onChange={(e) => set(k, e.target.value)}
-              onBlur={PHONE_KEYS.has(k) ? () => set(k, formatPhoneJp(v[k]).value) : undefined}
-              inputMode={PHONE_KEYS.has(k) ? "tel" : undefined}
-              className="mt-0.5 w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
-            />
-            {PHONE_KEYS.has(k) && v[k].trim() !== "" && !isValidPhoneJp(v[k]) && (
-              <span className="text-[11px] text-amber-700 dark:text-amber-300">
-                電話番号の桁をご確認ください(このままでも保存できます)
-              </span>
-            )}
+            {(() => {
+              const field = (check?: ContactInputProps) => (
+                <input
+                  value={v[k]}
+                  onChange={(e) => set(k, e.target.value)}
+                  {...check}
+                  inputMode={PHONE_KEYS.has(k) ? "tel" : undefined}
+                  className={`mt-0.5 w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900${check ? " pr-8" : ""}`}
+                />
+              );
+              // M24: 電話・FAX は桁、メールは形を確かめる。合えばチェック・違えば離れたときだけ知らせる。
+              //   電話は離れたときにハイフンを入れる(今までどおり・部品の onBlur に渡す)。
+              //   メールはサーバーも形の違うものを保存しない(validators の optEmail)=saveChecks。
+              if (PHONE_KEYS.has(k)) {
+                return (
+                  <ContactCheck kind="tel" value={v[k]} onBlur={() => set(k, formatPhoneJp(v[k]).value)}>
+                    {field}
+                  </ContactCheck>
+                );
+              }
+              if (k === "email") {
+                return (
+                  <ContactCheck kind="email" value={v[k]} saveChecks>
+                    {field}
+                  </ContactCheck>
+                );
+              }
+              return field();
+            })()}
           </label>
         ))}
         <a

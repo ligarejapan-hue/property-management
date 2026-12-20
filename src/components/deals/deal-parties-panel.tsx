@@ -5,6 +5,7 @@ import { Building2, Plus, Save, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, SelectBox, inputCls, optionsOf } from "./form-parts";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { DealSellerCandidates } from "./deal-seller-candidates";
 import { dealsApi, DealApiError, errorText, type DealOptions } from "@/lib/deals/client";
 import { EMPTY_PARTY_FORM, partyBodyFromForm, partyFormFromView, type PartyForm } from "@/lib/deals/forms";
@@ -154,7 +155,12 @@ export default function DealPartiesPanel({
               <input value={form.address} onChange={(e) => set("address", e.target.value)} maxLength={300} aria-label="住所" className={inputCls} />
             </Field>
             <Field label="連絡先">
-              <input value={form.phone} onChange={(e) => set("phone", e.target.value)} maxLength={50} aria-label="連絡先" className={inputCls} />
+              {/* M24: 桁が違えば離れたときだけ知らせる(保存は止めない)。 */}
+              <ContactCheck kind="tel" value={form.phone}>
+                {(check) => (
+                  <input value={form.phone} onChange={(e) => set("phone", e.target.value)} {...check} maxLength={50} aria-label="連絡先" className={`${inputCls} pr-8`} />
+                )}
+              </ContactCheck>
             </Field>
             <Field label="共有持分(分子)">
               <input inputMode="numeric" value={form.shareNum} onChange={(e) => set("shareNum", e.target.value)} aria-label="共有持分(分子)" className={inputCls} />

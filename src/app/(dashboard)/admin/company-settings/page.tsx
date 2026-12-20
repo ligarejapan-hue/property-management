@@ -9,6 +9,7 @@ import {
   type CompanyProfileSettings,
 } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { ContactCheck } from "@/components/ui/contact-check";
 
 const inputCls =
   "w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
@@ -123,13 +124,22 @@ export default function CompanySettingsPage() {
           <input value={license} onChange={(e) => setLicense(e.target.value)} maxLength={200} aria-label="宅建免許番号" className={inputCls} />
         </Field>
         <Field label="電話番号">
-          <input value={tel} onChange={(e) => setTel(e.target.value)} maxLength={50} aria-label="電話番号" className={inputCls} />
+          {/* M24: 桁が違えば離れたときだけ知らせる(保存は止めない)。 */}
+          <ContactCheck kind="tel" value={tel}>
+            {(check) => <input value={tel} onChange={(e) => setTel(e.target.value)} maxLength={50} aria-label="電話番号" {...check} className={`${inputCls} pr-8`} />}
+          </ContactCheck>
         </Field>
         <Field label="FAX番号">
-          <input value={fax} onChange={(e) => setFax(e.target.value)} maxLength={50} aria-label="FAX番号" className={inputCls} />
+          {/* M24: 桁が違えば離れたときだけ知らせる(保存は止めない)。 */}
+          <ContactCheck kind="tel" value={fax}>
+            {(check) => <input value={fax} onChange={(e) => setFax(e.target.value)} maxLength={50} aria-label="FAX番号" {...check} className={`${inputCls} pr-8`} />}
+          </ContactCheck>
         </Field>
         <Field label="メールアドレス">
-          <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} aria-label="メールアドレス" className={inputCls} />
+          {/* M24: 形が違えば離れたときだけ知らせる(サーバーは形を確かめない=保存は止めない)。 */}
+          <ContactCheck kind="email" value={email}>
+            {(check) => <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} aria-label="メールアドレス" {...check} className={`${inputCls} pr-8`} />}
+          </ContactCheck>
         </Field>
         <Field label="ホームページURL">
           <input value={hp} onChange={(e) => setHp(e.target.value)} maxLength={2000} aria-label="ホームページURL" className={inputCls} />

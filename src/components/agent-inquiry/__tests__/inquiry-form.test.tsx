@@ -80,9 +80,12 @@ describe("登録フォーム", () => {
     expect(html).toContain("東京都中野区中野2丁目");
     expect(html).toContain("この物件の広告の可否");
   });
-  it("携帯の桁が合わなければ知らせる(保存は止めない)", () => {
+  it("携帯とメールは形の確かめの部品で包む(P2 M24: 知らせは欄を離れたときだけ・保存は止めない)", () => {
     const s = deskFormReducer(EMPTY_DESK_FORM, { type: "contact", field: "contactMobile", value: "0901" });
-    expect(view({ state: s })).toContain("電話番号の桁をご確認ください(このままでも保存できます)");
+    const html = view({ state: s });
+    // 打っている間(離れる前)は責めない。知らせの文と決まりは src/lib/ui/contact-format.ts(p2-1b-contact.test が確かめる)。
+    expect(html).not.toContain("電話番号の桁をご確認ください");
+    expect(html.split("data-pm-check=").length - 1).toBe(2);
   });
 });
 

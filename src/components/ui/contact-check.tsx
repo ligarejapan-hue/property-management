@@ -69,7 +69,8 @@ export function ContactCheck({
   const checkOn = view.check;
   return (
     <>
-      <div className="relative">
+      {/* span で包む(<label> の中にも置けるように=業者の登録・詳細は欄を label で包む)。 */}
+      <span className="relative block">
         {children(props)}
         <span
           data-pm-check={checkOn ? "on" : "off"}
@@ -80,15 +81,15 @@ export function ContactCheck({
         >
           <Check className="h-4 w-4" />
         </span>
-      </div>
+      </span>
       {shown && (
-        <p
+        <span
           id={id}
           role={saveChecks ? "alert" : "status"}
-          className={`mt-0.5 text-[11px] ${saveChecks ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-300"}`}
+          className={`mt-0.5 block text-[11px] ${saveChecks ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-300"}`}
         >
           {contactFormatMessage(kind, saveChecks)}
-        </p>
+        </span>
       )}
     </>
   );
