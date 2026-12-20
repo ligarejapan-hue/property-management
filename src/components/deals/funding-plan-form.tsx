@@ -1,5 +1,6 @@
 "use client";
 
+import { ChangedValue } from "@/components/ui/changed-value";
 import { useEffect, useRef, useState } from "react";
 import { FileOutput, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -204,7 +205,7 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
               )}
               {calc && calc.purchase.loans.length > 0 && (
                 <p className="text-sm">
-                  月々の返済額: {calc.purchase.loans.map((l, i) => <b key={i} className="mr-3 tabular-nums">{`パターン${i + 1} ${yenText(l.monthly)}円`}</b>)}
+                  月々の返済額: {calc.purchase.loans.map((l, i) => <b key={i} className="mr-3 tabular-nums">{`パターン${i + 1} `}<ChangedValue value={l.monthly}>{`${yenText(l.monthly)}円`}</ChangedValue></b>)}
                 </p>
               )}
             </section>
