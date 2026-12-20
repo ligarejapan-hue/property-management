@@ -5,6 +5,8 @@ import { Send, Loader2, MessageCircle, CornerDownRight } from "lucide-react";
 import { fetchComments as apiFetchComments, postComment } from "@/lib/api-client";
 import { formatJaDateTime } from "@/lib/format-datetime";
 import { Button } from "@/components/ui/button";
+import { ExpandableText } from "@/components/ui/expandable-text";
+import { GrowTextarea } from "@/components/ui/grow-textarea";
 import Link from "next/link";
 
 /**
@@ -33,6 +35,9 @@ function CommentBody({ body }: { body: string }) {
     </>
   );
 }
+
+/** コメントの本文の上限(保存のときのサーバー=src/app/api/properties/[id]/comments/route.ts の max と同じ)。 */
+export const COMMENT_BODY_MAX = 2000;
 
 interface Author {
   id: string;
@@ -152,12 +157,15 @@ function CommentForm({
   return (
     <form onSubmit={handleSubmit}>
       <div className="flex gap-2">
-        <textarea
+        <GrowTextarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder={placeholder}
           rows={2}
-          className="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none resize-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+          max={COMMENT_BODY_MAX}
+          maxHeight={240}
+          wrapperClassName="flex-1"
+          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none resize-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
         />
         <div className="flex flex-col gap-1">
           <Button
@@ -206,9 +214,9 @@ function CommentItem({
           {formatJaDateTime(comment.createdAt)}
         </span>
       </div>
-      <p className="text-sm text-gray-700 whitespace-pre-wrap dark:text-gray-200">
+      <ExpandableText className="text-sm text-gray-700 whitespace-pre-wrap break-words dark:text-gray-200">
         <CommentBody body={comment.body} />
-      </p>
+      </ExpandableText>
       <Button
         variant="ghost"
         size="sm"
@@ -232,9 +240,9 @@ function CommentItem({
                   {formatJaDateTime(reply.createdAt)}
                 </span>
               </div>
-              <p className="text-sm text-gray-600 whitespace-pre-wrap dark:text-gray-300">
+              <ExpandableText className="text-sm text-gray-600 whitespace-pre-wrap break-words dark:text-gray-300">
                 <CommentBody body={reply.body} />
-              </p>
+              </ExpandableText>
             </div>
           ))}
         </div>

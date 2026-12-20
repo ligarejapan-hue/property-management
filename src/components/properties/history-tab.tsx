@@ -11,6 +11,7 @@ import {
 import { dmScenarioHistoryLabel } from "./dm-scenario-field-model";
 import { caseStatusHistoryLabel, historyChangerLabel } from "./history-tab-model";
 import { Button } from "@/components/ui/button";
+import { ExpandableText } from "@/components/ui/expandable-text";
 
 interface ChangeLogData {
   id: string;
@@ -268,20 +269,20 @@ export default function HistoryTab({
                     <td className="whitespace-nowrap px-3 py-2">
                       {changeFieldLabel(log.targetTable, log.fieldName)}
                     </td>
-                    <td className="px-3 py-2 max-w-[200px] truncate">
+                    <td className="px-3 py-2 max-w-[200px]">
                       {log.oldValue != null ? (
-                        <span className="rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400">
+                        <ExpandableText className="break-words"><span className="rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400">
                           {log.oldValue}
-                        </span>
+                        </span></ExpandableText>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 max-w-[200px] truncate">
+                    <td className="px-3 py-2 max-w-[200px]">
                       {log.newValue != null ? (
-                        <span className="rounded bg-green-50 px-1.5 py-0.5 text-xs text-green-700 dark:bg-green-500/10 dark:text-green-400">
+                        <ExpandableText className="break-words"><span className="rounded bg-green-50 px-1.5 py-0.5 text-xs text-green-700 dark:bg-green-500/10 dark:text-green-400">
                           {log.newValue}
-                        </span>
+                        </span></ExpandableText>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}

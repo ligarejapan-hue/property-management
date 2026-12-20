@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ModalShell } from "@/components/ui/modal-shell";
+import { GrowTextarea } from "@/components/ui/grow-textarea";
 import { SelectBox, inputCls } from "@/components/deals/form-parts";
 import { dealsApi, errorText } from "@/lib/deals/client";
 import { REQUEST_BLANK_LABELS, type RequestBlank } from "@/lib/deals/request-drafts/templates";
@@ -95,8 +96,10 @@ export function RequestDraftDialog({ dealId, itemId, itemLabel, onClose, onCopie
               />
             )}
             <RequestDraftBlanks blanks={draft.blanks} />
-            <textarea
-              ref={area} value={text} rows={16} aria-label="依頼文" className={inputCls}
+            {/* 画面の動きの改善 P2-3(M38): 文面に合わせて伸ばし、右下に文字数。
+                文面はサーバーへ送らない=上限は無い(「n文字」だけ)。 */}
+            <GrowTextarea
+              ref={area} value={text} rows={16} maxHeight={560} aria-label="依頼文" className={`${inputCls} resize-none`}
               onChange={(e) => setText(e.target.value)} onCopy={logCopy}
             />
             <p className="text-xs text-gray-500 dark:text-gray-400">システムからは送りません。コピーしたことは履歴に残りますが、文面は残りません。</p>

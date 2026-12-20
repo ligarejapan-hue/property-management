@@ -5,6 +5,7 @@ import { UnsavedMark } from "@/components/ui/unsaved-mark";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { X, Save, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { GrowTextarea } from "@/components/ui/grow-textarea";
 import {
   FieldErrorText,
   FieldShake,
@@ -1044,7 +1045,10 @@ export default function PropertyEditForm({
                         />
                       ) : field.type === "textarea" ? (
                         <FieldShake error={fieldErrorFor(fieldError, field.key)}>
-                        <textarea
+                        {/* 画面の動きの改善 P2-3(M38): 文章に合わせて伸ばし、右下に文字数。
+                            備考・建築備考はサーバーに上限が無い=「n文字」だけ(max を渡さない・maxLength も付けない)。
+                            伸びるので手で広げる取っ手は外す。 */}
+                        <GrowTextarea
                           value={values[field.key] ?? ""}
                           onChange={(e) =>
                             handleChange(field.key, e.target.value)
@@ -1052,7 +1056,8 @@ export default function PropertyEditForm({
                           aria-invalid={fieldError?.key === field.key ? true : undefined}
                           aria-describedby={fieldError?.key === field.key ? fieldErrorId(field.key) : undefined}
                           rows={3}
-                          className="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none resize-y"
+                          maxHeight={320}
+                          className="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none resize-none"
                         />
                         </FieldShake>
                       ) : (
