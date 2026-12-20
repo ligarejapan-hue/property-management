@@ -54,7 +54,8 @@ describe("物件一覧の画面", () => {
   });
 
   it("表の見出しに登録日がある", () => {
-    expect(page).toMatch(/>\s*登録日\s*</);
+    // 画面の動きの改善 P3-1(M23): 見出しは並び替えのボタン(SortHeader)の名前になった。
+    expect(page).toMatch(/>\s*登録日\s*<|<SortHeader label="登録日"/);
   });
 
   it("物件名を PC の表とスマホのカードの両方に出す", () => {
