@@ -71,7 +71,7 @@ export default function DealPaymentsPanel({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(justSaved);
   // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
-  const dirty = useChangedSinceMount(drafts);
+  const { dirty, markClean } = useChangedSinceMount(drafts);
   const selfText = formatBankAccount(selfAccount);
 
   const draftOf = (r: PaymentRow): Draft => drafts[r.key] ?? draftFromRow(r);
@@ -122,6 +122,7 @@ export default function DealPaymentsPanel({
     try {
       await dealsApi.update(deal.id, { version: deal.version, payments: paymentsForSave(deal.payments ?? {}, rows, entries) });
       setSaved(true);
+      markClean();
       await onSaved();
     } catch (e) {
       setError(conflictText(e));

@@ -35,7 +35,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
-  const dirty = useChangedSinceMount([leases, depositMode]);
+  const { dirty, markClean } = useChangedSinceMount([leases, depositMode]);
   const set = (i: number, patch: Partial<LeaseForm>) => setLeases((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const txt = (v: string) => (v.trim() === "" ? null : v);
   const monthly = leases.reduce((a, l) => a + num(l.rent) + num(l.commonFee) + num(l.parking) + num(l.other), 0);
@@ -54,6 +54,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
       await dealsApi.update(deal.id, {
         version: deal.version, leases: parsed.map((p) => p.value), settlementTerms: { ...deal.settlementTerms, depositMode },
       });
+      markClean();
       await onSaved();
     } catch (e) {
       setError(conflictText(e));

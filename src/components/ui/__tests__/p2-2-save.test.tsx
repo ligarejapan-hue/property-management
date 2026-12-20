@@ -20,7 +20,7 @@ import {
 import { MOTION_MS } from "@/lib/ui/motion";
 import { UnsavedMark } from "../unsaved-mark";
 import { PageHeader } from "../page-header";
-import { useChangedSinceMount } from "@/hooks/use-changed-since-mount";
+import { comparableSnapshot, useChangedSinceMount } from "@/hooks/use-changed-since-mount";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 
@@ -255,10 +255,14 @@ describe("配線", () => {
     // 鍵: 書きかけの行(本数が無い)も保存していない変更
     expect(read("src/components/deals/deal-keys-panel.tsx")).toContain('data-pm-dirty={dirty || incomplete ? "" : undefined}');
     // 変えたかを持っていなかったタブは、作ったときの中身と比べる(保存のあと作り直される)
-    expect(read("src/components/deals/deal-money-panel.tsx")).toContain("const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]) || badOverrides.length > 0;");
-    expect(read("src/components/deals/deal-settlement-panel.tsx")).toContain("const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]) || badOverrides.length > 0;");
-    expect(read("src/components/deals/deal-payments-panel.tsx")).toContain("const dirty = useChangedSinceMount(drafts);");
-    expect(read("src/components/deals/deal-oc-panel.tsx")).toContain("const dirty = useChangedSinceMount([leases, depositMode]);");
+    expect(read("src/components/deals/deal-money-panel.tsx")).toContain("const { dirty: changed, markClean } = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]);\n  const dirty = changed || badOverrides.length > 0;");
+    expect(read("src/components/deals/deal-settlement-panel.tsx")).toContain("const { dirty: changed, markClean } = useChangedSinceMount([terms, others, money, taxItems, overrides]);\n  const dirty = changed || badOverrides.length > 0;");
+    expect(read("src/components/deals/deal-payments-panel.tsx")).toContain("const { dirty, markClean } = useChangedSinceMount(drafts);");
+    expect(read("src/components/deals/deal-oc-panel.tsx")).toContain("const { dirty, markClean } = useChangedSinceMount([leases, depositMode]);");
+    // 保存できたら、そのときの中身を新しい基準に(保存した値が前と同じだと作り直されない・@codex P2)
+    for (const f of ["money", "settlement", "oc", "payments"]) {
+      expect(read(`src/components/deals/deal-${f}-panel.tsx`), f).toMatch(/markClean\(\);\n\s+await onSaved\(\);/);
+    }
     // 当事者: 開いた欄を、開いたときの中身と比べる(やめる・保存で閉じれば変更なし)
     const parties = read("src/components/deals/deal-parties-panel.tsx");
     expect(parties).toContain("const dirty = editing !== null && JSON.stringify(form) !== JSON.stringify(openedForm);");
@@ -267,9 +271,17 @@ describe("配線", () => {
 
   it("作ったときの中身と比べる部品: 最初の描画では変更なし", () => {
     function Probe({ v }: { v: unknown }) {
-      return <span>{useChangedSinceMount(v) ? "dirty" : "clean"}</span>;
+      return <span>{useChangedSinceMount(v).dirty ? "dirty" : "clean"}</span>;
     }
     expect(renderToStaticMarkup(<Probe v={{ a: 1 }} />)).toContain("clean");
+  });
+
+  it("金額はカンマ・全角をそろえて比べる(元の金額に戻したら変更なし・@codex P2)。数字だけでない文字はそのまま", () => {
+    expect(comparableSnapshot({ price: "30,000,000" })).toBe(comparableSnapshot({ price: "30000000" }));
+    expect(comparableSnapshot(["３０，０００"])).toBe(comparableSnapshot(["30000"]));
+    expect(comparableSnapshot({ price: "30,000,001" })).not.toBe(comparableSnapshot({ price: "30000000" }));
+    expect(comparableSnapshot({ name: "東京1,2" })).not.toBe(comparableSnapshot({ name: "東京12" }));
+    expect(comparableSnapshot({ v: "abc" })).not.toBe(comparableSnapshot({ v: "" }));
   });
 
   it("探す欄・選ぶ箱は保存しない=比べない", () => {
