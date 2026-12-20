@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { MAIN_WINDOW_NAME, windowNameFor } from "@/lib/agent-inquiry/main-view";
 import { useSession } from "next-auth/react";
@@ -11,6 +11,9 @@ import TopNav from "./top-nav";
 import QuickJump from "./quick-jump";
 import { USE_MOCK } from "@/lib/api-client";
 import ScreenProtectionProvider from "@/components/screen-protection/screen-protection-provider";
+import RouteProgress from "./route-progress";
+import { EASE_OUT_SOFT, MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
+import { locationKey } from "@/lib/ui/route-progress";
 
 /**
  * URL の ? 以降を外枠へ知らせるだけの部品(何も描かない)。画面の中でタブを切り替えたとき
@@ -22,6 +25,31 @@ function SearchReporter({ onChange }: { onChange: (search: string) => void }) {
     onChange(qs ? `?${qs}` : "");
   }, [qs, onChange]);
   return null;
+}
+
+/**
+ * 画面の動きの改善 P1a(M47): 画面(パス)が変わったら、中身をふわっと入れ替える(0.16秒)。
+ * - 作り直さない(key を変えない)=入力中の欄・控えの書き出しに影響しない。動かすのは見た目の濃さだけ。
+ * - ⚠transform(下から上がる動き)は使わない。動いている間、中の position:fixed の小窓
+ *   (物件の編集の窓など)がこの枠を基準に描かれてずれるため。
+ * - ? 以降だけの変化(タブの切り替え)では動かさない。視差効果を減らす人には動かさない。
+ * - 塗る前に動きを始める(useLayoutEffect)=新しい中身が一瞬そのまま見えてから消えるちらつきを出さない。
+ */
+function PageSwap({ pathname, children }: { pathname: string | null; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const lastPath = useRef(pathname);
+  useLayoutEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    const el = ref.current;
+    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.page, easing: EASE_OUT_SOFT });
+  }, [pathname]);
+  return (
+    <div ref={ref} className="mx-auto h-full w-full max-w-[1536px]">
+      {children}
+    </div>
+  );
 }
 
 export default function DashboardLayout({
@@ -84,6 +112,8 @@ export default function DashboardLayout({
   return (
     <ScreenProtectionProvider>
       <div className="flex h-screen overflow-hidden bg-page">
+        {/* 画面の動きの改善 P1a(M14): 画面を移るときの上の細い線 */}
+        <RouteProgress locationKey={locationKey(pathname, search)} />
         <Suspense fallback={null}>
           <SearchReporter onChange={setSearch} />
         </Suspense>
@@ -101,7 +131,7 @@ export default function DashboardLayout({
           {/* pb-24(モバイルのみ): iOS Safari の下部ツールバーに最下部の
               コンテンツが隠れないよう、スクロール末尾に余白を確保する */}
           <main className="flex-1 overflow-y-auto p-4 pb-24 lg:p-6 lg:pb-6">
-            <div className="mx-auto h-full w-full max-w-[1536px]">{children}</div>
+            <PageSwap pathname={pathname}>{children}</PageSwap>
           </main>
         </div>
         {/* 画面の右下に浮かぶ「困ったらここ」(Ctrl+K でも開く・2026-11-26) */}

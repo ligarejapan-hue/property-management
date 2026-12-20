@@ -115,7 +115,9 @@ function escapeForRegExp(value: string): string {
  * (renderToStaticMarkup は同一行内の隣接要素間に空白を挿入しない)。
  */
 function hasEditableInputFor(html: string, label: string): boolean {
-  const re = new RegExp(`<label[^>]*>${escapeForRegExp(label)}</label><input`);
+  // 画面の動きの改善 P1a(M03): 入力欄は「揺らす部品」(FieldShake)の外枠 div 1つに包まれる。
+  //   外枠は印の属性だけを持つ(読み取り専用ブロックの文字とは見分けられる)。
+  const re = new RegExp(`<label[^>]*>${escapeForRegExp(label)}</label>(?:<div(?: data-field-shake="on")?(?: class="[^"]*")?>)?<input`);
   return re.test(html);
 }
 

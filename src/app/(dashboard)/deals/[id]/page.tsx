@@ -2,9 +2,11 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, Calculator, Loader2, PanelRight } from "lucide-react";
+import { BarChart3, Calculator, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
+import { useNotices } from "@/components/notifications/notice-provider";
 import { Tabs, tabPanelProps } from "@/components/ui/tabs";
 import DealBasicPanel from "@/components/deals/deal-basic-panel";
 import DealMailboxPanel from "@/components/deals/deal-mailbox-panel";
@@ -84,6 +86,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   // 書類を発行したら照合を読み直す。
   const [issuedTick, setIssuedTick] = useState(0);
   const [docLinkTick, setDocLinkTick] = useState(0);
+  const { toast } = useNotices();
 
   /** 取引と計算は別々に読み直す。計算だけ失敗しても取引(版の番号)は新しくする(最終レビュー M-3)。 */
   const loadCalc = useCallback(async () => {
@@ -107,6 +110,19 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
     await loadCalc();
   }, [id, loadCalc]);
 
+  /**
+   * 画面の動きの改善 P1a(M02): タブの保存が終わったら右下に短く知らせる(4秒で消える)。
+   * 保存のあとパネルは作り直されるので、知らせは画面が持つ。⚠文に取引名・名前・住所は入れない。
+   * 基本タブはボタンが「保存しました」に変わる・お金の受け渡しタブは自分で「保存しました」を出すので使わない。
+   */
+  const savedThenReload = useCallback(
+    (what: string) => async () => {
+      toast({ tone: "green", icon: "check", title: `${what}を保存しました` });
+      await reload();
+    },
+    [toast, reload],
+  );
+
   useEffect(() => {
     dealsApi.get(id).then(setData).catch((e) => setError(errorText(e)));
     dealsApi.calc(id).then((c) => setCalc(c.calc)).catch((e) => setCalcError(`計算を読み込めませんでした: ${errorText(e)}`));
@@ -118,7 +134,19 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
     return error ? (
       <p className="p-6 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
     ) : (
-      <div className="flex items-center gap-2 p-6 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> 読み込み中…</div>
+      // 画面の動きの改善 P1a(M04): 読み込み中は、題名・照合・タブ・中身の形を先に出す。
+      <div className="mx-auto max-w-4xl space-y-5" data-testid="deal-detail-skeleton">
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+        <Skeleton className="h-20 w-full" />
+        <div className="flex gap-4 border-b border-gray-200 pb-2 dark:border-gray-800">
+          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-4 w-14" />)}
+        </div>
+        <SkeletonRows rows={6} label="取引を読み込み中" />
+      </div>
     );
   }
   const { deal } = data;
@@ -199,30 +227,30 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           <DealBasicPanel key={deal.id} deal={deal} canChangeStatus={data.canChangeStatus} canChangeAssignee={data.canChangeAssignee} canMoveCaseStatus={data.canMoveCaseStatus} users={users} kinds={options?.propertyKinds ?? []} onSaved={reload} onCaseStatusNotChanged={setCaseStatusNotChanged} />
         </div>
         <div hidden={tab !== "property"}>
-          <DealPropertyPanel key={k([deal.propertySnapshot, deal.assessments, deal.targetParcels, data.parcelOptions])} deal={deal} canOpenProperty={data.canOpenProperty} parcelOptions={data.parcelOptions ?? []} onSaved={reload} />
+          <DealPropertyPanel key={k([deal.propertySnapshot, deal.assessments, deal.targetParcels, data.parcelOptions])} deal={deal} canOpenProperty={data.canOpenProperty} parcelOptions={data.parcelOptions ?? []} onSaved={savedThenReload("物件")} />
           {/* 集合ポストの解除番号の確認欄(鍵受領書に載せる・2026-11-26 発注者)。 */}
           <div className="mt-6">
-            <DealMailboxPanel key={k([deal.mailbox])} deal={deal} onSaved={reload} />
+            <DealMailboxPanel key={k([deal.mailbox])} deal={deal} onSaved={savedThenReload("集合ポスト")} />
           </div>
           {/* 鍵の番号・種類と本数(鍵受領書の初めの値・2026-11-26 発注者)。 */}
           <div className="mt-6">
-            <DealKeysPanel key={k([deal.keys])} deal={deal} onSaved={reload} />
+            <DealKeysPanel key={k([deal.keys])} deal={deal} onSaved={savedThenReload("鍵")} />
           </div>
           {/* 宅配ボックスの有無と解錠方法(鍵受領書に載せる・2026-12-15 発注者)。 */}
           <div className="mt-6">
-            <DealDeliveryBoxPanel key={k([deal.deliveryBox])} deal={deal} onSaved={reload} />
+            <DealDeliveryBoxPanel key={k([deal.deliveryBox])} deal={deal} onSaved={savedThenReload("宅配ボックス")} />
           </div>
         </div>
         <div hidden={tab !== "parties"}>
-          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={reload} />
+          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={savedThenReload("当事者")} />
         </div>
         <div hidden={tab !== "money"}>
-          <DealMoneyPanel key={k([deal.price, deal.deposit, deal.taxRateBp, deal.costs, pickOverrides(deal.overrides, MONEY_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={reload}
+          <DealMoneyPanel key={k([deal.price, deal.deposit, deal.taxRateBp, deal.costs, pickOverrides(deal.overrides, MONEY_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("金額・費用")}
             // 横の編集を閉じたら読み直す(sideEditing が変わる)。
             property={propertyId ? { id: propertyId, revision: String(sideEditing), canEdit: data.canMoveCaseStatus, onEdit: editSaleTax } : null} />
         </div>
         <div hidden={tab !== "settlement"}>
-          <DealSettlementPanel key={k([{ ...deal.settlementTerms, depositMode: null }, pickOverrides(deal.overrides, SETTLEMENT_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={reload} />
+          <DealSettlementPanel key={k([{ ...deal.settlementTerms, depositMode: null }, pickOverrides(deal.overrides, SETTLEMENT_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("精算")} />
         </div>
         <div hidden={tab !== "payments"}>
           <DealPaymentsPanel
@@ -239,7 +267,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
         </div>
         {deal.hasOc && (
           <div hidden={tab !== "oc"}>
-            <DealOcPanel key={k([deal.leases, deal.settlementTerms.depositMode])} deal={deal} calc={calc} onSaved={reload} />
+            <DealOcPanel key={k([deal.leases, deal.settlementTerms.depositMode])} deal={deal} calc={calc} onSaved={savedThenReload("OC")} />
           </div>
         )}
         <div hidden={tab !== "documents"}>

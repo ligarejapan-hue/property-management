@@ -10,7 +10,9 @@
  * - Provider の外(テストの静的描画など)では何もしない既定値を返す。
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ToastStack, type ToastIcon, type ToastItem, type ToastTone } from "@/components/ui/toast-stack";
+import { ToastStack, type ToastIcon, type ToastItem, type ToastTone, type ToastUndo } from "@/components/ui/toast-stack";
+import { toastLifeMs } from "@/lib/ui/toast-life";
+import { MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
 import {
   NOTICE_SWITCH_KEY,
   addNotice,
@@ -68,6 +70,12 @@ export interface ToastInput {
   body?: string;
   /** 押すと該当の画面へ(段階2の「開く」)。 */
   action?: ReactNode;
+  /**
+   * 「取り消す」(画面の動きの改善 P1a・M02)。戻す窓口がある操作だけに付ける
+   * (書類の発行・謄本の取得・メールの送信など、戻せない操作には付けない)。
+   * ⚠title・body に所有者名・住所などを入れない。
+   */
+  undo?: ToastUndo;
 }
 
 interface NoticeContextValue {
@@ -118,6 +126,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   // ベルの中身はその端末の保存領域が正(他のタブの追加もそのまま映る)。
   const notices = useSyncExternalStore(subscribeNotices, readNoticeSnapshot, serverNoticeSnapshot);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  // ⚠今の一覧は toastsRef から読む(setState の更新関数の中で副作用を起こすと、開発時に2回走る)。
+  const toastsRef = useRef<ToastItem[]>([]);
   // 許可の状態はパネルを開いたときにしか描かない(サーバーとの描画差は出ない)。
   const [permission, setPermission] = useState<NotificationSupport>(() =>
     typeof window === "undefined" ? "unsupported" : notificationSupport(),
@@ -142,6 +152,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     };
     const markSwitched = () => {
       switchedRef.current = true;
+      toastsRef.current = [];
       setToasts([]);
     };
     // ほかのタブの後片付け(Service Worker の返事が無いときの直接の後片付けを含む)の合図。
@@ -174,10 +185,79 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // 画面の動きの改善 P1a(M02): 自動で消すトーストのタイマー(id ごと)。
+  const toastTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const commitToasts = useCallback((next: ToastItem[]) => {
+    toastsRef.current = next;
+    setToasts(next);
+  }, []);
+  const clearToastTimer = useCallback((id: string) => {
+    const t = toastTimersRef.current.get(id);
+    if (t !== undefined) {
+      clearTimeout(t);
+      toastTimersRef.current.delete(id);
+    }
+  }, []);
+  const removeToast = useCallback((id: string) => {
+    commitToasts(toastsRef.current.filter((t) => t.id !== id));
+  }, [commitToasts]);
+  /** 消える動きを見せてから外す(視差効果を減らす人にはすぐ外す)。 */
+  const dismissToast = useCallback((id: string) => {
+    clearToastTimer(id);
+    if (prefersReducedMotion()) {
+      removeToast(id);
+      return;
+    }
+    commitToasts(toastsRef.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
+    setTimeout(() => removeToast(id), MOTION_MS.toastOut);
+  }, [clearToastTimer, commitToasts, removeToast]);
+  const startToastTimer = useCallback((item: Pick<ToastItem, "id" | "tone" | "undo" | "action">) => {
+    const life = toastLifeMs(item);
+    if (life === null) return;
+    clearToastTimer(item.id);
+    toastTimersRef.current.set(item.id, setTimeout(() => {
+      toastTimersRef.current.delete(item.id);
+      dismissToast(item.id);
+    }, life));
+  }, [clearToastTimer, dismissToast]);
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+
   const toast = useCallback((input: ToastInput) => {
     if (switchedRef.current) return;
-    setToasts((prev) => [...prev.slice(-3), { id: newId(), ...input }]);
-  }, []);
+    const item: ToastItem = { id: newId(), ...input };
+    const prev = toastsRef.current;
+    // 4つまで。押し出したもののタイマーも止める。
+    const next = [...prev.filter((t) => !t.leaving).slice(-3), item];
+    for (const t of prev) if (!next.includes(t)) clearToastTimer(t.id);
+    commitToasts(next);
+    startToastTimer(item);
+  }, [clearToastTimer, commitToasts, startToastTimer]);
+
+  /** マウスを乗せている・中を選んでいる間は消さない。離れたら、また最初から数える。 */
+  const holdToast = useCallback((id: string, hold: boolean) => {
+    if (hold) {
+      clearToastTimer(id);
+      return;
+    }
+    const item = toastsRef.current.find((t) => t.id === id && !t.leaving);
+    if (item) startToastTimer(item);
+  }, [clearToastTimer, startToastTimer]);
+
+  const undoToast = useCallback((id: string) => {
+    const item = toastsRef.current.find((t) => t.id === id && !t.leaving);
+    if (!item?.undo) return;
+    const { onUndo } = item.undo;
+    // 押したら1回だけ戻す(閉じる前に二度押ししても2回は呼ばない)。
+    commitToasts(toastsRef.current.map((t) => (t.id === id ? { ...t, undo: undefined } : t)));
+    dismissToast(id);
+    onUndo();
+  }, [commitToasts, dismissToast]);
 
   const notify = useCallback((input: NotifyInput) => {
     // 後片付けを知らされたタブ(前の人のまま開いていた)からは何も書かない・出さない。
@@ -188,7 +268,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     //   (@codex #462 P1)。
     if (readSwitchMark() !== switchMarkRef.current) {
       switchedRef.current = true;
-      setToasts([]);
+      commitToasts([]);
       return;
     }
     if (input.bell !== false) {
@@ -218,7 +298,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
         void showOsNotification({ gen, title: input.title, body: input.body, tag: input.tag, url: input.url });
       }
     }
-  }, []);
+  }, [commitToasts]);
 
   const withdraw = useCallback((tag: string) => {
     // 後片付けを知らされたタブ(前の人のまま)からは閉じない。同じ tag の次の人の通知を
@@ -276,10 +356,6 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     void extendPushDevice(gen, isCancelled);
   }, [isCancelled]);
 
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
   const value = useMemo(
     () => ({ notify, toast, withdraw, notices, markAllRead, permission, requestPermission, push, setDeviceScope, extendPush }),
     [notify, toast, withdraw, notices, markAllRead, permission, requestPermission, push, setDeviceScope, extendPush],
@@ -288,7 +364,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   return (
     <NoticeContext.Provider value={value}>
       {children}
-      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} onUndo={undoToast} onHold={holdToast} />
     </NoticeContext.Provider>
   );
 }

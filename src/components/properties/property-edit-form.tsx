@@ -1,8 +1,18 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { X, Save, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  FieldErrorText,
+  FieldShake,
+  fieldErrorFor,
+  fieldErrorId,
+  nextFieldError,
+  type FieldErrorState,
+} from "@/components/ui/field-error";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { useNotices } from "@/components/notifications/notice-provider";
 import { USE_MOCK, fetchUsers, apiErrorCode, codeFromErrorBody } from "@/lib/api-client";
 import { occupancyOptionsFor, PROPERTY_TYPE_OPTIONS } from "@/lib/property-types";
 import { PROPERTY_BUSINESS_TYPE_OPTIONS } from "@/lib/property-business-type";
@@ -503,8 +513,16 @@ export default function PropertyEditForm({
   });
   // 住所補完の user-edit signal（Codex P2-G）。住所 input 直接編集時だけ true。
   const [addressEdited, setAddressEdited] = useState(false);
-  const [saving, setSaving] = useState(false);
+  // 画面の動きの改善 P1a(M01): 二度押しの守りと「保存中」。成功すると窓は閉じるので、
+  //   「保存しました」はトーストで知らせる(M02)。
+  const saveAction = useSaveAction();
+  const saving = saveAction.state === "saving";
+  const { toast } = useNotices();
   const [error, setError] = useState<string | null>(null);
+  // 画面の動きの改善 P1a(M03): どの欄の間違いか(その欄を揺らし、すぐ下に理由を出す)。
+  const [fieldError, setFieldError] = useState<FieldErrorState | null>(null);
+  // 欄を探す範囲(取引の詳細の横の欄など、ほかの部品の同じ印を拾わない)。
+  const formRootRef = useRef<HTMLDivElement>(null);
   const [users, setUsers] = useState<AssigneeOption[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   // 物件名から棟へつなぐ選び方(区分マンションのときだけ)。⚠auto のときは送らない
@@ -572,6 +590,9 @@ export default function PropertyEditForm({
       property.id,
       property.version,
     );
+    // 前からある作り(開いたとき・控えを捨てたときに1回だけ欄を組み直す)。画面の動きの改善 P1a で保存の
+    // try/finally を外したため、この確かめが部品の中まで届くようになった(動きは変えていない)。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setValues(merged.values);
     setClearableKeys(
       new Set(
@@ -628,6 +649,8 @@ export default function PropertyEditForm({
 
   useEffect(() => {
     let cancelled = false;
+    // 前からある作り(担当者の一覧を読み始めた印)。上の setValues と同じ理由で確かめを外す。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setUsersLoading(true);
     fetchUsers()
       .then((res) => {
@@ -649,6 +672,8 @@ export default function PropertyEditForm({
   }, []);
 
   const handleChange = (key: string, value: string) => {
+    // 間違いを示している欄を直し始めたら、印を外す。
+    setFieldError((fe) => (fe && fe.key === key ? null : fe));
     setValues((prev) => {
       const next = { ...prev, [key]: value };
       // ⚠種別を対象外へ変えたら物件名を**その場で消す**(新規登録フォームと同じ)。
@@ -668,7 +693,25 @@ export default function PropertyEditForm({
     }
   };
 
-  const handleSave = async () => {
+  /** 入力の間違いを欄に示す(その欄へ動かし、揺らして、すぐ下に理由を出す)。 */
+  const showFieldError = (key: string, message: string) => {
+    setError(null);
+    setFieldError((prev) => nextFieldError(prev, key, message));
+    const root = formRootRef.current?.querySelector(`[data-field-key="${key}"]`);
+    root?.scrollIntoView({ block: "center" });
+    root?.querySelector<HTMLElement>("input:not([readonly]), textarea, select")?.focus({ preventScroll: true });
+  };
+
+  // ⚠二度押しの守りは useSaveAction(走っている間の2回目は何もしない)。
+  //   確かめ(入力の間違い・棟の付け替えの確認)は送る前に済ませる=その間は「保存中」にしない。
+  const handleSave = () => {
+    if (saving) return;
+    if (!checkBeforeSave()) return;
+    void saveAction.run(sendSave);
+  };
+
+  /** 保存の前の確かめ。止めたら false。 */
+  const checkBeforeSave = (): boolean => {
     // 上限超過は保存前に止める (入力欄では打ち切っていないため)。
     // ⚠API も 422 で弾くが、どの項目かを画面で示すほうが直しやすい。
     // ⚠**いま表示している項目だけ**を見る。隠れている項目を理由に止めると、
@@ -679,10 +722,11 @@ export default function PropertyEditForm({
         isOverMaxLength(f, values[f.key]),
     );
     if (tooLong) {
-      setError(
+      showFieldError(
+        tooLong.key,
         `${tooLong.label}は${tooLong.maxLength}文字以内で入力してください（前後の空白は数えません）`,
       );
-      return;
+      return false;
     }
     // 円の欄は1円単位の整数だけ(保存は万円の小数4桁)。
     const badYen = allFields.find(
@@ -693,14 +737,14 @@ export default function PropertyEditForm({
         parseYenText(values[f.key]) === null,
     );
     if (badYen) {
-      setError(`${badYen.label.replace(/\(円\)$/, "")}は1円単位の数字で入力してください`);
-      return;
+      showFieldError(badYen.key, `${badYen.label.replace(/\(円\)$/, "")}は1円単位の数字で入力してください`);
+      return false;
     }
     // ほかの土地・建物は、地番・家屋番号が空の行を残したまま保存しない(どの筆か分からない)。
     const parcelsField = allFields.find((f) => f.type === "parcels");
     if (parcelsField && isFieldVisible(parcelsField, values, clearableKeys) && parcelRowsOf(values.extraParcels).some((r) => !r.number.trim())) {
-      setError("ほかの土地・建物の地番・家屋番号を入れてください(要らない行は消してください)");
-      return;
+      showFieldError(parcelsField.key, "ほかの土地・建物の地番・家屋番号を入れてください(要らない行は消してください)");
+      return false;
     }
     // 棟につながっている区分で物件名を変えた/棟を選び直したら、付け替え(外す)を確かめる(D4)。
     const isUnit = (values.propertyType ?? property.propertyType) === "apartment_unit";
@@ -709,7 +753,7 @@ export default function PropertyEditForm({
       const msg = nameChanged || buildingChoice.kind !== "auto"
         ? relinkConfirmMessage(property.building ?? null, values.buildingName ?? "", buildingChoice)
         : null;
-      if (msg && !window.confirm(msg)) return;
+      if (msg && !window.confirm(msg)) return false;
     } else {
       // 棟につながっている物件の種別を区分マンション以外へ変えたら、棟から外れることを確かめる。
       const typeMsg = typeChangeUnlinkConfirmMessage(
@@ -717,10 +761,16 @@ export default function PropertyEditForm({
         property.propertyType,
         values.propertyType ?? property.propertyType,
       );
-      if (typeMsg && !window.confirm(typeMsg)) return;
+      if (typeMsg && !window.confirm(typeMsg)) return false;
     }
-    setSaving(true);
+    return true;
+  };
+
+  /** 送る。成功したら true(このときだけトーストを出す)。 */
+  const sendSave = async (): Promise<boolean> => {
+    const isUnit = (values.propertyType ?? property.propertyType) === "apartment_unit";
     setError(null);
+    setFieldError(null);
 
     try {
       // Build update payload — 変更した項目だけ送る(PATCH)。既存の(CSV取込等で入った)不正値が残る項目を、
@@ -757,7 +807,7 @@ export default function PropertyEditForm({
         editDraft.close();
         void lock.release();
         onSaved();
-        return;
+        return true;
       }
 
       // ⚠ヘッダは必ず buildPropertySaveInit(→ editLockHeaders) を通す(手組みしない)。
@@ -783,6 +833,9 @@ export default function PropertyEditForm({
       editDraft.close();
       void lock.release();
       onSaved({ buildingLink: saved?.buildingLink ?? null });
+      // 窓は閉じるので、結果は右下のトーストで知らせる(成功は4秒で消える)。⚠物件名・住所は入れない。
+      toast({ tone: "green", icon: "check", title: "物件情報を保存しました" });
+      return true;
     } catch (err) {
       // ⚠コードの写像(期限切れ・強制解除・他の人が取った 等)はTask2の純関数に任せる。
       //   ここでは封筒から読んだコードをそのまま渡すだけ。
@@ -799,12 +852,11 @@ export default function PropertyEditForm({
         showComposedEditLockedMessage("property", property.id, message, setError, (holder) =>
           lock.noteSaveErrorHolder(holder.holderName, holder.since),
         );
-        return;
+        return false;
       }
       // 版の行き違い(ほかの保存・自動取得が先に入った)。入力は控えに残っているので、戻り方を添える(2026-11-15)。
       setError(code === "VERSION_CONFLICT" ? `${message}${VERSION_CONFLICT_HINT}` : message);
-    } finally {
-      setSaving(false);
+      return false;
     }
   };
 
@@ -826,6 +878,7 @@ export default function PropertyEditForm({
   return (
     <div className={embedded ? "" : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 py-8"}>
       <div
+        ref={formRootRef}
         className={embedded ? "w-full bg-white dark:bg-gray-900" : "mx-4 w-full max-w-3xl rounded-lg bg-white dark:bg-gray-900 shadow-xl"}
         onClick={(e) => e.stopPropagation()}
         // ⚠入力・キー・ポインタの一番外側でnoteActivityを呼ぶ(期限切れの取り直しの
@@ -898,9 +951,12 @@ export default function PropertyEditForm({
                   .map(
                   (field) => field.type === "parcels" ? (
                     <div key={field.key} data-field-key={field.key} className="md:col-span-2">
-                      <ExtraParcelsEditor
-                        value={values[field.key]} onChange={(v) => handleChange(field.key, v)}
-                      />
+                      <FieldShake error={fieldErrorFor(fieldError, field.key)}>
+                        <ExtraParcelsEditor
+                          value={values[field.key]} onChange={(v) => handleChange(field.key, v)}
+                        />
+                      </FieldShake>
+                      <FieldErrorText id={fieldErrorId(field.key)} error={fieldErrorFor(fieldError, field.key)} />
                     </div>
                   ) : (
                     <div
@@ -985,15 +1041,20 @@ export default function PropertyEditForm({
                           inputClassName="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                         />
                       ) : field.type === "textarea" ? (
+                        <FieldShake error={fieldErrorFor(fieldError, field.key)}>
                         <textarea
                           value={values[field.key] ?? ""}
                           onChange={(e) =>
                             handleChange(field.key, e.target.value)
                           }
+                          aria-invalid={fieldError?.key === field.key ? true : undefined}
+                          aria-describedby={fieldError?.key === field.key ? fieldErrorId(field.key) : undefined}
                           rows={3}
                           className="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none resize-y"
                         />
+                        </FieldShake>
                       ) : (
+                        <FieldShake error={fieldErrorFor(fieldError, field.key)}>
                         <input
                           type={field.type}
                           // ⚠**maxLength は使わない** (@codex #354 P2)。生の文字数で
@@ -1007,9 +1068,14 @@ export default function PropertyEditForm({
                             handleChange(field.key, e.target.value);
                           }}
                           step={field.type === "number" ? "any" : undefined}
+                          aria-invalid={fieldError?.key === field.key ? true : undefined}
+                          aria-describedby={fieldError?.key === field.key ? fieldErrorId(field.key) : undefined}
                           className="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                         />
+                        </FieldShake>
                       )}
+                      {/* 画面の動きの改善 P1a(M03): 保存を押して止めた理由を、この欄のすぐ下に出す。 */}
+                      <FieldErrorText id={fieldErrorId(field.key)} error={fieldErrorFor(fieldError, field.key)} />
                       {/* 上限のある項目の超過を、打ち終える前に伝える。
                           ⚠数える前に trim する (前後の空白で弾かない)。 */}
                       {/* 円の欄は、どう読んだかを下に出す(万円のつもりで打っていないか)。 */}
@@ -1018,7 +1084,7 @@ export default function PropertyEditForm({
                           ＝{formatYenText(values[field.key])}
                         </p>
                       )}
-                      {isOverMaxLength(field, values[field.key]) && (
+                      {isOverMaxLength(field, values[field.key]) && fieldError?.key !== field.key && (
                         <p
                           role="status"
                           data-testid={`edit-too-long-${field.key}`}
@@ -1107,7 +1173,7 @@ export default function PropertyEditForm({
               })
             }
             loading={saving}
-            loadingLabel="保存"
+            loadingLabel="保存中"
           >
             <Save className="h-4 w-4" />
             保存

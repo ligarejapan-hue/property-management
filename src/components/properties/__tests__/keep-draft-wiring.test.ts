@@ -84,7 +84,7 @@ describe("物件の編集の小窓: 作業中の入力を消さない", () => {
   const src = read("src/components/properties/property-edit-form.tsx");
   it("開いた時点の控えを読み、[property] の初期化のあとに重ねる", () => {
     expect(src).toMatch(/useRestoredDraft\(editDraftKey, parsePropertyEditDraft\)/);
-    expect(src).toMatch(/const merged = mergeDraftIntoInitial\(\s*initial,\s*draftDiscarded \? null : restored\?\.data \?\? null,\s*property\.id,\s*property\.version,?\s*\);\n\s*setValues\(merged\.values\);/);
+    expect(src).toMatch(/const merged = mergeDraftIntoInitial\(\s*initial,\s*draftDiscarded \? null : restored\?\.data \?\? null,\s*property\.id,\s*property\.version,?\s*\);\n(?:\s*\/\/[^\n]*\n)*\s*setValues\(merged\.values\);/);
     expect(src).toMatch(/\}, \[property, restored, draftDiscarded\]\);/);
   });
   it("変えた欄だけを控える(版つき)", () => {
@@ -96,7 +96,8 @@ describe("物件の編集の小窓: 作業中の入力を消さない", () => {
     expect(src).toMatch(/editDraft\.close\(\);\n\s*void lock\.release\(\);\n\s*onSaved\(/);
   });
   it("お試し(モック)の保存でも控えを消してから onSaved", () => {
-    expect(src).toMatch(/if \(USE_MOCK\) \{[\s\S]*?editDraft\.close\(\);\n\s*void lock\.release\(\);\n\s*onSaved\(\);\n\s*return;/);
+    // 画面の動きの改善 P1a: 保存の関数は成功を true で返す(「保存中→保存しました」の判断に使う)。
+    expect(src).toMatch(/if \(USE_MOCK\) \{[\s\S]*?editDraft\.close\(\);\n\s*void lock\.release\(\);\n\s*onSaved\(\);\n\s*return true;/);
   });
   it("キャンセルで控えを消す", () => {
     expect(src).toMatch(/const handleClose = \(\) => \{\n\s*editDraft\.close\(\);\n\s*void lock\.release\(\);\n\s*onClose\(\);/);

@@ -103,11 +103,97 @@
  */
 @theme {
   --ease-out-soft: cubic-bezier(.2, .8, .2, 1);
-  --animate-pm-dialog-in: pm-dialog-in 220ms var(--ease-out-soft);
-  --animate-pm-backdrop-in: pm-backdrop-in 220ms var(--ease-out-soft);
-  --animate-pm-toast-in: pm-toast-in 220ms var(--ease-out-soft);
+  --ease-pm-exit: cubic-bezier(.4, 0, 1, 1);
+  --animate-pm-dialog-in: pm-dialog-in var(--pm-dur-dialog-in) var(--ease-out-soft);
+  --animate-pm-backdrop-in: pm-backdrop-in var(--pm-dur-dialog-in) var(--ease-out-soft);
+  --animate-pm-toast-in: pm-toast-in var(--pm-dur-toast-in) var(--ease-out-soft);
+  --animate-pm-toast-out: pm-toast-out var(--pm-dur-toast-out) var(--ease-pm-exit) forwards;
   --animate-pm-pop: pm-pop 300ms var(--ease-out-soft);
   --animate-pm-shimmer: pm-shimmer 1.4s linear infinite;
+  --animate-pm-shake: pm-shake var(--pm-dur-shake) var(--ease-out-soft);
+}
+
+/*
+ * 画面の動きの改善 P1a(2026-12-20・docs/ui-motion/plan.md §1.2): 動きの時間はここ1か所。
+ * 画面のファイルに 150ms などの数字を直接書かない。JavaScript でも使う値(トーストの寿命・
+ * 「保存しました」の時間・画面の入れ替え)は src/lib/ui/motion.ts にも同じ値を置き、
+ * src/app/__tests__/ui-motion-tokens.test.ts で両方が同じかを確かめる。
+ * ⚠@theme に置くと使っていない変数は出力されないため、時間は :root に置く。
+ * 消えるときは出るときより速くする。
+ */
+:root {
+  --pm-dur-press: 120ms;
+  --pm-dur-hover: 150ms;
+  --pm-dur-toggle: 160ms;
+  --pm-dur-page: 160ms;
+  --pm-dur-menu-in: 150ms;
+  --pm-dur-menu-out: 100ms;
+  --pm-dur-dialog-in: 200ms;
+  --pm-dur-dialog-out: 120ms;
+  --pm-dur-toast-in: 220ms;
+  --pm-dur-toast-out: 150ms;
+  --pm-toast-life: 4000ms;
+  --pm-undo-life: 5000ms;
+  --pm-done-life: 1200ms;
+  --pm-dur-panel: 250ms;
+  --pm-dur-reorder: 260ms;
+  --pm-dur-flash: 1200ms;
+  --pm-dur-count: 500ms;
+  --pm-dur-grow: 420ms;
+  --pm-stagger: 40ms;
+  --pm-dur-shake: 280ms;
+  --pm-shake-distance: 6px;
+  --pm-dur-check: 200ms;
+  --pm-copied-life: 1200ms;
+  --pm-dur-progress-done: 200ms;
+  --pm-dur-progress-run: 8000ms;
+}
+
+/*
+ * 画面の動きの改善 P1a(M14): 画面を移るときの上の細い線(src/components/layout/route-progress.tsx)。
+ * 押すとすぐ伸び始め(85% で止まる)、移り終わったら伸びきって消える。
+ * 視差効果を減らす人には、伸びる動きを出さずに薄い線を出すだけにする(知らせは残す)。
+ */
+.pm-route-progress {
+  height: 2px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: var(--color-indigo-500);
+}
+.pm-route-progress[data-phase="running"] {
+  animation: pm-progress-run var(--pm-dur-progress-run) cubic-bezier(.1, .6, .2, 1) forwards;
+}
+.pm-route-progress[data-phase="done"] {
+  animation: pm-progress-done var(--pm-dur-progress-done) var(--ease-pm-exit) forwards;
+}
+@keyframes pm-progress-run {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.85);
+  }
+}
+@keyframes pm-progress-done {
+  from {
+    transform: scaleX(0.85);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pm-route-progress[data-phase="running"] {
+    animation: none;
+    transform: scaleX(1);
+    opacity: 0.6;
+  }
+  .pm-route-progress[data-phase="done"] {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 /*
@@ -570,6 +656,38 @@ body {
   }
 }
 
+/* 画面の動きの改善 P1a: トーストが消えるとき(出るときより速く・少し下へ)。 */
+@keyframes pm-toast-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* 画面の動きの改善 P1a(M03): 入力の間違いの欄を左右に小さく揺らす(左右 6px 以内・視差効果を減らす人には出さない)。 */
+@keyframes pm-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(calc(var(--pm-shake-distance) * -1));
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
 @keyframes pm-dialog-in {
   from {
     opacity: 0;
@@ -617,7 +735,7 @@ body {
 @layer base {
   :where(button):not(:where([aria-pressed], [data-motion="off"], [data-motion="off"] *)) {
     transition-property: color, background-color, border-color;
-    transition-duration: 180ms;
+    transition-duration: var(--pm-dur-hover);
     transition-timing-function: var(--ease-out-soft);
   }
   :where(button):focus-visible {
@@ -627,7 +745,7 @@ body {
   @media (prefers-reduced-motion: no-preference) {
     :where(button):not(:where([aria-pressed], [data-motion="off"], [data-motion="off"] *)) {
       transition-property: color, background-color, border-color, box-shadow, scale;
-      transition-duration: 180ms, 180ms, 180ms, 180ms, 120ms;
+      transition-duration: var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-hover), var(--pm-dur-press);
     }
     :where(button):not(:where(:disabled, [aria-disabled="true"], [aria-pressed], [data-motion="off"], [data-motion="off"] *)):active {
       scale: 0.97;

@@ -12,8 +12,37 @@ import { BellButton, NotificationPanel, type NotificationPanelItem } from "../no
 const noop = () => {};
 
 describe("ToastStack", () => {
-  it("0件なら何も出さない", () => {
-    expect(renderToStaticMarkup(createElement(ToastStack, { toasts: [], onDismiss: noop }))).toBe("");
+  // 画面の動きの改善 P1a(M02): 読み上げの枠は知らせが無いときも置く(あとから足した枠は読み上げられないことがある)。
+  it("0件なら読み上げの枠だけを置き、知らせは出さない", () => {
+    const out = renderToStaticMarkup(createElement(ToastStack, { toasts: [], onDismiss: noop }));
+    expect(out).toContain('aria-live="polite"');
+    expect(out).not.toContain('role="status"');
+  });
+
+  it("「取り消す」は undo があり onUndo を渡したときだけ。消える途中は消える動き", () => {
+    const withUndo = renderToStaticMarkup(
+      createElement(ToastStack, {
+        toasts: [{ id: "1", tone: "green", icon: "check", title: "消しました", undo: { onUndo: noop } }],
+        onDismiss: noop,
+        onUndo: noop,
+      }),
+    );
+    expect(withUndo).toContain(">取り消す<");
+    const noHandler = renderToStaticMarkup(
+      createElement(ToastStack, {
+        toasts: [{ id: "1", tone: "green", icon: "check", title: "消しました", undo: { onUndo: noop } }],
+        onDismiss: noop,
+      }),
+    );
+    expect(noHandler).not.toContain("取り消す");
+    const leaving = renderToStaticMarkup(
+      createElement(ToastStack, {
+        toasts: [{ id: "1", tone: "green", icon: "check", title: "保存しました", leaving: true }],
+        onDismiss: noop,
+      }),
+    );
+    expect(leaving).toContain("animate-pm-toast-out motion-reduce:animate-none");
+    expect(leaving).not.toContain("animate-pm-toast-in");
   });
 
   it("右下(PC)・下に全幅(スマホ)、色帯・閉じるボタン・motion-reduce を持つ", () => {

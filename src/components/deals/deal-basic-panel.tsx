@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { Field, SelectBox, inputCls, optionsOf } from "./form-parts";
 import { DealBrokerSearch } from "./deal-broker-search";
 import { DealPlaceField, DealPlaceSaveNotice, revealPlaceBlock } from "./deal-place-field";
@@ -32,7 +33,9 @@ export default function DealBasicPanel({
     setForm((f) => rebaseBasicForm(f, base.form, fresh));
     setBase({ key: freshKey, form: fresh });
   }
-  const [saving, setSaving] = useState(false);
+  // 画面の動きの改善 P1a(M01): 押した瞬間に「保存中」・終わったら「保存しました」。走っている間の2回目は何もしない。
+  const saveAction = useSaveAction();
+  const saving = saveAction.state === "saving";
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const set = <K extends keyof BasicForm>(k: K, v: BasicForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const userOptions = users.map((u) => ({ value: u.id, label: u.name }));
@@ -46,27 +49,28 @@ export default function DealBasicPanel({
   ]);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const save = async () => {
+  const save = () => {
     if (saving) return;
     if (blocks.length > 0) {
       revealPlaceBlock(rootRef.current, blocks[0]);
       return;
     }
     if (!dirty) return;
-    setSaving(true);
-    setMessage(null);
-    try {
-      const res = await dealsApi.update(deal.id, { version: deal.version, ...patch });
-      onCaseStatusNotChanged(res.caseStatusNotChanged === true);
-      await onSaved();
-    } catch (e) {
-      const text = e instanceof DealApiError && e.code === "VERSION_CONFLICT"
-        ? "ほかの人が先に更新しました。画面を読み込み直してから、もう一度入力してください。"
-        : errorText(e);
-      setMessage({ kind: "err", text });
-    } finally {
-      setSaving(false);
-    }
+    void saveAction.run(async () => {
+      setMessage(null);
+      try {
+        const res = await dealsApi.update(deal.id, { version: deal.version, ...patch });
+        onCaseStatusNotChanged(res.caseStatusNotChanged === true);
+        await onSaved();
+        return true;
+      } catch (e) {
+        const text = e instanceof DealApiError && e.code === "VERSION_CONFLICT"
+          ? "ほかの人が先に更新しました。画面を読み込み直してから、もう一度入力してください。"
+          : errorText(e);
+        setMessage({ kind: "err", text });
+        return false;
+      }
+    });
   };
 
   const staff = (k: "assigneeId" | "licensedAgentId" | "salesStaffId" | "opsStaffId", label: string) => (
@@ -136,7 +140,15 @@ export default function DealBasicPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={save} disabled={saving || (!dirty && blocks.length === 0)} loading={saving} loadingLabel="保存中">
+        <Button
+          onClick={save}
+          // 「保存しました」の間は押せる見た目のまま(変えていないので押しても何もしない)。
+          disabled={saving || (!dirty && blocks.length === 0 && saveAction.state !== "done")}
+          loading={saving}
+          loadingLabel="保存中"
+          done={saveAction.state === "done"}
+          doneLabel="保存しました"
+        >
           <Save className="h-4 w-4" />
           保存
         </Button>
