@@ -21,6 +21,10 @@ export const MOTION_MS = {
   progressRun: 8000,
   /** メニューが閉じる動き(--pm-dur-menu-out)。動き終わるまで中身を残す。 */
   menuOut: 100,
+  /** 「コピーしました」を出しておく時間(--pm-copied-life)。 */
+  copiedLife: 1200,
+  /** 押せないボタンを押したとき、必要な場所を光らせる時間(--pm-dur-flash)。 */
+  flash: 1200,
 } as const;
 
 /** 移り終わったと知らせが来なくても、上の細い線を消すまで(押したのに移らなかったリンクなど)。 */
@@ -39,6 +43,8 @@ export const MOTION_CSS_VARS: Record<keyof typeof MOTION_MS, string> = {
   progressDone: "--pm-dur-progress-done",
   progressRun: "--pm-dur-progress-run",
   menuOut: "--pm-dur-menu-out",
+  copiedLife: "--pm-copied-life",
+  flash: "--pm-dur-flash",
 };
 
 /** 端末で「視差効果を減らす」を選んでいるか(サーバーでの描画中は false)。 */

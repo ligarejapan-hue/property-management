@@ -2,7 +2,8 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart3, Calculator, PanelRight } from "lucide-react";
+import { BarChart3, Calculator, Copy, PanelRight } from "lucide-react";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton, SkeletonRows } from "@/components/ui/skeleton";
@@ -197,7 +198,24 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
             )}
           </div>
         }
-        description={`${deal.dealNo} ・ ${DEAL_BUSINESS_TYPE_LABELS[deal.businessType as keyof typeof DEAL_BUSINESS_TYPE_LABELS] ?? deal.businessType} ・ ${DEAL_STATUS_LABELS[deal.status as keyof typeof DEAL_STATUS_LABELS] ?? deal.status}`}
+        description={
+          <>
+            {deal.dealNo}
+            {/* 画面の動きの改善 P1b(M17): 取引番号のコピー(押すと 1.2 秒だけ「コピーしました」) */}
+            <CopyButton
+              variant="ghost"
+              size="sm"
+              className="ml-1 px-1.5 py-0.5 align-middle"
+              aria-label="取引番号をコピー"
+              title="取引番号をコピー"
+              getText={() => deal.dealNo}
+              onError={() => toast({ tone: "amber", icon: "info", title: "コピーできませんでした。もう一度お試しください。" })}
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            </CopyButton>
+            {` ・ ${DEAL_BUSINESS_TYPE_LABELS[deal.businessType as keyof typeof DEAL_BUSINESS_TYPE_LABELS] ?? deal.businessType} ・ ${DEAL_STATUS_LABELS[deal.status as keyof typeof DEAL_STATUS_LABELS] ?? deal.status}`}
+          </>
+        }
       />
       {/* 買取再販は仕入/売却と、同じ物件のもう一方の取引(2026-11-05)。 */}
       <DealResaleSide deal={deal} relatedDeals={data.relatedDeals ?? []} canOpenProperty={data.canOpenProperty} />

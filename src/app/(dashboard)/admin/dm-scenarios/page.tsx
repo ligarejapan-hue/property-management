@@ -6,6 +6,7 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   fetchSaleDmScenarios,
@@ -110,10 +111,8 @@ export default function AdminDmScenariosPage() {
                   </td>
                   <td className="px-3 py-2"><div className="flex flex-wrap gap-1">{tag(s.hasLetter, "手紙")}{tag(s.hasLp, "LP")}</div></td>
                   <td className="px-3 py-2">
-                    <label className="inline-flex items-center gap-1.5">
-                      <input type="checkbox" checked={s.active} disabled={busy} onChange={() => void toggleActive(s)} aria-label={`「${s.name}」を使う`} />
-                      {s.active ? "使う" : "使わない"}
-                    </label>
+                    {/* 画面の動きの改善 P1b(M39): 押した瞬間に保存される切り替え=スイッチの形(保存の中身は今までどおり) */}
+                    <Switch checked={s.active} disabled={busy} onChange={() => void toggleActive(s)} label={`「${s.name}」を使う`} offLabel="使わない" onLabel="使う" />
                   </td>
                   <td className="px-3 py-2 text-right">
                     {!s.autoKey && (

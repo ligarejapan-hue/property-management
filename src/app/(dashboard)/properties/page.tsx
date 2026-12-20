@@ -5,6 +5,9 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { bulkChangeConfirm, type BulkChange } from "@/lib/properties/bulk-change-confirm";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
+import { CollapsePanel } from "@/components/ui/collapse-panel";
+import { ReasonButton } from "@/components/ui/reason-button";
+import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { Search, Loader2, Plus, Trash2, AlertTriangle, RotateCcw, Download, CheckCircle2, ArrowUpDown, SlidersHorizontal } from "lucide-react";
@@ -230,6 +233,17 @@ function PropertiesPageInner() {
         sp.get("resendOnly") === "1",
     ),
   );
+  // 画面の動きの改善 P1b(M18): 詳細条件の開閉をこの端末に覚える(鍵は決まった名前だけ)。
+  //   適用中で開いて読み込んだときは、覚えた値によらず開く(上の決まり)。押したら、その形を覚える。
+  const [advancedRemembered, setAdvancedRemembered] = useRememberedOpen("property-list:advanced", false);
+  const [advancedTouched, setAdvancedTouched] = useState(false);
+  const advancedShown = advancedOpen || (!advancedTouched && advancedRemembered);
+  const toggleAdvanced = () => {
+    const next = !advancedShown;
+    setAdvancedOpen(next);
+    setAdvancedTouched(true);
+    setAdvancedRemembered(next);
+  };
 
   // CSVエクスポートの列ピッカー。既定=全列選択。ゼロ列選択時は出力ボタンを無効化する。
   const [showColumnPicker, setShowColumnPicker] = useState(false);
@@ -1280,7 +1294,7 @@ function PropertiesPageInner() {
       <div className="mb-4 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
         {/* よく使う条件(常時表示): 検索・所有者で探す・リセット(絞り込み中だけ)。DM判断・担当者は詳細条件の中(画面すっきり化 第3回) */}
         <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[240px]">
+        <div id="property-list-search" className="relative flex-1 min-w-[240px]">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
@@ -1433,13 +1447,14 @@ function PropertiesPageInner() {
         )}
 
         <Button variant="secondary"
-          onClick={() => setAdvancedOpen((v) => !v)}
-          aria-expanded={advancedOpen}
+          onClick={toggleAdvanced}
+          aria-expanded={advancedShown}
+          aria-controls="property-list-advanced"
           title="種別・登記状況・日付などの詳細条件を開閉"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
           詳細条件{advancedFilterCount > 0 ? `（${advancedFilterCount}件適用中）` : ""}
-          {advancedOpen ? " ▴" : " ▾"}
+          {advancedShown ? " ▴" : " ▾"}
         </Button>
 
         {/* 並び替え(従業員の指摘⑦ 2026-10-25): 絞り込みの「詳細条件」と同じ形のボタンが並んで見分けにくかった。
@@ -1471,7 +1486,8 @@ function PropertiesPageInner() {
 
         {/* 詳細条件(折りたたみ)。適用中はトグルに件数が出るので、畳んでいても
             「なぜ絞れているのか分からない」にはならない。 */}
-        {advancedOpen && (
+        {/* 画面の動きの改善 P1b(M18): 伸び縮みで開閉。閉じている間も中身は作ったまま(inert=操作・読み上げから外す) */}
+        <CollapsePanel open={advancedShown} id="property-list-advanced">
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-3 dark:border-gray-800">
         <select
           value={dmFilter}
@@ -1682,7 +1698,7 @@ function PropertiesPageInner() {
           )}
         </label>
           </div>
-        )}
+        </CollapsePanel>
         {/* 詳細条件ここまで */}
       </div>
 
@@ -1722,9 +1738,17 @@ function PropertiesPageInner() {
           {/* 権限(canCreateDm)に加え、文面生成が設定済み(capabilities.saleDmPrintReady)のときだけ出す。
               未設定だと押しても 503 になるため導線自体を隠す。 */}
           {canCreateDm && capabilities?.saleDmPrintReady && (
-            <Button variant="secondary"
+            // 画面の動きの改善 P1b(M50): 検索語が入力途中で押せないときは、押すと理由を出して検索窓を光らせる
+            //   (理由の文は今の title と同じ)。作成中・読み込み中は今までどおり本当に押せない。
+            <ReasonButton variant="secondary"
               onClick={openCreateSaleDm}
               disabled={creatingDm || loading || selectedIds.size === 0 || searchPending}
+              disabledReason={
+                searchPending && !creatingDm && !loading && selectedIds.size > 0
+                  ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
+                  : null
+              }
+              reasonTargetId="property-list-search"
               className="whitespace-nowrap"
               title={
                 searchPending
@@ -1734,7 +1758,7 @@ function PropertiesPageInner() {
             >
               {creatingDm ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               売却DMを作成{selectedIds.size > 0 ? `（${selectedIds.size}件）` : ""}
-            </Button>
+            </ReasonButton>
           )}
           {/* 謄本の一括取得。権限(registry:auto_fetch)に加え、有料取得が使える設定
               (capabilities.registryPurchase=課金スイッチ+校正)のときだけ出す。休眠中は隠す。 */}

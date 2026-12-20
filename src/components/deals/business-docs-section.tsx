@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { FileOutput, FileText, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ModalShell } from "@/components/ui/modal-shell";
+import { ReasonButton } from "@/components/ui/reason-button";
+import { ISSUE_TARGET, issueBlockedReason } from "@/lib/deals/issue-blocked-reason";
 import { Field, inputCls } from "./form-parts";
 import { DocFormFields } from "./doc-form-fields";
 import { clearFormValues, fitFormValues } from "@/lib/deals/documents/forms/values";
@@ -319,6 +321,18 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
     || (doc.docType === "settlement_guide" && !optionalYenOk(registrationFee))
     || tooMany.length > 0
     || needsKind;
+  // 画面の動きの改善 P1b(M50): 押せない理由と直す場所(上と同じ条件から1つ選ぶだけ。条件は変えない)。
+  const blockedReason = issueBlockedReason({
+    blocking: doc.blocking.length,
+    needsDecision: !!needsDecision,
+    needsKind,
+    noMatters: doc.docType === "power_of_attorney" && !matters.length && !str(values.otherMatter).trim(),
+    keysIncomplete: doc.docType === "key_receipt" && !keyRows.every(keyRowOk),
+    costsIncomplete: doc.docType === "settlement_guide_seller" && !costRows.every(costRowOk),
+    feeInvalid: doc.docType === "settlement_guide" && !optionalYenOk(registrationFee),
+    tooMany,
+    tooManyIsCosts: doc.docType === "settlement_guide_seller" && costRows.length > SELLER_COST_ROWS_MAX,
+  });
   const setCost = (i: number, patch: Partial<CostRow>) => set("costs", costRows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const setKey = (i: number, patch: Partial<KeyRow>) => set("keys", keyRows.map((k, j) => (j === i ? { ...k, ...patch } : k)));
   const choices = doc.choices ?? {};
@@ -400,9 +414,17 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
       footer={
         <>
           <Button variant="secondary" onClick={onCancel} disabled={busy}>入力に戻る</Button>
-          <Button onClick={() => void crosscheck.guard(() => void issue())} disabled={busy || needsDecision || incomplete || doc.blocking.length > 0} loading={busy} loadingLabel="発行中">
+          <ReasonButton
+            onClick={() => void crosscheck.guard(() => void issue())}
+            disabled={busy || needsDecision || incomplete || doc.blocking.length > 0}
+            disabledReason={busy ? null : blockedReason?.reason}
+            reasonTargetId={blockedReason?.target}
+            reasonPlacement="above"
+            loading={busy}
+            loadingLabel="発行中"
+          >
             {missing.length ? "空欄のまま出す" : "発行する"}
-          </Button>
+          </ReasonButton>
         </>
       }
     >
@@ -414,7 +436,9 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
             書式が新しくなったため、前回の入力の一部を読み込めませんでした。その項目は初めの値に戻しています。確かめてから発行してください。
           </p>
         )}
-        <BlockingNotice blocking={doc.blocking} />
+        <div id={ISSUE_TARGET.blocking}>
+          <BlockingNotice blocking={doc.blocking} />
+        </div>
         {missing.length > 0 ? (
           <MissingNotice missing={missing} needsKind={needsKind} />
         ) : (
@@ -431,7 +455,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
               </Field>
             )}
             {issuer?.individual && (
-              <fieldset className="space-y-1 text-sm">
+              <fieldset id={ISSUE_TARGET.exempt} className="space-y-1 text-sm">
                 <legend className="text-xs font-medium text-gray-600 dark:text-gray-400">印紙(個人の方が発行するとき・必ず選ぶ)</legend>
                 <label className="flex items-center gap-2"><input type="radio" name="exempt" checked={values.exempt === "yes"} onChange={() => set("exempt", "yes")} />非課税(事業用でない物件の売買)</label>
                 <label className="flex items-center gap-2"><input type="radio" name="exempt" checked={values.exempt === "no"} onChange={() => set("exempt", "no")} />課税(収入印紙を貼る)</label>
@@ -473,7 +497,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
         {doc.docType === "prep_checklist" && (
           <>
             <Field label="種類">
-              <select aria-label="準備チェックリストの種類" value={str(values.kind)} onChange={(e) => set("kind", e.target.value || null)} className={inputCls}>
+              <select id={ISSUE_TARGET.kind} aria-label="準備チェックリストの種類" value={str(values.kind)} onChange={(e) => set("kind", e.target.value || null)} className={inputCls}>
                 <option value="">(選んでください)</option>
                 {(choices.kind ?? []).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
@@ -510,7 +534,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
           <>
             <Field label="登記費用(司法書士へのお支払い・初めは取引の費用・空なら「司法書士よりご案内」)">
               <div className="flex items-center gap-2">
-                <input value={yenText(registrationFee)} onChange={(e) => set("registrationFee", e.target.value)} inputMode="numeric" aria-label="登記費用" className={`${inputCls} w-40`} />
+                <input id={ISSUE_TARGET.fee} value={yenText(registrationFee)} onChange={(e) => set("registrationFee", e.target.value)} inputMode="numeric" aria-label="登記費用" className={`${inputCls} w-40`} />
                 <span className="text-sm">円</span>
               </div>
             </Field>
@@ -520,13 +544,13 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
               <textarea value={str(values.payee)} onChange={(e) => set("payee", e.target.value || null)} maxLength={300} rows={2} aria-label="お振込先" className={inputCls} />
             </Field>
             <Field label="お持ちいただくもの(1行に1つ)">
-              <textarea value={str(values.belongings)} onChange={(e) => set("belongings", e.target.value || null)} maxLength={500} rows={4} aria-label="お持ちいただくもの" className={inputCls} />
+              <textarea id={ISSUE_TARGET.belongings} value={str(values.belongings)} onChange={(e) => set("belongings", e.target.value || null)} maxLength={500} rows={4} aria-label="お持ちいただくもの" className={inputCls} />
             </Field>
           </>
         )}
         {doc.docType === "settlement_guide_seller" && (
           <>
-            <div className="space-y-1.5">
+            <div id={ISSUE_TARGET.costs} className="space-y-1.5">
               <p className="text-xs font-medium text-gray-600 dark:text-gray-400">諸費用(お受取額から差し引くもの・初めは取引の費用)</p>
               {costRows.map((r, i) => (
                 <div key={i} className="flex items-center gap-2">
@@ -557,7 +581,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
               <textarea value={str(values.receiveTo)} onChange={(e) => set("receiveTo", e.target.value || null)} maxLength={300} rows={2} aria-label="お受け取りの口座" className={inputCls} />
             </Field>
             <Field label="お持ちいただくもの(1行に1つ)">
-              <textarea value={str(values.belongings)} onChange={(e) => set("belongings", e.target.value || null)} maxLength={500} rows={4} aria-label="お持ちいただくもの" className={inputCls} />
+              <textarea id={ISSUE_TARGET.belongings} value={str(values.belongings)} onChange={(e) => set("belongings", e.target.value || null)} maxLength={500} rows={4} aria-label="お持ちいただくもの" className={inputCls} />
             </Field>
             <p className="text-xs text-gray-500">残代金+精算金−諸費用=当日のお受取額を出します。</p>
           </>
@@ -604,7 +628,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
                 {(choices.agent ?? []).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </Field>
-            <fieldset className="space-y-1 text-sm">
+            <fieldset id={ISSUE_TARGET.matters} className="space-y-1 text-sm">
               <legend className="text-xs font-medium text-gray-600 dark:text-gray-400">委任する事項(1つ以上)</legend>
               {(choices.matters ?? []).map((m) => (
                 <label key={m.value} className="flex items-center gap-2">
@@ -630,7 +654,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
                 {(choices.receiver ?? []).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </Field>
-            <div className="space-y-1.5">
+            <div id={ISSUE_TARGET.keys} className="space-y-1.5">
               <p className="text-xs font-medium text-gray-600 dark:text-gray-400">鍵の番号・種類と本数</p>
               {keyRows.map((k, i) => (
                 <div key={i} className="flex items-center gap-2">

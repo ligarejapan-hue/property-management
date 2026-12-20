@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { FileText, ListChecks, Plus } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { ChevronDown, ChevronRight, FileText, ListChecks, Plus } from "lucide-react";
+import { CollapsePanel } from "@/components/ui/collapse-panel";
+import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { Button } from "@/components/ui/button";
 import { SelectBox, inputCls } from "@/components/deals/form-parts";
 import { dealsApi, errorText, type UserOption } from "@/lib/deals/client";
@@ -103,15 +105,36 @@ export function DealScheduleView({
   const pre = open.filter((i) => i.preIntroduction).length;
   const done = items.filter((i) => i.completed).length;
   const active = items.filter((i) => !i.excluded);
-  // 初めだけ決める(完了を押して超過が0件になっても、作業中に閉じない)。
-  const [isOpen, setIsOpen] = useState(() => pre > 0 || open.some((i) => i.dueDate <= addYmdDays(today, 7)));
+  // 期限が近い(導入前の項目がある・7日以内)かは、初めだけ決める(完了を押して超過が0件になっても、作業中に閉じない)。
+  // 画面の動きの改善 P1b(M18・2026-12-20 発注者決定): 期限が近い時期は必ず開く。それ以外は、前に開け閉めしたとおり
+  //   (この端末に覚える・鍵は決まった名前だけで、取引の ID などは入れない=どの取引でも同じ)。
+  const [nearDue] = useState(() => pre > 0 || open.some((i) => i.dueDate <= addYmdDays(today, 7)));
+  const [remembered, setRemembered] = useRememberedOpen("deal-schedule", false);
+  const [manual, setManual] = useState<boolean | null>(null);
+  const isOpen = manual ?? (nearDue || remembered);
+  const toggle = () => {
+    const next = !isOpen;
+    setManual(next);
+    setRemembered(next);
+  };
+  const panelId = useId();
+  const Chevron = isOpen ? ChevronDown : ChevronRight;
   const excluded = items.filter((i) => i.excluded);
   const groups = (Object.keys(SCHEDULE_GROUPS) as ScheduleGroup[])
     .map((g) => ({ g, rows: active.filter((i) => scheduleGroupOf(i, settlementDate) === g) }))
     .filter((x) => x.rows.length > 0);
   return (
-    <details open={isOpen} onToggle={(e) => setIsOpen(e.currentTarget.open)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-900">
-      <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-semibold text-gray-800 dark:text-gray-200">
+    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-800 dark:bg-gray-900">
+      {/* data-ui=raw: 欄の開閉の見出し(幅いっぱいの行・ボタンの形ではない) */}
+      <button
+        data-ui="raw"
+        type="button"
+        onClick={toggle}
+        aria-expanded={isOpen}
+        aria-controls={panelId}
+        className="flex w-full cursor-pointer flex-wrap items-center gap-2 text-left font-semibold text-gray-800 dark:text-gray-200"
+      >
+        <Chevron className="h-4 w-4 text-gray-400" aria-hidden="true" />
         <ListChecks className="h-4 w-4" aria-hidden="true" />
         決済までの段取り
         {items.length > 0 ? (
@@ -119,7 +142,8 @@ export function DealScheduleView({
             完了 {done}/{active.length}件{overdue > 0 ? `・期限超過 ${overdue}件` : ""}
           </span>
         ) : null}
-      </summary>
+      </button>
+      <CollapsePanel open={isOpen} id={panelId}>
       {items.length === 0 && (
         <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">契約日か決済日を入れると、段取りを作ります。</p>
       )}
@@ -164,7 +188,8 @@ export function DealScheduleView({
           </ul>
         </section>
       )}
-    </details>
+      </CollapsePanel>
+    </div>
   );
 }
 

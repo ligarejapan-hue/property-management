@@ -23,9 +23,12 @@ describe("経緯の行", () => {
   });
 
   it("詳細があるときだけ開ける形にする", () => {
-    expect(renderToStaticMarkup(<TimelineRow event={ev()} />)).not.toContain("<details");
+    // 画面の動きの改善 P1b(M18): 開閉は伸び縮みの枠(初めは閉じていて、中身は作ったまま inert)
+    expect(renderToStaticMarkup(<TimelineRow event={ev()} />)).not.toContain("data-timeline-detail");
     const html = renderToStaticMarkup(<TimelineRow event={ev({ detail: "本文です" })} />);
-    expect(html).toContain("<details");
+    expect(html).toContain("data-timeline-detail");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-open="false"');
     expect(html).toContain("本文です");
   });
 
