@@ -116,7 +116,7 @@ describe("配線(表示だけ=処理の進め方は変えない)", () => {
     expect(page).toContain("csvImportDone && roBusy === null && rpBusy === null,");
     expect(page).toMatch(/setRoBusy\("import"\);\s*setCsvImportDone\(false\);/);
     expect(page).toMatch(/setRpBusy\("import"\);\s*setCsvImportDone\(false\);/);
-    expect(page).toMatch(/setRoResult\(res\);\s*setCsvImportDone\(true\);/);
-    expect(page).toMatch(/setRpResult\(res\);\s*setCsvImportDone\(true\);/);
+    expect(page).toMatch(/setRoResult\(res\);\s*finishCsvFlow\("ro"\);\s*setCsvImportDone\(true\);/);
+    expect(page).toMatch(/setRpResult\(res\);\s*finishCsvFlow\("rp"\);\s*setCsvImportDone\(true\);/);
   });
 });

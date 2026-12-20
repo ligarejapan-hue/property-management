@@ -718,8 +718,8 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
       });
       if (!hasImportResultShape(res, RO_RESULT_SHAPE)) throw new Error(UNREADABLE_IMPORT_RESULT);
       setRoResult(res);
-      setCsvImportDone(true);
       finishCsvFlow("ro");
+      setCsvImportDone(true);
       fetchJobs();
     } catch (e) {
       applyCsvPending(isDefiniteSubmitFailure(e) ? "definite" : "unknown");
@@ -785,8 +785,8 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
       });
       if (!hasImportResultShape(res, RP_RESULT_SHAPE)) throw new Error(UNREADABLE_IMPORT_RESULT);
       setRpResult(res);
-      setCsvImportDone(true);
       finishCsvFlow("rp");
+      setCsvImportDone(true);
       fetchJobs();
     } catch (e) {
       applyCsvPending(isDefiniteSubmitFailure(e) ? "definite" : "unknown");
