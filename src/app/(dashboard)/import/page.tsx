@@ -371,8 +371,13 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
   const [rpBusy, setRpBusy] = useState<"preview" | "import" | null>(null);
   // 画面の動きの改善 P1b(M45): 取り込みが終わったらタブの題名を「（完了）…」に(表示だけ)。
   //   ⚠進み具合の円(M05)は出さない: 取り込みは1回の送信で、途中の件数が返らない(出すには API の変更が要る)。
-  useDoneTitle(roBusy === "import", roBusy === null && roResult !== null);
-  useDoneTitle(rpBusy === "import", rpBusy === null && rpResult !== null);
+  //   ⚠2つの取り込み(所有者・物件)で1つの印を共有する=どちらかを始めたら前の「（完了）」を外す
+  //   (片方の結果が残ったまま、もう片方の取り込み中に「（完了）」が残らない・@codex #863 P2)。
+  const [csvImportDone, setCsvImportDone] = useState(false);
+  useDoneTitle(
+    roBusy === "import" || rpBusy === "import",
+    csvImportDone && roBusy === null && rpBusy === null,
+  );
   const [rpError, setRpError] = useState<string | null>(null);
   const [rpDlFilter, setRpDlFilter] = useState<"marked" | "unmarked" | "all">(s0?.rp?.rpDlFilter ?? s0?.ro?.dlFilter ?? "marked");
   const [rpShinkiFilter, setRpShinkiFilter] = useState<"existing" | "new" | "all">(s0?.rp?.rpShinkiFilter ?? s0?.ro?.shinkiFilter ?? "existing");
@@ -697,6 +702,7 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
     if (!window.confirm("一意特定できた行だけを既存物件に反映します。よろしいですか？")) return;
     setRoLoading(true);
     setRoBusy("import");
+    setCsvImportDone(false);
     setRoError(null);
     applyCsvPending("start");
     try {
@@ -712,6 +718,7 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
       });
       if (!hasImportResultShape(res, RO_RESULT_SHAPE)) throw new Error(UNREADABLE_IMPORT_RESULT);
       setRoResult(res);
+      setCsvImportDone(true);
       finishCsvFlow("ro");
       fetchJobs();
     } catch (e) {
@@ -765,6 +772,7 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
     if (!window.confirm("住所が既存物件と重複しない行を物件として新規作成します。よろしいですか？")) return;
     setRpLoading(true);
     setRpBusy("import");
+    setCsvImportDone(false);
     setRpError(null);
     applyCsvPending("start");
     try {
@@ -777,6 +785,7 @@ function ImportScreen({ draftEnabled }: { draftEnabled: boolean }) {
       });
       if (!hasImportResultShape(res, RP_RESULT_SHAPE)) throw new Error(UNREADABLE_IMPORT_RESULT);
       setRpResult(res);
+      setCsvImportDone(true);
       finishCsvFlow("rp");
       fetchJobs();
     } catch (e) {

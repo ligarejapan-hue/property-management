@@ -100,14 +100,23 @@ describe("配線(表示だけ=処理の進め方は変えない)", () => {
     const page = read("src/app/(dashboard)/properties/registry-owner-review/page.tsx");
     expect(page).toContain("setRunStart(list.pending ?? 0);");
     expect(page).toContain("value={runStart - (list.pending ?? 0)}");
-    expect(page).toContain("useDoneTitle(running, !running && runCounts !== null && errorMsg === null);");
+    // ★残りが0になって終わったときだけ「（完了）」(止めた・全部失敗・途中の失敗では付けない・@codex #863 P2)
+    expect(page).toContain("useDoneTitle(running, !running && runComplete);");
+    expect(page).toMatch(/if \(r\.remaining === 0\) \{\s*setRunComplete\(true\);\s*break;\s*\}/);
+    expect(page.match(/setRunComplete\(true\)/g)?.length).toBe(1);
     expect(page).toContain("runRegistryOwnerCheckBatch(list.runMax)");
   });
 
   it("CSV の取り込み: 途中の件数が返らないので円は出さず、題名だけ", () => {
     const page = read("src/app/(dashboard)/import/page.tsx");
     expect(page).not.toContain("<ProgressRing");
-    expect(page).toContain('useDoneTitle(roBusy === "import", roBusy === null && roResult !== null);');
-    expect(page).toContain('useDoneTitle(rpBusy === "import", rpBusy === null && rpResult !== null);');
+    // ★2つの取り込みで印を1つに(片方を始めたら前の「（完了）」を外す・@codex #863 P2)
+    expect(page.match(/useDoneTitle\(/g)?.length).toBe(1);
+    expect(page).toContain('roBusy === "import" || rpBusy === "import",');
+    expect(page).toContain("csvImportDone && roBusy === null && rpBusy === null,");
+    expect(page).toMatch(/setRoBusy\("import"\);\s*setCsvImportDone\(false\);/);
+    expect(page).toMatch(/setRpBusy\("import"\);\s*setCsvImportDone\(false\);/);
+    expect(page).toMatch(/setRoResult\(res\);\s*setCsvImportDone\(true\);/);
+    expect(page).toMatch(/setRpResult\(res\);\s*setCsvImportDone\(true\);/);
   });
 });

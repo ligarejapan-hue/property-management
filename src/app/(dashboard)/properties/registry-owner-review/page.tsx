@@ -54,8 +54,10 @@ export default function RegistryOwnerReviewPage() {
   //   進んだ件数=始めの件数−今の残り(サーバーが返す remaining)。比べ方・止まる条件は下のまま。
   const [runStart, setRunStart] = useState<number | null>(null);
   const stopRef = useRef(false);
-  // 画面の動きの改善 P1b(M45): 比べ終わったらタブの題名を「（完了）…」に(途中で失敗したときは付けない)
-  useDoneTitle(running, !running && runCounts !== null && errorMsg === null);
+  // 画面の動きの改善 P1b(M45): 比べ終わったらタブの題名を「（完了）…」に。
+  //   ⚠残りが0になって終わったときだけ(「止める」・全部失敗・途中の失敗では付けない・@codex #863 P2)。
+  const [runComplete, setRunComplete] = useState(false);
+  useDoneTitle(running, !running && runComplete);
 
   const load = useCallback(async (nextOffset: number, nextSort: RegistryOwnerReviewSort = sort) => {
     setLoading(true);
@@ -94,6 +96,7 @@ export default function RegistryOwnerReviewPage() {
     stopRef.current = false;
     setRunStart(list.pending ?? 0);
     setRunCounts(null);
+    setRunComplete(false);
     setRunning(true);
     setErrorMsg(null);
     const total: Record<string, number> = {};
@@ -106,7 +109,11 @@ export default function RegistryOwnerReviewPage() {
         setRunCounts({ ...total });
         setList((prev) => (prev ? { ...prev, pending: r.remaining } : prev));
         // 進まない(全部失敗した)ときも止める(読めない物件を同じ順で読み続けない)
-        if (r.remaining === 0 || r.processed === 0 || r.failed === r.processed || stopRef.current) break;
+        if (r.remaining === 0) {
+          setRunComplete(true);
+          break;
+        }
+        if (r.processed === 0 || r.failed === r.processed || stopRef.current) break;
       }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "比べられませんでした");
