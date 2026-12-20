@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DealDocLinksView, type DocLinkActions } from "../deal-doc-links";
 import type { DocLinksResponse } from "@/lib/deals/doc-links/staff-store";
 
-const actions: DocLinkActions = { busy: false, onIssue: vi.fn(async () => true), onRevoke: vi.fn(), onReview: vi.fn(), onCopy: vi.fn() };
+const actions: DocLinkActions = { busy: false, onIssue: vi.fn(async () => true), onRevoke: vi.fn(), onReview: vi.fn(), onCopied: vi.fn(), onCopyFailed: vi.fn() };
 const data = (over: Partial<DocLinksResponse> = {}): DocLinksResponse => ({
   links: [{
     id: "l1", partyId: "p1", partyRole: "seller", partyName: "試験 太郎", state: "active", expiresOn: "2026-11-15",

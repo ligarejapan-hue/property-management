@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Download, FileCheck2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { Field, SelectBox, inputCls } from "./form-parts";
 import { dealsApi, errorText } from "@/lib/deals/client";
 import {
@@ -23,7 +24,9 @@ export interface DocLinkActions {
   onIssue: (body: { partyId: string; itemIds: string[]; days: number; rotate: boolean }) => Promise<boolean>;
   onRevoke: (linkId: string) => void;
   onReview: (requestId: string, body: { action: "receive"; fileIds: string[] } | { action: "reject"; fileIds: string[]; reason: string }) => void;
-  onCopy: (text: string, what: string) => void;
+  /** コピーできた・できなかったの知らせ(コピーそのものは CopyButton が行う・画面の動きの改善 P1b M17)。 */
+  onCopied: (what: string) => void;
+  onCopyFailed: () => void;
 }
 
 function RequestRow({ dealId, r, canReview, actions }: { dealId: string; r: DocLinkRequestView; canReview: boolean; actions: DocLinkActions }) {
@@ -77,13 +80,27 @@ function LinkCard({ dealId, link, data, actions }: { dealId: string; link: DocLi
         {data.canManage && (
           <div className="flex flex-wrap gap-2">
             {link.guidance && (
-              <Button variant="secondary" size="sm" onClick={() => actions.onCopy(link.guidance as string, "案内の文面")}>
+              <CopyButton
+                variant="secondary"
+                size="sm"
+                getText={() => link.guidance as string}
+                onCopied={() => actions.onCopied("案内の文面")}
+                onError={actions.onCopyFailed}
+              >
                 <Copy className="h-3.5 w-3.5" />
                 案内の文面をコピー
-              </Button>
+              </CopyButton>
             )}
             {link.missingText && (
-              <Button variant="ghost" size="sm" onClick={() => actions.onCopy(link.missingText as string, "足りない書類の一覧")}>足りない書類をコピー</Button>
+              <CopyButton
+                variant="ghost"
+                size="sm"
+                getText={() => link.missingText as string}
+                onCopied={() => actions.onCopied("足りない書類の一覧")}
+                onError={actions.onCopyFailed}
+              >
+                足りない書類をコピー
+              </CopyButton>
             )}
             {link.state === "active" && (
               <Button variant="ghost" size="sm" disabled={actions.busy} onClick={() => actions.onRevoke(link.id)}>無効にする</Button>
@@ -234,12 +251,8 @@ export function DealDocLinks({ dealId, revision, onChanged }: { dealId: string; 
               if (res.warning) setError(res.warning);
             });
           },
-          onCopy: (text, what) => {
-            navigator.clipboard.writeText(text).then(
-              () => { setError(null); setNotice(`${what}をコピーしました。ご自分の LINE やメールで送ってください。`); },
-              () => setError("コピーできませんでした。もう一度お試しください。"),
-            );
-          },
+          onCopied: (what) => { setError(null); setNotice(`${what}をコピーしました。ご自分の LINE やメールで送ってください。`); },
+          onCopyFailed: () => setError("コピーできませんでした。もう一度お試しください。"),
         }}
       />
     </div>

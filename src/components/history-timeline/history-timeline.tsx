@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { CollapsePanel } from "@/components/ui/collapse-panel";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { formatJaDateTime } from "@/lib/format-datetime";
@@ -37,6 +38,36 @@ export function TimelineSummaryCard({ summary }: { summary: TimelineSummary }) {
   );
 }
 
+/**
+ * 詳細を開け閉めする1行(画面の動きの改善 P1b M18: 伸び縮みで開閉)。
+ * ⚠1行ずつの開閉は覚えない(行ごとの鍵が要る=物件・取引の ID を端末に残すことになる)。
+ */
+function TimelineDetail({ line, detail, open: openLink }: { line: React.ReactNode; detail: string; open: React.ReactNode }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const id = useId();
+  const Chevron = isOpen ? ChevronDown : ChevronRight;
+  return (
+    <div data-timeline-detail>
+      {/* data-ui=raw: 1行の開閉(行そのものが押せる面・ボタンの形ではない) */}
+      <button
+        data-ui="raw"
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        aria-expanded={isOpen}
+        aria-controls={id}
+        className="flex w-full cursor-pointer items-baseline gap-1 text-left"
+      >
+        <Chevron className="h-3.5 w-3.5 shrink-0 self-center text-gray-400" aria-hidden="true" />
+        {line}
+      </button>
+      <CollapsePanel open={isOpen} id={id}>
+        <p className="mt-1 whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">{detail}</p>
+        {openLink}
+      </CollapsePanel>
+    </div>
+  );
+}
+
 /** 1行=日時・誰が・何をしたか。詳細があれば開ける。 */
 export function TimelineRow({ event }: { event: TimelineEvent }) {
   const when = event.dateOnly ? dayOf(event.at) : formatJaDateTime(event.at);
@@ -54,11 +85,7 @@ export function TimelineRow({ event }: { event: TimelineEvent }) {
   return (
     <li className="px-3 py-2 text-sm">
       {event.detail ? (
-        <details>
-          <summary className="cursor-pointer">{line}</summary>
-          <p className="mt-1 whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">{event.detail}</p>
-          {open}
-        </details>
+        <TimelineDetail line={line} detail={event.detail} open={open} />
       ) : (
         <>
           {line}

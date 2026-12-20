@@ -102,6 +102,11 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P1b-2
     "src/components/ui/progress-ring.tsx",
     "src/hooks/use-done-title.ts",
+    // P1b-3
+    "src/components/ui/copy-button.tsx",
+    "src/components/ui/reason-button.tsx",
+    "src/components/ui/switch.tsx",
+    "src/lib/ui/flash-target.ts",
   ]) {
     it(f, () => {
       const src = read(f);

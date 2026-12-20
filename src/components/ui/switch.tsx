@@ -8,6 +8,7 @@
  *   - キーボード: Tab で選び、スペース・Enter で切り替える(button の標準の動き)
  *   - 左に offLabel・右に onLabel の文字を出す(色だけで状態を伝えない)。オンは藍(主ボタンと同じ)
  *   - 依存の追加なし
+ *   - 画面の動きの改善 P1b(M39): 色と丸の動きは --pm-dur-toggle の時間。視差効果を減らす人には動かさない
  */
 export function Switch({
   checked,
@@ -39,13 +40,13 @@ export function Switch({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors duration-(--pm-dur-toggle) ease-out-soft motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 ${
           checked ? "bg-indigo-600" : "bg-gray-300 dark:bg-gray-600"
         }`}
       >
         <span
           aria-hidden="true"
-          className={`inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none ${
+          className={`inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-(--pm-dur-toggle) ease-out-soft motion-reduce:transition-none ${
             checked ? "translate-x-5" : "translate-x-0.5"
           }`}
         />

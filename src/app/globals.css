@@ -762,6 +762,28 @@ body {
   }
 }
 /* 画面の動きの改善 P1b(M49): メニューはボタンの角から開き、閉じるときは速く消える。 */
+/*
+ * 画面の動きの改善 P1b(M50): 押せないボタンを押したとき、必要な場所を光らせる(src/lib/ui/flash-target.ts)。
+ * 枠は動かない人にも出す(知らせは残す)。広がって消える光だけを、視差効果を減らさない人に出す。
+ */
+[data-pm-flash] {
+  outline: 2px solid var(--color-amber-400);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-pm-flash] {
+    animation: pm-flash var(--pm-dur-flash) var(--ease-out-soft);
+  }
+}
+@keyframes pm-flash {
+  from {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-amber-400) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
 @keyframes pm-menu-in {
   from {
     opacity: 0;

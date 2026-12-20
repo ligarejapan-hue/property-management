@@ -17,8 +17,8 @@ describe("properties/page.tsx モバイル UI (M1)", () => {
     expect(src).toContain("詳細条件");
     expect(src).toContain("件適用中");
   });
-  it("§8-2: 詳細ブロックは advancedOpen のときだけ描画される", () => {
-    expect(src).toContain("{advancedOpen && (");
+  it("§8-2: 詳細ブロックは開いているときだけ見せる(画面の動きの改善 P1b M18: 伸び縮みの枠・閉じている間は inert)", () => {
+    expect(src).toContain('<CollapsePanel open={advancedShown} id="property-list-advanced">');
   });
 
   // §8-3 ページネーション縦積み → 横

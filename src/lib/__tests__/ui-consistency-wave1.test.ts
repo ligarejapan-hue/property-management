@@ -42,7 +42,8 @@ describe("(5) 詳細条件の折りたたみ", () => {
     expect(PAGE).toContain("詳細条件");
     expect(PAGE).toContain("advancedFilterCount");
     expect(PAGE).toContain("件適用中");
-    expect(PAGE).toMatch(/aria-expanded=\{advancedOpen\}/);
+    // 画面の動きの改善 P1b(M18): 開いているか=URL の適用中で開いた・押した・この端末に覚えた、から決める
+    expect(PAGE).toMatch(/aria-expanded=\{advancedShown\}/);
   });
 
   it("⚠詳細条件が適用された状態で開くと、最初から展開されている", () => {
@@ -58,7 +59,7 @@ describe("(5) 詳細条件の折りたたみ", () => {
   // 画面すっきり化 第3回(発注者決定 2026-10-16): いつも出すのは検索窓だけにし、
   // DM判断・担当者は詳細条件の中へ移した(適用中は「（N件適用中）」で分かり、最初から開く)。
   it("検索窓は折りたたみの外、DM判断・担当者は詳細条件の中", () => {
-    const advancedAt = PAGE.indexOf("{advancedOpen && (");
+    const advancedAt = PAGE.indexOf("<CollapsePanel open={advancedShown}"); // 画面の動きの改善 P1b(M18): 伸び縮みの枠
     expect(advancedAt).toBeGreaterThan(-1);
     const before = PAGE.slice(PAGE.indexOf("よく使う条件"), advancedAt);
     expect(before).toContain("value={searchAllDraft}");
