@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HEADER_SORTS, ariaSortOf, crossKind, nextHeaderSort, slideDeltas } from "@/lib/ui/table-motion";
+import { createRowSlide, type SlideRoot, type SlideRow } from "@/hooks/use-row-slide";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 const page = read("src/app/(dashboard)/properties/page.tsx");
@@ -69,13 +70,47 @@ describe("十字の色(table-crosshair.ts と globals.css)", () => {
   });
 });
 
+/** 表の本体の偽物。order の順に 40px ずつ並ぶ。 */
+function fakeTable(order: string[]) {
+  const rows: (SlideRow & { id: string })[] = order.map((id, i) => ({
+    id,
+    getAttribute: () => id,
+    getBoundingClientRect: () => ({ top: 100 + i * 40 }),
+    style: { transition: "", transform: "" },
+    addEventListener: () => {},
+  }));
+  const root: SlideRoot = { querySelectorAll: () => rows, offsetHeight: 0 };
+  return { root, rows };
+}
+
 describe("行を滑らせる(use-row-slide.ts)", () => {
   const src = read("src/hooks/use-row-slide.ts");
-  it("時間は --pm-dur-reorder・視差効果を減らす人には動かさない・控えが無ければ動かさない", () => {
-    expect(src).toContain('"transform var(--pm-dur-reorder) var(--ease-out-soft)"');
-    expect(src).toContain('matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;');
-    expect(src).toContain("if (!was || !root) return;");
-    expect(src).toContain("slideDeltas(was, tops(root))");
+
+  it("押した直後の作り直し(並びはまだ同じ)では使い切らず、遅れて届いた新しい並びで1回だけ滑らせる(@codex #871 P2)", () => {
+    const slide = createRowSlide(() => false);
+    slide.capture(fakeTable(["a", "b", "c"]).root);
+    // 画面は行の配列が変わったときだけ play を呼ぶ(下の配線テスト)。届いた並び:
+    const after = fakeTable(["c", "a", "b"]);
+    expect(slide.play(after.root)).toBe(3);
+    expect(after.rows.map((r) => r.style.transition)).toEqual(Array(3).fill("transform var(--pm-dur-reorder) var(--ease-out-soft)"));
+    // 控えは1回で使い切る=ふだんの読み直しでは動かない
+    expect(slide.play(fakeTable(["b", "c", "a"]).root)).toBe(0);
+  });
+
+  it("新しく入った行は滑らせない・視差効果を減らす人には動かさない", () => {
+    const slide = createRowSlide(() => false);
+    slide.capture(fakeTable(["a", "b"]).root);
+    const after = fakeTable(["new", "a"]);
+    expect(slide.play(after.root)).toBe(1);
+    expect(after.rows[0].style.transition).toBe("");
+    const calm = createRowSlide(() => true);
+    calm.capture(fakeTable(["a", "b"]).root);
+    expect(calm.play(fakeTable(["b", "a"]).root)).toBe(0);
+  });
+
+  it("hook は作り直しても同じ capture / play を返す", () => {
+    expect(src).toContain("const [slide] = useState(() => createRowSlide(reducedMotion));");
+    expect(src).toContain("return slide;");
   });
 });
 
@@ -103,9 +138,10 @@ describe("物件一覧の配線", () => {
 
   it("見出しで並び替えたときだけ、読み直しの間も表を残して行を滑らせる", () => {
     expect(page).toContain("{loading && !sortSliding ? (");
-    expect(page).toMatch(/rowSlide\.capture\(tableBodyRef\.current\);\s*setSortSliding\(true\);\s*setSort\(next\);\s*setPage\(1\);/);
+    expect(page).toMatch(/captureRows\(tableBodyRef\.current\);\s*setSortSliding\(true\);\s*setSort\(next\);\s*setPage\(1\);/);
     expect(page).toMatch(/setLoading\(false\);\s*setSortSliding\(false\);/);
-    expect(page).toContain("rowSlide.play(tableBodyRef.current);");
+    // 依存は行の配列と変わらない playRows だけ(押した直後の作り直しで走らせない)
+    expect(page).toMatch(/playRows\(tableBodyRef\.current\);\s*\}, \[properties, playRows\]\);/);
     expect(page).toContain("data-pm-row={property.id}");
     expect(page).toContain('<tbody ref={tableBodyRef}');
   });

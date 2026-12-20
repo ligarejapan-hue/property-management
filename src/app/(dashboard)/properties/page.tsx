@@ -245,7 +245,7 @@ function PropertiesPageInner() {
   // 新しい並びが来たら今のページに残った行を滑らせる。ふだんの読み直しは今のまま。
   const [sortSliding, setSortSliding] = useState(false);
   const tableBodyRef = useRef<HTMLTableSectionElement>(null);
-  const rowSlide = useRowSlide();
+  const { capture: captureRows, play: playRows } = useRowSlide();
   const [page, setPageState] = useState(() => Math.max(1, parseInt(sp.get("page") ?? "1") || 1));
 
   // UI一貫性 第1弾(5): 詳細条件の折りたたみ(PC/モバイル共通)。
@@ -644,13 +644,14 @@ function PropertiesPageInner() {
   }, [page, buildFilterParams]);
 
   // 画面の動きの改善 P3-1(M23): 見出しで並び替えたあとの新しい行が描かれたら、前の位置から滑らせる。
+  // ⚠依存は行の配列と(変わらない)playRows だけ。押した直後の作り直しで走らせない(@codex #871 P2)。
   useLayoutEffect(() => {
-    rowSlide.play(tableBodyRef.current);
-  }, [properties, rowSlide]);
+    playRows(tableBodyRef.current);
+  }, [properties, playRows]);
   const sortByHeader = (column: HeaderSortColumn) => {
     const next = nextHeaderSort(sort, column);
     if (next === sort) return;
-    rowSlide.capture(tableBodyRef.current);
+    captureRows(tableBodyRef.current);
     setSortSliding(true);
     setSort(next);
     setPage(1);
