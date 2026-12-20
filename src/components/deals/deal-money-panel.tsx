@@ -59,7 +59,8 @@ export default function DealMoneyPanel({
   // 計算のボタンで欄の文字ごと入れ直すために、欄を作り直す(額が前と同じでも読めない文字を残さない・@codex P2)。
   const [brokerageReset, setBrokerageReset] = useState(0);
   // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
-  const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]);
+  // 上書きの欄に数字でない文字が残っている(値には入らず badOverrides にだけ残る)のも保存していない変更(@codex P2)。
+  const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]) || badOverrides.length > 0;
   const setOverride =(key: keyof Overrides, v: number | undefined) =>
     setOverrides((o) => {
       const next = { ...o };

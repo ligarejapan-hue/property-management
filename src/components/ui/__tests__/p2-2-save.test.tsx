@@ -255,8 +255,8 @@ describe("配線", () => {
     // 鍵: 書きかけの行(本数が無い)も保存していない変更
     expect(read("src/components/deals/deal-keys-panel.tsx")).toContain('data-pm-dirty={dirty || incomplete ? "" : undefined}');
     // 変えたかを持っていなかったタブは、作ったときの中身と比べる(保存のあと作り直される)
-    expect(read("src/components/deals/deal-money-panel.tsx")).toContain("const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]);");
-    expect(read("src/components/deals/deal-settlement-panel.tsx")).toContain("const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]);");
+    expect(read("src/components/deals/deal-money-panel.tsx")).toContain("const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]) || badOverrides.length > 0;");
+    expect(read("src/components/deals/deal-settlement-panel.tsx")).toContain("const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]) || badOverrides.length > 0;");
     expect(read("src/components/deals/deal-payments-panel.tsx")).toContain("const dirty = useChangedSinceMount(drafts);");
     expect(read("src/components/deals/deal-oc-panel.tsx")).toContain("const dirty = useChangedSinceMount([leases, depositMode]);");
     // 当事者: 開いた欄を、開いたときの中身と比べる(やめる・保存で閉じれば変更なし)

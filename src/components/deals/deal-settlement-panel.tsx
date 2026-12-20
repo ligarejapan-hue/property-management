@@ -45,7 +45,8 @@ export default function DealSettlementPanel({ deal, calc, onSaved }: { deal: Dea
     setBadOverrides((xs) => (ok ? xs.filter((x) => x !== label) : xs.includes(label) ? xs : [...xs, label]));
   const [error, setError] = useState<string | null>(null);
   // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
-  const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]);
+  // 上書きの欄に数字でない文字が残っている(値には入らず badOverrides にだけ残る)のも保存していない変更(@codex P2)。
+  const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]) || badOverrides.length > 0;
   const kindBase = calc?.kindBase ?? null;
   // 売主が課税業者か(未設定なら売主の当事者に自社がいるか)。
   const taxable = sellerTaxableOf({ settlementTerms: terms, parties: deal.parties });
