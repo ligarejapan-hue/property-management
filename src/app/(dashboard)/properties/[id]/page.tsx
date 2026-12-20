@@ -137,7 +137,7 @@ import { SalesSheetList } from "@/components/sales-sheet/SalesSheetList";
 import { AppraisalDeckCard } from "@/components/appraisal-deck/AppraisalDeckCard";
 import { salesSheetTemplateKindFor } from "@/lib/sales-sheet/template-kind";
 import { landBuildingAreaRows } from "@/lib/property-area-display";
-import { formatPhoneJp, isValidPhoneJp } from "@/lib/phone-format-jp";
+import { formatPhoneJp } from "@/lib/phone-format-jp";
 import { registryObtainedDateLabel } from "@/lib/registry-obtained-date";
 import { displayHalfWidth } from "@/lib/notation";
 import {
@@ -163,6 +163,7 @@ import {
 import BulkAssessmentSiteFieldView from "@/components/properties/bulk-assessment-site-field";
 import { BULK_ASSESSMENT_SITE_NONE_LABEL } from "@/lib/bulk-assessment-site";
 import { StickyTop } from "@/components/ui/sticky-top";
+import { ContactCheck } from "@/components/ui/contact-check";
 import { useDisplayFlash } from "@/hooks/use-saved-flash";
 
 const REGISTRY_STATUS_LABELS: Record<string, string> = {
@@ -2367,21 +2368,25 @@ function OwnerCard({
             {editableFields.phone && (
               <div className="space-y-1">
                 <label className="text-xs font-medium text-gray-700 dark:text-gray-200">電話番号</label>
-                <input
-                  type="tel"
+                {/* 発注者決定(2026-09-26): ハイフンありで統一。ハイフンなしで入れたら欄を離れたときに入れる
+                    (携帯と固定で区切る位置が違う=市外局番の表で判定)。正しくない番号は入力どおり残す。
+                    M24: 桁の知らせは欄を離れたときだけ・合えばチェック(このままでも保存できる)。 */}
+                <ContactCheck
+                  kind="tel"
                   value={form.phone}
-                  onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                  // 発注者決定(2026-09-26): ハイフンありで統一。ハイフンなしで入れたら欄を離れたときに入れる
-                  // (携帯と固定で区切る位置が違う=市外局番の表で判定)。正しくない番号は入力どおり残す。
                   onBlur={() => setForm((f) => ({ ...f, phone: formatPhoneJp(f.phone).value }))}
-                  placeholder="例: 09012345678"
-                  className="w-full rounded-md border border-gray-300 px-3 py-1.5 font-mono text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-                />
-                {form.phone.trim() !== "" && !isValidPhoneJp(form.phone) && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                    電話番号の桁をご確認ください(このままでも保存できます)
-                  </p>
-                )}
+                >
+                  {(check) => (
+                    <input
+                      type="tel"
+                      value={form.phone}
+                      onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                      {...check}
+                      placeholder="例: 09012345678"
+                      className="w-full rounded-md border border-gray-300 px-3 py-1.5 pr-8 font-mono text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                    />
+                  )}
+                </ContactCheck>
               </div>
             )}
             {editableFields.zip && (
@@ -2389,18 +2394,28 @@ function OwnerCard({
                 <label className="text-xs font-medium text-gray-700 dark:text-gray-200">
                   {splitActive ? "郵便番号（現住所）" : "郵便番号"}
                 </label>
-                <input
-                  type="text"
+                {/* M24: 7けたでなければ離れたときに知らせる(海外の番号もあるので保存は止めない)。 */}
+                <ContactCheck
+                  key={splitActive ? "current-zip" : "zip"}
+                  kind="zip"
                   value={splitActive ? form.currentZip : form.zip}
-                  onChange={(e) =>
-                    setForm((f) =>
-                      splitActive
-                        ? { ...f, currentZip: e.target.value }
-                        : { ...f, zip: e.target.value },
-                    )
-                  }
-                  className="w-full rounded-md border border-gray-300 px-3 py-1.5 font-mono text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-                />
+                >
+                  {(check) => (
+                    <input
+                      type="text"
+                      value={splitActive ? form.currentZip : form.zip}
+                      onChange={(e) =>
+                        setForm((f) =>
+                          splitActive
+                            ? { ...f, currentZip: e.target.value }
+                            : { ...f, zip: e.target.value },
+                        )
+                      }
+                      {...check}
+                      className="w-full rounded-md border border-gray-300 px-3 py-1.5 pr-8 font-mono text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                    />
+                  )}
+                </ContactCheck>
                 {/* 発注者指定(2026-09-26): 「郵便番号から住所を自動入力」は郵便番号の欄のすぐ下に置く。
                     ⚠部品は1つのまま(郵便番号→住所と住所→郵便番号候補で、取消と「自動入力は再検索しない」の見張りを共有するため・@codex #447 R1)。
                     zip と address の双方が編集可能なときだけ(候補確定で zip/address をペア反映するため)。
@@ -2527,12 +2542,18 @@ function OwnerCard({
             {editableFields.email && emailReturned && (
               <div className="space-y-1 md:col-span-2">
                 <label className="text-xs font-medium text-gray-700 dark:text-gray-200">メールアドレス</label>
-                <input
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                  className="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-                />
+                {/* M24: サーバーも同じ決まりで保存しない(updateOwnerSchema の email)=saveChecks。 */}
+                <ContactCheck kind="email" value={form.email} saveChecks>
+                  {(check) => (
+                    <input
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                      {...check}
+                      className="w-full rounded-md border border-gray-300 px-3 py-1.5 pr-8 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                    />
+                  )}
+                </ContactCheck>
               </div>
             )}
             {/* 法人番号（任意）。13桁数字のみ。クライアント検証: 空 or 13桁数字以外で送信不可。

@@ -19,7 +19,8 @@ import {
   type OwnerCreateFormValues,
 } from "@/lib/owner-link-utils";
 import { AddressLookupControls } from "@/components/address/address-lookup-controls";
-import { formatPhoneJp, isValidPhoneJp } from "@/lib/phone-format-jp";
+import { formatPhoneJp } from "@/lib/phone-format-jp";
+import { ContactCheck } from "@/components/ui/contact-check";
 
 /** 検索 API（GET /api/owners/search）が返す 1 件。owner:read のマスク済み値が来る。 */
 interface OwnerSearchHit {
@@ -361,37 +362,51 @@ export function OwnerLinkModal({
             </div>
             <div className="space-y-1">
               <label className="text-xs font-medium text-gray-700 dark:text-gray-200">電話番号</label>
-              <input
-                type="tel"
+              {/* 発注者決定(2026-09-26): ハイフンありで統一。欄を離れたときに自動で入れる(正しくない番号は入力どおり)。
+                  M24: 桁の知らせは欄を離れたときだけ・合えばチェック(このままでも保存できる)。 */}
+              <ContactCheck
+                kind="tel"
                 value={form.phone}
-                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                // 発注者決定(2026-09-26): ハイフンありで統一。欄を離れたときに自動で入れる(正しくない番号は入力どおり)。
                 onBlur={() => setForm((f) => ({ ...f, phone: formatPhoneJp(f.phone).value }))}
-                placeholder="例: 09012345678"
-                className={`${inputClass} font-mono`}
-              />
-              {form.phone.trim() !== "" && !isValidPhoneJp(form.phone) && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                  電話番号の桁をご確認ください(このままでも保存できます)
-                </p>
-              )}
+              >
+                {(check) => (
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                    {...check}
+                    placeholder="例: 09012345678"
+                    className={`${inputClass} pr-8 font-mono`}
+                  />
+                )}
+              </ContactCheck>
             </div>
             <div className="space-y-1">
               <label className="text-xs font-medium text-gray-700 dark:text-gray-200">
                 {addressSplit ? "郵便番号（現住所）" : "郵便番号"}
               </label>
-              <input
-                type="text"
+              {/* M24: 7けたでなければ離れたときに知らせる(海外の番号もあるので保存は止めない)。 */}
+              <ContactCheck
+                key={addressSplit ? "current-zip" : "zip"}
+                kind="zip"
                 value={addressSplit ? form.currentZip : form.zip}
-                onChange={(e) =>
-                  setForm((f) =>
-                    addressSplit
-                      ? { ...f, currentZip: e.target.value }
-                      : { ...f, zip: e.target.value },
-                  )
-                }
-                className={`${inputClass} font-mono`}
-              />
+              >
+                {(check) => (
+                  <input
+                    type="text"
+                    value={addressSplit ? form.currentZip : form.zip}
+                    onChange={(e) =>
+                      setForm((f) =>
+                        addressSplit
+                          ? { ...f, currentZip: e.target.value }
+                          : { ...f, zip: e.target.value },
+                      )
+                    }
+                    {...check}
+                    className={`${inputClass} pr-8 font-mono`}
+                  />
+                )}
+              </ContactCheck>
               {/* 発注者指定(2026-09-26): 「郵便番号から住所を自動入力」は郵便番号の欄のすぐ下に置く。
                     ⚠部品は1つのまま(郵便番号→住所と住所→郵便番号候補で、取消と「自動入力は再検索しない」の見張りを共有するため・@codex #447 R1)。
                   ⚠分けているときは**現住所側にだけ**効かせる(登記の記載を書き換えない)。 */}
@@ -417,12 +432,17 @@ export function OwnerLinkModal({
                   <label className="text-xs text-gray-500 dark:text-gray-400">
                     郵便番号（登記上）
                   </label>
-                  <input
-                    type="text"
-                    value={form.zip}
-                    onChange={(e) => setForm((f) => ({ ...f, zip: e.target.value }))}
-                    className={`${inputClass} font-mono`}
-                  />
+                  <ContactCheck kind="zip" value={form.zip}>
+                    {(check) => (
+                      <input
+                        type="text"
+                        value={form.zip}
+                        onChange={(e) => setForm((f) => ({ ...f, zip: e.target.value }))}
+                        {...check}
+                        className={`${inputClass} pr-8 font-mono`}
+                      />
+                    )}
+                  </ContactCheck>
                 </div>
               )}
             </div>
@@ -485,12 +505,18 @@ export function OwnerLinkModal({
               <label className="text-xs font-medium text-gray-700 dark:text-gray-200">
                 メールアドレス
               </label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                className={inputClass}
-              />
+              {/* M24: サーバーも同じ決まりで保存しない(createOwnerSchema の email)=saveChecks。 */}
+              <ContactCheck kind="email" value={form.email} saveChecks>
+                {(check) => (
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                    {...check}
+                    className={`${inputClass} pr-8`}
+                  />
+                )}
+              </ContactCheck>
             </div>
           </div>
         )}

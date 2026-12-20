@@ -32,10 +32,13 @@ describe("電話番号はハイフンありにそろえる(発注者決定)", ()
   it.each([[PROPERTY_PAGE], [LINK_MODAL]])("%s: 欄を離れたときに自動でハイフンを入れ、正しくない番号には確認を促す", (rel) => {
     const src = read(rel);
     expect(src).toContain('from "@/lib/phone-format-jp"');
-    expect(src).toMatch(/type="tel"[\s\S]{0,400}onBlur=\{[\s\S]{0,200}formatPhoneJp\(/);
-    expect(src).toContain("isValidPhoneJp(");
-    expect(src).toContain("電話番号の桁をご確認ください");
+    // P2(M24): 欄は形の確かめの部品(ContactCheck)で包む。離れたときのハイフン入れは部品の onBlur に渡す。
+    expect(src).toMatch(/<ContactCheck\s+kind="tel"[\s\S]{0,200}onBlur=\{[\s\S]{0,200}formatPhoneJp\([\s\S]{0,400}type="tel"/);
     expect(src).toMatch(/placeholder="例: 09012345678"/);
+    // 桁の確かめと文言は部品の決まり(contact-format.ts)に1つだけ。
+    const rule = read("../ui/contact-format.ts");
+    expect(rule).toContain("isValidPhoneJp(");
+    expect(rule).toContain("電話番号の桁をご確認ください(このままでも保存できます)");
   });
 });
 

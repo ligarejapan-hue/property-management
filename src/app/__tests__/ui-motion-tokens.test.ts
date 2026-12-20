@@ -116,6 +116,8 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/hooks/use-saved-flash.ts",
     "src/components/ui/unsaved-mark.tsx",
     "src/components/ui/sticky-top.tsx",
+    "src/lib/ui/contact-format.ts",
+    "src/components/ui/contact-check.tsx",
     "src/components/ui/page-header.tsx",
   ]) {
     it(f, () => {

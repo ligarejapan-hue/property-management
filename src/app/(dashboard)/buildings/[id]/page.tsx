@@ -28,6 +28,7 @@ import {
 import BuildingPhotoTab from "@/components/buildings/building-photo-tab";
 import { BUILDING_PHOTOS_ANCHOR } from "@/components/properties/photo-tab-building-hint";
 import { AddressLookupControls } from "@/components/address/address-lookup-controls";
+import { ContactCheck, type ContactInputProps } from "@/components/ui/contact-check";
 import { CASE_STATUS_LABELS as CASE_LABELS, OCCUPANCY_STATUS_LABELS } from "@/lib/property-types";
 import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
 import { formatBuiltYearMonth } from "@/lib/built-year-month";
@@ -347,16 +348,29 @@ export default function BuildingDetailPage({
                     {f.label}
                     {f.required && <span className="text-red-500">*</span>}
                   </label>
-                  <input
-                    type={f.type ?? "text"}
-                    value={editForm[f.key] ?? ""}
-                    onChange={(e) => {
-                      // 住所のユーザー直接編集だけ user-edit signal を立てる。
-                      if (f.key === "address") setAddressEdited(true);
-                      setEditForm((p) => ({ ...p, [f.key]: e.target.value }));
-                    }}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700"
-                  />
+                  {(() => {
+                    const field = (check?: ContactInputProps) => (
+                      <input
+                        type={f.type ?? "text"}
+                        value={editForm[f.key] ?? ""}
+                        onChange={(e) => {
+                          // 住所のユーザー直接編集だけ user-edit signal を立てる。
+                          if (f.key === "address") setAddressEdited(true);
+                          setEditForm((p) => ({ ...p, [f.key]: e.target.value }));
+                        }}
+                        {...check}
+                        className={`w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-700${check ? " pr-8" : ""}`}
+                      />
+                    );
+                    // M24: 郵便番号だけ、7けたでなければ離れたときに知らせる(保存は止めない)。
+                    return f.key === "postalCode" ? (
+                      <ContactCheck kind="zip" value={editForm.postalCode ?? ""}>
+                        {field}
+                      </ContactCheck>
+                    ) : (
+                      field()
+                    );
+                  })()}
                   {f.key === "address" && (
                     <div className="mt-1.5">
                       <AddressLookupControls
