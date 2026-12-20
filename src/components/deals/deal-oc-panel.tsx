@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useChangedSinceMount } from "@/hooks/use-changed-since-mount";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, SelectBox, YenInput, inputCls } from "./form-parts";
@@ -33,6 +34,8 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
   const [depositMode, setDepositMode] = useState<SettlementTerms["depositMode"]>(deal.settlementTerms.depositMode);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
+  const { dirty, markClean } = useChangedSinceMount([leases, depositMode]);
   const set = (i: number, patch: Partial<LeaseForm>) => setLeases((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const txt = (v: string) => (v.trim() === "" ? null : v);
   const monthly = leases.reduce((a, l) => a + num(l.rent) + num(l.commonFee) + num(l.parking) + num(l.other), 0);
@@ -51,6 +54,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
       await dealsApi.update(deal.id, {
         version: deal.version, leases: parsed.map((p) => p.value), settlementTerms: { ...deal.settlementTerms, depositMode },
       });
+      markClean();
       await onSaved();
     } catch (e) {
       setError(conflictText(e));
@@ -60,7 +64,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-pm-dirty={dirty ? "" : undefined}>
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
       <p className="text-sm tabular-nums">月額の合計 {yenText(monthly)}円 ・ 預り敷金の合計 {yenText(deposits)}円 ・ 精算: {calc?.settlement.depositRow?.note ?? "—"}</p>
       <Field label="敷金の扱い">

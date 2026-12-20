@@ -1,6 +1,7 @@
 "use client";
 
 import { applyGroupedDigits } from "@/lib/ui/yen-typing";
+import { UnsavedMark } from "@/components/ui/unsaved-mark";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { X, Save, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -1161,6 +1162,8 @@ export default function PropertyEditForm({
           <span className="mr-auto text-xs text-gray-400 dark:text-gray-500">
             バージョン: {property.version}
           </span>
+          {/* 画面の動きの改善 P2(M12): 開いたときから変えた欄があれば出す(閉じるのは止めない・控えは今までどおり)。 */}
+          <UnsavedMark show={hasUnsavedInput} />
           <Button variant="secondary" onClick={handleClose}>
             キャンセル
           </Button>

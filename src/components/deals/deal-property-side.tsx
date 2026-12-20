@@ -126,7 +126,7 @@ export default function DealPropertySide({
   return (
     <aside
       aria-label={title}
-      className="space-y-3 overflow-y-auto border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900 max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:pt-16 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:rounded-lg lg:border"
+      className="space-y-3 overflow-y-auto border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900 max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:pt-16 lg:sticky lg:top-[calc(var(--pm-sticky-top,0px)+1rem)] lg:max-h-[calc(100vh-2rem-var(--pm-sticky-top,0px))] lg:rounded-lg lg:border"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>

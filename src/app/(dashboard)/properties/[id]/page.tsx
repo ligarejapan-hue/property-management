@@ -162,6 +162,8 @@ import {
 } from "@/lib/property-types";
 import BulkAssessmentSiteFieldView from "@/components/properties/bulk-assessment-site-field";
 import { BULK_ASSESSMENT_SITE_NONE_LABEL } from "@/lib/bulk-assessment-site";
+import { StickyTop } from "@/components/ui/sticky-top";
+import { useDisplayFlash } from "@/hooks/use-saved-flash";
 
 const REGISTRY_STATUS_LABELS: Record<string, string> = {
   unconfirmed: "未取得",
@@ -446,6 +448,9 @@ export default function PropertyDetailPage({
     [ownerCount],
   );
   const [loading, setLoading] = useState(true);
+  // 画面の動きの改善 P2(M10): 編集の窓で保存したら、基本情報の変わった欄だけを一瞬色付けする
+  //   (読み込み中は比べない)。
+  const { ref: basicFlashRef, expect: expectBasicFlash } = useDisplayFlash(loading ? null : property);
   const [error, setError] = useState<string | null>(null);
   const [showEditForm, setShowEditForm] = useState(false);
   // 「物件を編集」を押してから開くまで(最新の内容の取り直し待ち)の印と、物件が替わった回数。
@@ -1019,7 +1024,9 @@ export default function PropertyDetailPage({
   return (
     <div data-pii-protected data-pii-surface="property">
       {/* Header */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      {/* 画面の動きの改善 P2(M27): 住所と右端の操作を上に残す(狭い画面では残さない)。 */}
+      <StickyTop className="-mt-2 mb-4 pb-2 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Link
             href="/properties"
@@ -1069,6 +1076,7 @@ export default function PropertyDetailPage({
           />
         </div>
       </div>
+      </StickyTop>
 
       {parcelDetachFor === property.id && (
         <ParcelDetachDialog
@@ -1210,6 +1218,7 @@ export default function PropertyDetailPage({
       {/* Tab content */}
       <div {...tabPanelProps("property-detail", activeTab)} className="rounded-lg border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900">
         {activeTab === "basic" && (
+          <div ref={basicFlashRef}>
           <BasicTab
             property={property}
             onRefresh={fetchProperty}
@@ -1219,6 +1228,7 @@ export default function PropertyDetailPage({
             editLockHeld={propertyNoLockWritesBlocked}
             canCreateDeal={canCreateDeal}
           />
+          </div>
         )}
         {activeTab === "owner" && (
           <OwnerTab
@@ -1305,6 +1315,7 @@ export default function PropertyDetailPage({
           canEditInquirer={canReadOwner && canWriteOwnerName && property.inquirerName !== undefined}
           onClose={() => setShowEditForm(false)}
           onSaved={(r) => {
+            expectBasicFlash();
             setShowEditForm(false);
             setBuildingNotice(r?.buildingLink ?? null);
             fetchProperty();
@@ -1623,11 +1634,13 @@ function BasicTab({
         label="登録日"
         value={new Date(property.createdAt).toLocaleDateString("ja-JP")}
       />
+      {/* 更新日・版は保存のたびに変わる=直した欄ではないので光らせない(M10)。 */}
       <Field
         label="更新日"
         value={new Date(property.updatedAt).toLocaleDateString("ja-JP")}
+        watch={false}
       />
-      <Field label="バージョン" value={String(property.version)} />
+      <Field label="バージョン" value={String(property.version)} watch={false} />
       {property.gpsLat != null && property.gpsLng != null && (
         <Field
           label="GPS座標"
@@ -3211,9 +3224,12 @@ function Field({
   badgeStyle,
   badgeLabel,
   note,
+  watch = true,
 }: {
   label: string;
   value: string | null | undefined;
+  /** 保存のあとに変わったら光らせる欄か(画面の動きの改善 P2 M10)。更新日・版のように毎回変わる欄は false。 */
+  watch?: boolean;
   mono?: boolean;
   /** 保存された改行どおりに出す(備考など・実機確認 2026-10-28)。 */
   multiline?: boolean;
@@ -3228,7 +3244,8 @@ function Field({
         {label}
       </dt>
       <dd
-        className={`text-sm text-gray-900 dark:text-gray-100 ${mono ? "font-mono" : ""} ${
+        data-pm-watch={watch ? "" : undefined}
+        className={`rounded text-sm text-gray-900 dark:text-gray-100 ${mono ? "font-mono" : ""} ${
           multiline ? "whitespace-pre-wrap break-words" : ""
         }`}
       >

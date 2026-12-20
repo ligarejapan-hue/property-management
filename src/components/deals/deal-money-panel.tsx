@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangedValue } from "@/components/ui/changed-value";
+import { useChangedSinceMount } from "@/hooks/use-changed-since-mount";
 import { useState } from "react";
 import { Calculator, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,10 @@ export default function DealMoneyPanel({
   const [quickMode, setQuickMode] = useState<BrokerageQuickMode>("3pct_60k");
   // 計算のボタンで欄の文字ごと入れ直すために、欄を作り直す(額が前と同じでも読めない文字を残さない・@codex P2)。
   const [brokerageReset, setBrokerageReset] = useState(0);
+  // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
+  // 上書きの欄に数字でない文字が残っている(値には入らず badOverrides にだけ残る)のも保存していない変更(@codex P2)。
+  const { dirty: changed, markClean } = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]);
+  const dirty = changed || badOverrides.length > 0;
   const setOverride =(key: keyof Overrides, v: number | undefined) =>
     setOverrides((o) => {
       const next = { ...o };
@@ -110,6 +115,7 @@ export default function DealMoneyPanel({
         // ほかのタブ(精算)の上書きは、今の保存済みの値を残す(最終レビュー I-2)。
         overrides: mergeOverrides(deal.overrides, nextOverrides, MONEY_OVERRIDE_KEYS),
       });
+      markClean();
       await onSaved();
     } catch (e) {
       setError(conflictText(e));
@@ -142,7 +148,7 @@ export default function DealMoneyPanel({
   const stamp = calc?.contractStamp ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-pm-dirty={dirty ? "" : undefined}>
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
       {calc && calc.missing.length > 0 && (
         <p className="text-xs text-gray-500">計算に足りない項目: {calc.missing.join("・")}</p>

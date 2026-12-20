@@ -39,6 +39,8 @@ import { sellerNameMismatch, type CrosscheckResult } from "@/lib/deals/crosschec
 // 横の物件の編集が鍵のヘッダを送るので、合言葉の一生をこの画面でも持つ。
 import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
 import { useWideScreen } from "@/hooks/use-wide-screen";
+import { useEditedFields } from "@/hooks/use-saved-flash";
+import { UnsavedMark } from "@/components/ui/unsaved-mark";
 
 // 「書類」=発行した書類の履歴(設計 §5・段3で追加)。
 const DEAL_TABS = [
@@ -58,6 +60,33 @@ const DEAL_TABS = [
 const HEADER_LINK_CLS =
   "inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800";
 type DealTabKey = (typeof DEAL_TABS)[number]["key"];
+
+/**
+ * 画面の動きの改善 P2(M10・M12): 保存のまとまり(data-pm-save-scope)と、それが入っているタブ。
+ * 保存していない変更があるタブの名前に「未保存」の印を付ける。
+ */
+const SAVE_SCOPE_TAB: Record<string, DealTabKey> = {
+  basic: "basic",
+  property: "property",
+  mailbox: "property",
+  keys: "property",
+  deliveryBox: "property",
+  parties: "parties",
+  money: "money",
+  settlement: "settlement",
+  payments: "payments",
+  oc: "oc",
+};
+
+/** 未保存の変更があるタブ(純関数)。 */
+function dirtyDealTabs(dirtyScopes: readonly string[]): Set<DealTabKey> {
+  const out = new Set<DealTabKey>();
+  for (const scope of dirtyScopes) {
+    const tab = SAVE_SCOPE_TAB[scope];
+    if (tab) out.add(tab);
+  }
+  return out;
+}
 
 /**
  * 取引の詳しい画面。パネルは全部描いて、選んでいないタブは hidden で隠す(タブを替えても入力が消えない・M3)。
@@ -88,6 +117,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   const [issuedTick, setIssuedTick] = useState(0);
   const [docLinkTick, setDocLinkTick] = useState(0);
   const { toast } = useNotices();
+  // 画面の動きの改善 P2(M10・M12): 直した欄の色付けと「未保存」の印(読み直した内容=data で光らせる)。
+  const { rootRef: editedRootRef, dirtyScopes, markSaved } = useEditedFields(data);
 
   /** 取引と計算は別々に読み直す。計算だけ失敗しても取引(版の番号)は新しくする(最終レビュー M-3)。 */
   const loadCalc = useCallback(async () => {
@@ -117,11 +148,21 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
    * 基本タブはボタンが「保存しました」に変わる・お金の受け渡しタブは自分で「保存しました」を出すので使わない。
    */
   const savedThenReload = useCallback(
-    (what: string) => async () => {
+    (what: string, scope: string | null) => async () => {
+      // scope=null は、開いた欄の保存ではない変更(未保存の印・覚えた値をそのままにする)。
+      if (scope) markSaved(scope);
       toast({ tone: "green", icon: "check", title: `${what}を保存しました` });
       await reload();
     },
-    [toast, reload],
+    [toast, reload, markSaved],
+  );
+  /** 知らせを自分で出すタブ(基本・お金の受け渡し)の保存のあと。 */
+  const markThenReload = useCallback(
+    (scope: string) => async () => {
+      markSaved(scope);
+      await reload();
+    },
+    [reload, markSaved],
   );
 
   useEffect(() => {
@@ -152,7 +193,21 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   }
   const { deal } = data;
   const propertyId = data.canOpenProperty && deal.propertyId ? deal.propertyId : null;
-  const tabs = DEAL_TABS.filter((t) => (deal.hasOc || t.key !== "oc") && (propertyId !== null || t.key !== "attachments"));
+  const dirtyTabs = dirtyDealTabs(dirtyScopes);
+  const tabs = DEAL_TABS.filter((t) => (deal.hasOc || t.key !== "oc") && (propertyId !== null || t.key !== "attachments")).map((t) =>
+    dirtyTabs.has(t.key)
+      ? {
+          key: t.key,
+          label: (
+            <>
+              {t.label}
+              <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" aria-hidden="true" />
+              <span className="sr-only">(未保存)</span>
+            </>
+          ),
+        }
+      : t,
+  );
   // OC を外したあとに OC タブを選んでいたら、基本タブを出す。
   const tab: DealTabKey = tabs.some((t) => t.key === selected) ? selected : "basic";
   const k = (v: unknown) => JSON.stringify(v);
@@ -168,12 +223,16 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   const sideGrid = sideEditing ? "lg:grid-cols-2" : "lg:grid-cols-[minmax(0,1fr)_22rem]";
 
   return (
-    <div className={`mx-auto space-y-5 ${sideOpen ? "max-w-7xl" : "max-w-4xl"}`}>
+    <div ref={editedRootRef} className={`mx-auto space-y-5 ${sideOpen ? "max-w-7xl" : "max-w-4xl"}`}>
+      {/* 画面の動きの改善 P2(M27): 題名と右端の操作を上に残す。保存のボタンは各タブに1つのまま(上に足さない)。 */}
       <PageHeader
+        sticky
         title={dealTitle(deal)}
         back={{ href: "/deals", to: "取引" }}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* M12: どこかのタブに保存していない変更があれば出す(画面を離れるのは止めない)。 */}
+            <UnsavedMark show={dirtyTabs.size > 0} label="未保存の変更があります" />
             {/* 開く権限がある人にだけ出す。 */}
             {data.canOpenProperty && deal.propertyId && (
               <Button variant="secondary" size="sm" disabled={sideEditing} onClick={sideOpen ? closeSide : openSide} aria-pressed={sideOpen}>
@@ -242,35 +301,39 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
               物件の編集権限がないため、案件ステータスは変更していません
             </p>
           )}
-          <DealBasicPanel key={deal.id} deal={deal} canChangeStatus={data.canChangeStatus} canChangeAssignee={data.canChangeAssignee} canMoveCaseStatus={data.canMoveCaseStatus} users={users} kinds={options?.propertyKinds ?? []} onSaved={reload} onCaseStatusNotChanged={setCaseStatusNotChanged} />
+          <div data-pm-save-scope="basic">
+            <DealBasicPanel key={deal.id} deal={deal} canChangeStatus={data.canChangeStatus} canChangeAssignee={data.canChangeAssignee} canMoveCaseStatus={data.canMoveCaseStatus} users={users} kinds={options?.propertyKinds ?? []} onSaved={markThenReload("basic")} onCaseStatusNotChanged={setCaseStatusNotChanged} />
+          </div>
         </div>
         <div hidden={tab !== "property"}>
-          <DealPropertyPanel key={k([deal.propertySnapshot, deal.assessments, deal.targetParcels, data.parcelOptions])} deal={deal} canOpenProperty={data.canOpenProperty} parcelOptions={data.parcelOptions ?? []} onSaved={savedThenReload("物件")} />
+          <div data-pm-save-scope="property">
+            <DealPropertyPanel key={k([deal.propertySnapshot, deal.assessments, deal.targetParcels, data.parcelOptions])} deal={deal} canOpenProperty={data.canOpenProperty} parcelOptions={data.parcelOptions ?? []} onSaved={savedThenReload("物件", "property")} />
+          </div>
           {/* 集合ポストの解除番号の確認欄(鍵受領書に載せる・2026-11-26 発注者)。 */}
-          <div className="mt-6">
-            <DealMailboxPanel key={k([deal.mailbox])} deal={deal} onSaved={savedThenReload("集合ポスト")} />
+          <div className="mt-6" data-pm-save-scope="mailbox">
+            <DealMailboxPanel key={k([deal.mailbox])} deal={deal} onSaved={savedThenReload("集合ポスト", "mailbox")} />
           </div>
           {/* 鍵の番号・種類と本数(鍵受領書の初めの値・2026-11-26 発注者)。 */}
-          <div className="mt-6">
-            <DealKeysPanel key={k([deal.keys])} deal={deal} onSaved={savedThenReload("鍵")} />
+          <div className="mt-6" data-pm-save-scope="keys">
+            <DealKeysPanel key={k([deal.keys])} deal={deal} onSaved={savedThenReload("鍵", "keys")} />
           </div>
           {/* 宅配ボックスの有無と解錠方法(鍵受領書に載せる・2026-12-15 発注者)。 */}
-          <div className="mt-6">
-            <DealDeliveryBoxPanel key={k([deal.deliveryBox])} deal={deal} onSaved={savedThenReload("宅配ボックス")} />
+          <div className="mt-6" data-pm-save-scope="deliveryBox">
+            <DealDeliveryBoxPanel key={k([deal.deliveryBox])} deal={deal} onSaved={savedThenReload("宅配ボックス", "deliveryBox")} />
           </div>
         </div>
-        <div hidden={tab !== "parties"}>
-          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={savedThenReload("当事者")} />
+        <div hidden={tab !== "parties"} data-pm-save-scope="parties">
+          <DealPartiesPanel deal={deal} selfParty={options?.selfParty ?? null} canOpenProperty={data.canOpenProperty} sellerMismatch={sellerNameMismatch(crosscheckResult)} onSaved={savedThenReload("当事者", "parties")} onOtherChange={savedThenReload("当事者", null)} />
         </div>
-        <div hidden={tab !== "money"}>
-          <DealMoneyPanel key={k([deal.price, deal.deposit, deal.taxRateBp, deal.costs, pickOverrides(deal.overrides, MONEY_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("金額・費用")}
+        <div hidden={tab !== "money"} data-pm-save-scope="money">
+          <DealMoneyPanel key={k([deal.price, deal.deposit, deal.taxRateBp, deal.costs, pickOverrides(deal.overrides, MONEY_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("金額・費用", "money")}
             // 横の編集を閉じたら読み直す(sideEditing が変わる)。
             property={propertyId ? { id: propertyId, revision: String(sideEditing), canEdit: data.canMoveCaseStatus, onEdit: editSaleTax } : null} />
         </div>
-        <div hidden={tab !== "settlement"}>
-          <DealSettlementPanel key={k([{ ...deal.settlementTerms, depositMode: null }, pickOverrides(deal.overrides, SETTLEMENT_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("精算")} />
+        <div hidden={tab !== "settlement"} data-pm-save-scope="settlement">
+          <DealSettlementPanel key={k([{ ...deal.settlementTerms, depositMode: null }, pickOverrides(deal.overrides, SETTLEMENT_OVERRIDE_KEYS)])} deal={deal} calc={calc} onSaved={savedThenReload("精算", "settlement")} />
         </div>
-        <div hidden={tab !== "payments"}>
+        <div hidden={tab !== "payments"} data-pm-save-scope="payments">
           <DealPaymentsPanel
             key={k([deal.payments ?? {}])}
             deal={deal}
@@ -280,12 +343,12 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
             // 保存のあと作り直されても「保存しました」を残す(印は画面が持つ・2026-12-01)。
             justSaved={paymentsJustSaved}
             onDismissSaved={() => setPaymentsJustSaved(false)}
-            onSaved={async () => { setPaymentsJustSaved(true); await reload(); }}
+            onSaved={async () => { setPaymentsJustSaved(true); await markThenReload("payments")(); }}
           />
         </div>
         {deal.hasOc && (
-          <div hidden={tab !== "oc"}>
-            <DealOcPanel key={k([deal.leases, deal.settlementTerms.depositMode])} deal={deal} calc={calc} onSaved={savedThenReload("OC")} />
+          <div hidden={tab !== "oc"} data-pm-save-scope="oc">
+            <DealOcPanel key={k([deal.leases, deal.settlementTerms.depositMode])} deal={deal} calc={calc} onSaved={savedThenReload("OC", "oc")} />
           </div>
         )}
         <div hidden={tab !== "documents"}>

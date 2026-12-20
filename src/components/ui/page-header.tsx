@@ -7,6 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { BackLink } from "./back-link";
+import { StickyTop } from "./sticky-top";
 
 export interface PageHeaderProps {
   title: ReactNode;
@@ -15,6 +16,11 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   back?: { href: string; to: string };
   className?: string;
+  /**
+   * 縦に長い画面で、題名と右端の操作を上に残す(画面の動きの改善 P2 M27)。狭い画面では残さない。
+   * 題名の位置は今のまま(上下の余白は負の余白で打ち消す)。
+   */
+  sticky?: boolean;
 }
 
 export function PageHeader({
@@ -23,9 +29,10 @@ export function PageHeader({
   actions,
   back,
   className,
+  sticky = false,
 }: PageHeaderProps) {
-  return (
-    <div className={`mb-6${className ? ` ${className}` : ""}`}>
+  const body = (
+    <>
       {back && (
         <div className="mb-2">
           <BackLink href={back.href} to={back.to} />
@@ -46,6 +53,10 @@ export function PageHeader({
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         )}
       </div>
-    </div>
+    </>
   );
+  if (sticky) {
+    return <StickyTop className={`-mt-2 mb-4 pb-2 pt-2${className ? ` ${className}` : ""}`}>{body}</StickyTop>;
+  }
+  return <div className={`mb-6${className ? ` ${className}` : ""}`}>{body}</div>;
 }

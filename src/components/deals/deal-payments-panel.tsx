@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useChangedSinceMount } from "@/hooks/use-changed-since-mount";
 import { Copy, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { inputCls } from "./form-parts";
@@ -69,6 +70,8 @@ export default function DealPaymentsPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(justSaved);
+  // 画面の動きの改善 P2(M12): 保存していない変更の印(画面の題名の右・タブの点)は外枠の data-pm-dirty で知らせる。
+  const { dirty, markClean } = useChangedSinceMount(drafts);
   const selfText = formatBankAccount(selfAccount);
 
   const draftOf = (r: PaymentRow): Draft => drafts[r.key] ?? draftFromRow(r);
@@ -119,6 +122,7 @@ export default function DealPaymentsPanel({
     try {
       await dealsApi.update(deal.id, { version: deal.version, payments: paymentsForSave(deal.payments ?? {}, rows, entries) });
       setSaved(true);
+      markClean();
       await onSaved();
     } catch (e) {
       setError(conflictText(e));
@@ -138,7 +142,7 @@ export default function DealPaymentsPanel({
   const copySources = (key: string) => liveRows.filter((r) => r.key !== key && r.entry.method === "transfer" && formatBankAccount(r.entry.account));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-pm-dirty={dirty ? "" : undefined}>
       <p className="text-sm text-gray-600 dark:text-gray-400">
         お金ごとに、現金か振込かを選び、振込なら振込先の口座を入れます。金額は「金額・費用」「精算」タブの入力から自動で出します。
         入れた内容は、残金決済のご案内と書類確認書の払い方に最初から入ります(書類を出すときに直せます)。

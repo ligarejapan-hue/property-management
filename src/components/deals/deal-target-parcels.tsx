@@ -34,7 +34,7 @@ export default function DealTargetParcels({
   ));
 
   return (
-    <fieldset className="space-y-2 rounded-md border border-gray-200 p-3 dark:border-gray-700">
+    <fieldset className="space-y-2 rounded-md border border-gray-200 p-3 dark:border-gray-700" data-pm-dirty={dirty ? "" : undefined}>
       <legend className="px-1 text-sm font-medium text-gray-900 dark:text-gray-100">この取引の土地・建物</legend>
       <p className="text-xs text-gray-600 dark:text-gray-400">
         分筆して一部だけ売るときなどに、この取引で扱う土地・建物を選びます。選んだものだけが、下の所在・地番と家屋番号（書類に出ます）、数値照合・段取り・書類確認書の謄本の確認に入ります。

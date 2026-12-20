@@ -19,11 +19,23 @@ const conflictText = (e: unknown) =>
 
 /** 当事者(売主・買主・代理人・賃借人)。1件ずつ開いて直す。 */
 export default function DealPartiesPanel({
-  deal, selfParty, canOpenProperty, sellerMismatch = false, onSaved,
-}: { deal: DealView; selfParty: DealOptions["selfParty"] | null; canOpenProperty: boolean; sellerMismatch?: boolean; onSaved: () => Promise<void> }) {
+  deal, selfParty, canOpenProperty, sellerMismatch = false, onSaved, onOtherChange,
+}: {
+  deal: DealView; selfParty: DealOptions["selfParty"] | null; canOpenProperty: boolean; sellerMismatch?: boolean;
+  /** 開いた欄を保存した・当事者を消した(開いた欄は閉じる)。 */
+  onSaved: () => Promise<void>;
+  /**
+   * 開いた欄とは別の変更(売主の候補を加えた)。開いた欄は保存していないので、画面の「未保存」の印を消さない
+   * (画面の動きの改善 P2 M12・@codex P2)。無ければ onSaved。
+   */
+  onOtherChange?: () => Promise<void>;
+}) {
   /** null=閉じている / "new"=新しく足す / それ以外=直している当事者の id */
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<PartyForm>(EMPTY_PARTY_FORM);
+  // 開いたときの中身(画面の動きの改善 P2 M12: 開いた欄を直したかを比べる。閉じれば変更なし)。
+  const [openedForm, setOpenedForm] = useState<PartyForm>(EMPTY_PARTY_FORM);
+  const dirty = editing !== null && JSON.stringify(form) !== JSON.stringify(openedForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<DealPartyView | null>(null);
@@ -33,7 +45,9 @@ export default function DealPartiesPanel({
   const open = (p: DealPartyView | null) => {
     setError(null);
     setEditing(p ? p.id : "new");
-    setForm(p ? partyFormFromView(p) : EMPTY_PARTY_FORM);
+    const next = p ? partyFormFromView(p) : EMPTY_PARTY_FORM;
+    setForm(next);
+    setOpenedForm(next);
   };
   const fillSelf = () => {
     if (!selfParty) return;
@@ -72,7 +86,7 @@ export default function DealPartiesPanel({
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-pm-dirty={dirty ? "" : undefined}>
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
       {notice && <p className="text-sm text-gray-700 dark:text-gray-300" role="status">{notice}</p>}
       {deal.parties.length === 0 && editing === null && (
@@ -102,7 +116,7 @@ export default function DealPartiesPanel({
           dealId={deal.id} revision={sellers.map((p) => `${p.id}:${p.version}`).join(",")} mismatch={sellerMismatch}
           onAdded={async (added) => {
             setNotice(`物件の所有者 ${added}人を売主に加えました。違う場合は「直す」で直してください。`);
-            await onSaved();
+            await (onOtherChange ?? onSaved)();
           }}
         />
       )}

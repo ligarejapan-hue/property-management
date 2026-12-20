@@ -27,7 +27,8 @@ export function DealBrokerSearch({ onPick }: { onPick: (hit: AgentHit) => void }
   }
   return (
     // 候補のボタンを label(Field)の中に入れない=押すと欄へ移るため。
-    <div>
+    // 探す欄は保存しない=「未保存」の印・保存の色付けの対象にしない(画面の動きの改善 P2 M10・M12)。
+    <div data-pm-nowatch="">
       <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">業者一覧から探す</p>
       <DeskAccessContext.Provider value={access}>
         <AgentPicker
