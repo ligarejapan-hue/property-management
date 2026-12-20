@@ -52,7 +52,7 @@ export default function DealMailboxPanel({ deal, onSaved }: { deal: DealView; on
   };
 
   return (
-    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-mailbox-title">
+    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-mailbox-title" data-pm-dirty={dirty ? "" : undefined}>
       <h3 id="deal-mailbox-title" className="text-sm font-semibold text-gray-800 dark:text-gray-200">集合ポスト</h3>
       <Switch checked={form.present} onChange={(on) => setForm((f) => ({ ...f, present: on }))} label="集合ポストの有無" />
       {present && (

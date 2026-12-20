@@ -48,14 +48,6 @@ export function fieldValue(el: Element): string {
   return el.textContent ?? "";
 }
 
-/** 比べる欄か(検索の欄などを除く)。 */
-export function isWatchedField(el: EventTarget | null): el is HTMLElement {
-  const node = el as HTMLElement | null;
-  return (
-    typeof node?.matches === "function" && node.matches(WATCHED_FIELD_SELECTOR) && !node.closest(`[${NO_WATCH_ATTR}]`)
-  );
-}
-
 /**
  * 最初に触ったときの値(覚えていない欄は undefined)と今の値が違う番目。純関数。
  * 覚えていない欄(触っていない・あとから出た欄)は直していないとみなす。
@@ -73,13 +65,9 @@ export function editedIndexes<T>(
   return out;
 }
 
-/**
- * まとまりに保存していない変更があるか。純関数。
- * 値を変えた欄がある、または初めて触ったときより欄が減った(保存してある行を消した)とき。
- * 増えただけ(行を足した・編集の欄を開いた)は、足した欄に打つまで変更とみなさない。
- */
-export function scopeIsDirty(input: { editedField: boolean; baseCount: number | undefined; nowCount: number }): boolean {
-  return input.editedField || (input.baseCount !== undefined && input.nowCount < input.baseCount);
+/** 印(data-pm-dirty)が付いた所のまとまりの名前 → 重ねず並べる(名前の無い所は数えない)。純関数。 */
+export function dirtyScopeNames(scopes: readonly (string | null)[]): string[] {
+  return [...new Set(scopes.filter((s): s is string => !!s))].sort();
 }
 
 /** 前と後で値が違う番目(数が違えば比べない=空)。純関数。 */

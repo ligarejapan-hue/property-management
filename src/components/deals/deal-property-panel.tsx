@@ -62,7 +62,7 @@ export default function DealPropertyPanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-pm-dirty={dirty ? "" : undefined}>
       {deal.propertyId ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-gray-600 dark:text-gray-400">登録済みの物件から写しています。</span>

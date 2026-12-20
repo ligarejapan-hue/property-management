@@ -33,6 +33,9 @@ export default function DealPartiesPanel({
   /** null=閉じている / "new"=新しく足す / それ以外=直している当事者の id */
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState<PartyForm>(EMPTY_PARTY_FORM);
+  // 開いたときの中身(画面の動きの改善 P2 M12: 開いた欄を直したかを比べる。閉じれば変更なし)。
+  const [openedForm, setOpenedForm] = useState<PartyForm>(EMPTY_PARTY_FORM);
+  const dirty = editing !== null && JSON.stringify(form) !== JSON.stringify(openedForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<DealPartyView | null>(null);
@@ -42,7 +45,9 @@ export default function DealPartiesPanel({
   const open = (p: DealPartyView | null) => {
     setError(null);
     setEditing(p ? p.id : "new");
-    setForm(p ? partyFormFromView(p) : EMPTY_PARTY_FORM);
+    const next = p ? partyFormFromView(p) : EMPTY_PARTY_FORM;
+    setForm(next);
+    setOpenedForm(next);
   };
   const fillSelf = () => {
     if (!selfParty) return;
@@ -81,7 +86,7 @@ export default function DealPartiesPanel({
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-pm-dirty={dirty ? "" : undefined}>
       {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
       {notice && <p className="text-sm text-gray-700 dark:text-gray-300" role="status">{notice}</p>}
       {deal.parties.length === 0 && editing === null && (

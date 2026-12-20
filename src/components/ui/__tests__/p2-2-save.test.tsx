@@ -10,7 +10,7 @@ import {
   NO_WATCH_ATTR,
   SAVED_ATTR,
   WATCHED_FIELD_SELECTOR,
-  scopeIsDirty,
+  dirtyScopeNames,
   changedIndexes,
   editedIndexes,
   fieldValue,
@@ -20,6 +20,7 @@ import {
 import { MOTION_MS } from "@/lib/ui/motion";
 import { UnsavedMark } from "../unsaved-mark";
 import { PageHeader } from "../page-header";
+import { useChangedSinceMount } from "@/hooks/use-changed-since-mount";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 
@@ -83,14 +84,9 @@ describe("M10 直した欄を見つける(純関数)", () => {
     expect(WATCHED_FIELD_SELECTOR).toContain('[role="switch"]');
   });
 
-  it("未保存: 値を変えた欄がある/初めて触ったときより欄が減った(保存してある行を消した・@codex P2)", () => {
-    expect(scopeIsDirty({ editedField: true, baseCount: 3, nowCount: 3 })).toBe(true);
-    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 2 })).toBe(true);
-    // 足しただけ・足して消した・編集の欄を開いて閉じた=変更なし
-    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 5 })).toBe(false);
-    expect(scopeIsDirty({ editedField: false, baseCount: 3, nowCount: 3 })).toBe(false);
-    // まだ触っていない
-    expect(scopeIsDirty({ editedField: false, baseCount: undefined, nowCount: 0 })).toBe(false);
+  it("未保存のまとまり: 印の付いた所の名前を重ねずに並べる(名前の無い所は数えない)", () => {
+    expect(dirtyScopeNames(["money", null, "keys", "money"])).toEqual(["keys", "money"]);
+    expect(dirtyScopeNames([])).toEqual([]);
   });
 
   it("探す欄など(data-pm-nowatch の中)は数えない", () => {
@@ -241,16 +237,39 @@ describe("配線", () => {
     expect(owner).toContain('<Field label="バージョン" value={String(owner.version)} mono watch={false} />');
   });
 
-  it("当事者: 売主の候補を加えたのは開いた欄の保存ではない=未保存の印を消さない(@codex P2)", () => {
+  it("当事者: 売主の候補を加えたのは開いた欄の保存ではない=覚えた値を捨てない(@codex P2)", () => {
     expect(deal).toContain('onOtherChange={savedThenReload("当事者", null)}');
     expect(deal).toContain("if (scope) markSaved(scope);");
     expect(read("src/components/deals/deal-parties-panel.tsx")).toContain("await (onOtherChange ?? onSaved)();");
   });
 
-  it("直したまま画面から外れた欄があるまとまりは、保存するまで未保存のまま(@codex P2)", () => {
+  it("M12: 「未保存」は各タブが自分で出す印(data-pm-dirty)を読む(画面の欄を外から比べない・@codex P2 3巡)", () => {
     const hook = read("src/hooks/use-saved-flash.ts");
-    expect(hook).toContain("if (owner?.isConnected && fieldValue(el) !== value) editedThenHidden.current.add(owner);");
-    expect(hook).toContain("editedThenHidden.current.delete(scopeEl);");
+    expect(hook).toContain("new MutationObserver(readDirty)");
+    expect(hook).toContain("attributeFilter: [DIRTY_ATTR]");
+    const M = 'data-pm-dirty={dirty ? "" : undefined}';
+    for (const f of ["basic", "property", "mailbox", "delivery-box", "money", "settlement", "payments", "oc", "parties"]) {
+      expect(read(`src/components/deals/deal-${f}-panel.tsx`), f).toContain(M);
+    }
+    expect(read("src/components/deals/deal-target-parcels.tsx")).toContain(M);
+    // 鍵: 書きかけの行(本数が無い)も保存していない変更
+    expect(read("src/components/deals/deal-keys-panel.tsx")).toContain('data-pm-dirty={dirty || incomplete ? "" : undefined}');
+    // 変えたかを持っていなかったタブは、作ったときの中身と比べる(保存のあと作り直される)
+    expect(read("src/components/deals/deal-money-panel.tsx")).toContain("const dirty = useChangedSinceMount([price, deposit, costs, others, fees, overrides, paid]);");
+    expect(read("src/components/deals/deal-settlement-panel.tsx")).toContain("const dirty = useChangedSinceMount([terms, others, money, taxItems, overrides]);");
+    expect(read("src/components/deals/deal-payments-panel.tsx")).toContain("const dirty = useChangedSinceMount(drafts);");
+    expect(read("src/components/deals/deal-oc-panel.tsx")).toContain("const dirty = useChangedSinceMount([leases, depositMode]);");
+    // 当事者: 開いた欄を、開いたときの中身と比べる(やめる・保存で閉じれば変更なし)
+    const parties = read("src/components/deals/deal-parties-panel.tsx");
+    expect(parties).toContain("const dirty = editing !== null && JSON.stringify(form) !== JSON.stringify(openedForm);");
+    expect(parties).toMatch(/setForm\(next\);\n\s+setOpenedForm\(next\);/);
+  });
+
+  it("作ったときの中身と比べる部品: 最初の描画では変更なし", () => {
+    function Probe({ v }: { v: unknown }) {
+      return <span>{useChangedSinceMount(v) ? "dirty" : "clean"}</span>;
+    }
+    expect(renderToStaticMarkup(<Probe v={{ a: 1 }} />)).toContain("clean");
   });
 
   it("探す欄・選ぶ箱は保存しない=比べない", () => {

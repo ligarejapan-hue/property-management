@@ -46,7 +46,7 @@ export default function DealDeliveryBoxPanel({ deal, onSaved }: { deal: DealView
   };
 
   return (
-    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-delivery-box-title">
+    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-delivery-box-title" data-pm-dirty={dirty ? "" : undefined}>
       <h3 id="deal-delivery-box-title" className="text-sm font-semibold text-gray-800 dark:text-gray-200">宅配ボックス</h3>
       <Switch checked={form.present} onChange={(present) => setForm((f) => ({ ...f, present }))} label="宅配ボックスの有無" />
       {form.present && (

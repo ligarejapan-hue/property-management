@@ -49,7 +49,7 @@ export default function DealKeysPanel({ deal, onSaved }: { deal: DealView; onSav
   };
 
   return (
-    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-keys-title">
+    <section className="space-y-3 rounded-md border border-gray-200 p-4 dark:border-gray-800" aria-labelledby="deal-keys-title" data-pm-dirty={dirty || incomplete ? "" : undefined}>
       <h3 id="deal-keys-title" className="text-sm font-semibold text-gray-800 dark:text-gray-200">
         鍵{total > 0 && <span className="ml-2 text-xs font-normal text-gray-500">合計 {total}本</span>}
       </h3>
