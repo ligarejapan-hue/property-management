@@ -776,6 +776,24 @@ body {
     animation: pm-flash var(--pm-dur-flash) var(--ease-out-soft);
   }
 }
+/*
+ * 画面の動きの改善 P2(M11): 自動計算で変わった数字(src/components/ui/changed-value.tsx)。
+ * 色の動きは視差効果を減らさない人だけ。「変わりました」の印の文字は誰にでも出す(知らせは残す)。
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-pm-changed] {
+    animation: pm-changed var(--pm-dur-flash) var(--ease-out-soft);
+  }
+}
+@keyframes pm-changed {
+  0%,
+  25% {
+    background-color: color-mix(in oklab, var(--color-amber-300) 55%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
 @keyframes pm-flash {
   from {
     box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-amber-400) 45%, transparent);

@@ -5,7 +5,7 @@ import { FileOutput, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, YenInput, inputCls } from "./form-parts";
 import { dealsApi, DealApiError, errorText } from "@/lib/deals/client";
-import { yenText } from "@/lib/deals/money-forms";
+import { parseYen, yenText } from "@/lib/deals/money-forms";
 import {
   BUSINESS_YEN_LABELS, businessFormFromInputs, businessInputsFromForm, type BusinessForm, type ComparableRow,
 } from "@/lib/deals/business-forms";
@@ -192,7 +192,7 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               {yen("salePrice", "税込")}
-              {saleDeal?.price != null && form.salePrice !== String(saleDeal.price) && (
+              {saleDeal?.price != null && parseYen(form.salePrice) !== saleDeal.price && (
                 <Button variant="ghost" size="sm" onClick={() => set("salePrice", String(saleDeal.price))}>
                   売却の取引({saleDeal.dealNo})の売買価格 {yenText(saleDeal.price)}円 を入れる
                 </Button>

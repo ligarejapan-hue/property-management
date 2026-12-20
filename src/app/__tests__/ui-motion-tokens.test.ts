@@ -107,6 +107,10 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/components/ui/reason-button.tsx",
     "src/components/ui/switch.tsx",
     "src/lib/ui/flash-target.ts",
+    // P2-1
+    "src/components/ui/changed-value.tsx",
+    "src/lib/ui/yen-typing.ts",
+    "src/components/deals/form-parts.tsx",
   ]) {
     it(f, () => {
       const src = read(f);

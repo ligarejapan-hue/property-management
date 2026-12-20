@@ -1,5 +1,6 @@
 "use client";
 
+import { ChangedValue } from "@/components/ui/changed-value";
 import { useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -233,8 +234,8 @@ export default function DealSettlementPanel({ deal, calc, onSaved }: { deal: Dea
                       <td className="px-3 py-2">{r.label}{r.overridden && <span className="ml-1 text-xs text-amber-700">(手で直した値)</span>}{r.note && <span className="ml-1 text-xs text-gray-500">({r.note})</span>}</td>
                       <td className="px-3 py-2 tabular-nums">{r.period ?? ""}</td>
                       <td className="px-3 py-2 tabular-nums">{r.formula ?? ""}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{r.sellerToBuyer ? yenText(r.sellerToBuyer) : ""}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{r.buyerToSeller ? yenText(r.buyerToSeller) : ""}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.sellerToBuyer ? <ChangedValue value={r.sellerToBuyer}>{yenText(r.sellerToBuyer)}</ChangedValue> : ""}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.buyerToSeller ? <ChangedValue value={r.buyerToSeller}>{yenText(r.buyerToSeller)}</ChangedValue> : ""}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -244,7 +245,7 @@ export default function DealSettlementPanel({ deal, calc, onSaved }: { deal: Dea
             {st.remaining !== null && st.paymentAtSettlement !== null && (
               <p className="text-sm tabular-nums">
                 残代金 {yenText(st.remaining)}円 ＋ 精算金 {st.net.direction === "sellerToBuyer" ? "−" : ""}{yenText(st.net.amount)}円
-                {st.depositOffset > 0 && <> − 敷金承継 {yenText(st.depositOffset)}円</>} ＝ 決済時のお支払額 <b>{yenText(st.paymentAtSettlement)}円</b>
+                {st.depositOffset > 0 && <> − 敷金承継 {yenText(st.depositOffset)}円</>} ＝ 決済時のお支払額 <b><ChangedValue value={st.paymentAtSettlement}>{yenText(st.paymentAtSettlement)}円</ChangedValue></b>
               </p>
             )}
           </>

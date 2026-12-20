@@ -1,5 +1,6 @@
 "use client";
 
+import { applyGroupedDigits } from "@/lib/ui/yen-typing";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { X, Save, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -1056,7 +1057,10 @@ export default function PropertyEditForm({
                       ) : (
                         <FieldShake error={fieldErrorFor(fieldError, field.key)}>
                         <input
-                          type={field.type}
+                          // 画面の動きの改善 P2(M26): 円の欄は文字の欄にして、打つたびにカンマを付ける
+                          //   (数字の欄だとカンマを出せない)。保存は今までどおり yenToMan で読む(カンマは外して読む)。
+                          type={YEN_EDIT_KEYS.has(field.key) ? "text" : field.type}
+                          inputMode={YEN_EDIT_KEYS.has(field.key) ? "numeric" : undefined}
                           // ⚠**maxLength は使わない** (@codex #354 P2)。生の文字数で
                           // 打ち切るため、前後に空白のある上限ちょうどの値を貼ると
                           // ブラウザが**黙って実文字を削る**。超過は下の注意書きで
@@ -1065,9 +1069,15 @@ export default function PropertyEditForm({
                           onChange={(e) => {
                             // 住所のユーザー直接編集だけ user-edit signal を立てる。
                             if (field.key === "address") setAddressEdited(true);
+                            // 日本語入力で打っている途中は触らない(確定したときに付ける)。
+                            if (YEN_EDIT_KEYS.has(field.key) && (e.nativeEvent as InputEvent).isComposing !== true) applyGroupedDigits(e.target);
                             handleChange(field.key, e.target.value);
                           }}
-                          step={field.type === "number" ? "any" : undefined}
+                          onCompositionEnd={YEN_EDIT_KEYS.has(field.key) ? (e) => {
+                            applyGroupedDigits(e.currentTarget);
+                            handleChange(field.key, e.currentTarget.value);
+                          } : undefined}
+                          step={field.type === "number" && !YEN_EDIT_KEYS.has(field.key) ? "any" : undefined}
                           aria-invalid={fieldError?.key === field.key ? true : undefined}
                           aria-describedby={fieldError?.key === field.key ? fieldErrorId(field.key) : undefined}
                           className="w-full rounded-md border border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"

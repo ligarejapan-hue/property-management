@@ -1,5 +1,6 @@
 "use client";
 
+import { ChangedValue } from "@/components/ui/changed-value";
 import { useState } from "react";
 import { Calculator, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -151,7 +152,7 @@ export default function DealMoneyPanel({
         <Field label="売買価格(税込)"><YenInput label="売買価格" value={price} onChange={setPrice} /></Field>
         <Field label="手付金"><YenInput label="手付金" value={deposit} onChange={setDeposit} /></Field>
         {/* 消費税率の欄は出さない(2026-11-04 発注者「いらない」)。保存済みの率(既定 10%)をそのまま使う。 */}
-        <p className="text-sm sm:col-span-3">残代金(売買価格−手付金): <b className="tabular-nums">{remaining === null ? "—" : `${yenText(remaining)}円`}</b></p>
+        <p className="text-sm sm:col-span-3">残代金(売買価格−手付金): <b className="tabular-nums"><ChangedValue value={remaining}>{remaining === null ? "—" : `${yenText(remaining)}円`}</ChangedValue></b></p>
       </section>
 
       {property && (
@@ -190,7 +191,7 @@ export default function DealMoneyPanel({
         </div>
         {/* 入れた額をその場で税込に出す(保存のあとの計算を待たない・2026-11-04 発注者「手入力が反映されない」)。 */}
         <p className="text-sm">
-          税込: <b className="tabular-nums">{brokerageIncl === null ? "—" : `${yenText(brokerageIncl)}円`}</b>
+          税込: <b className="tabular-nums"><ChangedValue value={brokerageIncl}>{brokerageIncl === null ? "—" : `${yenText(brokerageIncl)}円`}</ChangedValue></b>
           {brokerageUnsaved && <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">まだ保存していません。下の「保存」で確定します</span>}
         </p>
         {/* 特例は仲介手数料の欄のいちばん下(2026-11-04 発注者)。 */}
@@ -214,7 +215,7 @@ export default function DealMoneyPanel({
                     </Field>
                   )}
                   <p className="text-xs text-gray-500">
-                    決済時に受け取る額: <b className="tabular-nums">{due === null ? "—" : `${yenText(due)}円`}</b>
+                    決済時に受け取る額: <b className="tabular-nums"><ChangedValue value={due}>{due === null ? "—" : `${yenText(due)}円`}</ChangedValue></b>
                     {f.on && due !== null && brokerageIncl !== null && v !== null && `(${yenText(brokerageIncl)}円−${yenText(v)}円)`}
                   </p>
                 </div>
@@ -227,7 +228,7 @@ export default function DealMoneyPanel({
 
 
       <p className="text-sm">
-        売買契約書の印紙税(1通): <b className="tabular-nums">{stamp === null ? "—" : `${yenText(stamp)}円`}</b>
+        売買契約書の印紙税(1通): <b className="tabular-nums"><ChangedValue value={stamp}>{stamp === null ? "—" : `${yenText(stamp)}円`}</ChangedValue></b>
         {/* 不動産の譲渡に関する契約書の軽減措置(租税特別措置法91条・2026-11-04 国税庁で確認=2027-03-31 作成分まで)。基準日で表を選んでいる。 */}
         {stamp !== null && calc && (
           <span className="ml-2 text-xs text-gray-500">{stampNote(calc.baseDate)}</span>

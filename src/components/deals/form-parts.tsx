@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ChangedValue } from "@/components/ui/changed-value";
 import { overrideInput, parseYen, yenText } from "@/lib/deals/money-forms";
+import { applyGroupedDigits, manReading } from "@/lib/ui/yen-typing";
 
 export const inputCls =
   "w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
@@ -47,13 +49,57 @@ export function SelectBox({
 export const optionsOf = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 
-/** 金額の入力欄。右に読み取った金額を3桁区切りで出す(打ち間違いに気づけるように)。 */
-export function YenInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const n = parseYen(value);
+/**
+ * 金額の文字の入力欄(画面の動きの改善 P2 M26・M24)。
+ * - 打つたびに3けたのカンマを付ける(数字だけのとき・日本語入力で打っている途中は触らない)。保存する値は呼び出し側が
+ *   今までどおり parseYen で読む(カンマは外して読む)。
+ * - 間違いは欄から離れたときだけ知らせる(打っている途中では責めない)。直ったらすぐ消す。
+ */
+function YenTextInput({
+  label, value, onText, invalid, placeholder,
+}: {
+  label: string;
+  value: string;
+  onText: (text: string) => void;
+  /** 今の文字が読めない(数字でない)。 */
+  invalid: (text: string) => boolean;
+  placeholder?: string;
+}) {
+  const [blamed, setBlamed] = useState(false);
+  // 外から直った(「計算に戻す」・読み込み直し)ときも消えるよう、今の文字でも確かめる。
+  const shown = blamed && invalid(value);
+  const accept = (el: HTMLInputElement, composing: boolean) => {
+    if (!composing) applyGroupedDigits(el);
+    if (!invalid(el.value)) setBlamed(false);
+    onText(el.value);
+  };
   return (
-    <span className="flex items-center gap-2">
-      <input inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={inputCls} />
-      <span className="shrink-0 text-xs tabular-nums text-gray-500">{value.trim() === "" ? "" : n === null ? "数字で入れてください" : `= ${yenText(n)}円`}</span>
+    <>
+      <input
+        inputMode="numeric"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => accept(e.target, (e.nativeEvent as InputEvent).isComposing === true)}
+        onCompositionEnd={(e) => accept(e.currentTarget, false)}
+        onBlur={(e) => setBlamed(invalid(e.currentTarget.value))}
+        aria-label={label}
+        aria-invalid={shown ? true : undefined}
+        className={inputCls}
+      />
+      {shown && <span className="mt-0.5 block text-xs text-red-600 dark:text-red-400" role="alert">数字で入れてください</span>}
+    </>
+  );
+}
+
+const yenTextInvalid = (t: string) => t.trim() !== "" && parseYen(t) === null;
+
+/** 金額の入力欄。打つたびにカンマを付け、下に「＝4,280万円」を出す(打ち間違いに気づけるように)。 */
+export function YenInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const reading = yenTextInvalid(value) ? "" : manReading(parseYen(value));
+  return (
+    <span className="block">
+      <YenTextInput label={label} value={value} onText={onChange} invalid={yenTextInvalid} />
+      {reading && <span className="mt-0.5 block text-xs tabular-nums text-gray-500">{reading}</span>}
     </span>
   );
 }
@@ -72,32 +118,30 @@ export function FreeYenField({
   onValidity?: (ok: boolean) => void;
   placeholder?: string;
 }) {
-  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const [text, setText] = useState(value === undefined ? "" : yenText(value));
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
-    setText(value === undefined ? "" : String(value));
+    setText(value === undefined ? "" : yenText(value));
   }
   const r = overrideInput(text);
+  const reading = r.kind === "set" ? manReading(r.value) : "";
   return (
-    <span className="flex items-center gap-2">
-      <input
-        inputMode="numeric"
+    <span className="block">
+      <YenTextInput
+        label={label}
         value={text}
         placeholder={placeholder}
-        onChange={(e) => {
-          const next = overrideInput(e.target.value);
-          setText(e.target.value);
+        invalid={(t) => overrideInput(t).kind === "invalid"}
+        onText={(t) => {
+          const next = overrideInput(t);
+          setText(t);
           onValidity?.(next.kind !== "invalid");
           if (next.kind === "clear") onChange(undefined);
           else if (next.kind === "set") onChange(next.value);
         }}
-        aria-label={label}
-        className={inputCls}
       />
-      <span className="shrink-0 text-xs tabular-nums text-gray-500">
-        {r.kind === "invalid" ? <span className="text-red-600 dark:text-red-400">数字で入れてください</span> : r.kind === "set" ? `= ${yenText(r.value)}円` : ""}
-      </span>
+      {reading && <span className="mt-0.5 block text-xs tabular-nums text-gray-500">{reading}</span>}
     </span>
   );
 }
@@ -116,37 +160,38 @@ export function OverrideField({
   onValidity?: (ok: boolean) => void;
 }) {
   const overridden = override !== undefined;
-  const [text, setText] = useState(overridden ? String(override) : "");
+  const [text, setText] = useState(overridden ? yenText(override ?? null) : "");
   const [seen, setSeen] = useState(override);
   // 外から上書きが変わった(計算に戻す・読み込み直し)ときだけ、表示の文字を合わせる。
   if (override !== seen) {
     setSeen(override);
-    setText(override === undefined ? "" : String(override));
+    setText(override === undefined ? "" : yenText(override));
   }
   const invalid = overrideInput(text).kind === "invalid";
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{label}</span>
-        <span className="tabular-nums">計算: {computed === null ? "—" : `${yenText(computed)}円`}</span>
+        {/* 画面の動きの改善 P2(M11): 計算の値が変わったら一瞬色付けし「変わりました」 */}
+        <span className="tabular-nums">計算: <ChangedValue value={computed}>{computed === null ? "—" : `${yenText(computed)}円`}</ChangedValue></span>
         {overridden && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">手で直した値</span>}
       </div>
       <div className="flex items-center gap-2">
-        <input
-          inputMode="numeric"
-          value={text}
-          placeholder={computed === null ? "" : yenText(computed)}
-          onChange={(e) => {
-            const r = overrideInput(e.target.value);
-            setText(e.target.value);
-            onValidity?.(r.kind !== "invalid");
-            if (r.kind === "clear") onChange(undefined);
-            else if (r.kind === "set") onChange(r.value);
-          }}
-          aria-label={`${label}(手で直す)`}
-          className={inputCls}
-        />
-        {invalid && <span className="shrink-0 text-xs text-red-600 dark:text-red-400">数字で入れてください</span>}
+        <span className="block min-w-0 flex-1">
+          <YenTextInput
+            label={`${label}(手で直す)`}
+            value={text}
+            placeholder={computed === null ? "" : yenText(computed)}
+            invalid={(t) => overrideInput(t).kind === "invalid"}
+            onText={(t) => {
+              const r = overrideInput(t);
+              setText(t);
+              onValidity?.(r.kind !== "invalid");
+              if (r.kind === "clear") onChange(undefined);
+              else if (r.kind === "set") onChange(r.value);
+            }}
+          />
+        </span>
         {(overridden || invalid) && (
           <Button variant="ghost" size="sm" onClick={() => { setText(""); onValidity?.(true); onChange(undefined); }}>
             <RotateCcw className="h-4 w-4" />
