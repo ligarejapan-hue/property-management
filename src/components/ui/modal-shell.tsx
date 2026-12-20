@@ -93,6 +93,9 @@ export function ModalShell({
         if (onClose) onClose();
         else e.preventDefault();
       }}
+      // 下に出す選択肢の小窓の Esc は、この小窓だけを閉じる。後ろの画面が window で Esc を聞いていても届かせない
+      // (地点の詳細の Esc が「物件にする窓」ごと閉じて、打った住所を失う=@codex #870 P2)。閉じるのは上の cancel。
+      onKeyDown={placement === "bottom" ? (e) => { if (e.key === "Escape") e.stopPropagation(); } : undefined}
       className={`${placement === "bottom" ? BOTTOM_CLASSES : `m-auto w-full ${SIZE_CLASSES[size]} rounded-lg bg-white p-6 shadow-xl backdrop:bg-black/50 animate-pm-dialog-in backdrop:animate-pm-backdrop-in motion-reduce:animate-none motion-reduce:backdrop:animate-none dark:bg-gray-900`}${className ? ` ${className}` : ""}`}
     >
       {/* 小窓はブラウザの最前面に出るので、外の透かしは隠れる。器で描けば全部の小窓にそろう(@codex #459 R8/R21 の一般化)。 */}

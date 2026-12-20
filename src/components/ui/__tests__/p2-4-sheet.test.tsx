@@ -96,6 +96,13 @@ describe("器(ModalShell の placement)", () => {
     expect(h).not.toContain("animate-pm-dialog-in");
   });
 
+  it("下に出す小窓の Esc は後ろの画面へ届かせない(後ろの窓ごと閉じない・@codex #870 P2)", () => {
+    const src = read("src/components/ui/modal-shell.tsx");
+    expect(src).toContain('onKeyDown={placement === "bottom" ? (e) => { if (e.key === "Escape") e.stopPropagation(); } : undefined}');
+    // 後ろの画面(地点の詳細)は window で Esc を聞いて「物件にする窓」を閉じる=この守りが要る
+    expect(read("src/components/field-survey/pin-detail-panel.tsx")).toContain('window.addEventListener("keydown", onKey);');
+  });
+
   it("下に出す小窓にも透かしを描く", async () => {
     vi.resetModules();
     vi.doMock("@/components/screen-protection/screen-protection-context", () => ({
