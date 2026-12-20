@@ -6,7 +6,16 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { contactFormatMessage, contactFormatOk } from "@/lib/ui/contact-format";
+import type { FocusEvent } from "react";
+import {
+  CONTACT_CHECK_START,
+  contactAfterBlur,
+  contactAfterInput,
+  contactCheckView,
+  contactFormatMessage,
+  contactFormatOk,
+  type ContactKind,
+} from "@/lib/ui/contact-format";
 import { createOwnerSchema, updateOwnerSchema } from "@/lib/validators";
 import { ContactCheck, type ContactInputProps } from "../contact-check";
 
@@ -53,7 +62,86 @@ describe("形の決まり(今ある決まりを使う)", () => {
   });
 });
 
+describe("打つ・離れるの移り変わり(部品はこの純関数のとおりに動く)", () => {
+  type Step = ["input" | "blur", string];
+  const run = (kind: ContactKind, steps: Step[]) => {
+    let s = CONTACT_CHECK_START;
+    const views = steps.map(([ev, text]) => {
+      s = ev === "input" ? contactAfterInput(s, kind, text) : contactAfterBlur(s, kind, text);
+      return contactCheckView(s, kind, text);
+    });
+    return views;
+  };
+
+  it("形が合うまで打つと、合った時点でチェック(知らせは出ない)", () => {
+    const v = run("tel", [["input", "090"], ["input", "090-1234"], ["input", "090-1234-5678"]]);
+    expect(v.map((x) => x.check)).toEqual([false, false, true]);
+    expect(v.every((x) => !x.warn)).toBe(true);
+  });
+
+  it("違う形のまま打っている間は責めず、離れたときだけ知らせる", () => {
+    const v = run("zip", [["input", "100"], ["input", "100-00"], ["blur", "100-00"]]);
+    expect(v.map((x) => x.warn)).toEqual([false, false, true]);
+    expect(v.every((x) => !x.check)).toBe(true);
+  });
+
+  it("知らせたあと、直すと(合った時点で)知らせが消えてチェック", () => {
+    const v = run("email", [["input", "a@"], ["blur", "a@"], ["input", "a@example"], ["input", "a@example.com"]]);
+    expect(v.map((x) => x.warn)).toEqual([false, true, true, false]);
+    expect(v[3].check).toBe(true);
+  });
+
+  it("知らせたあと、空にすると知らせが消える(空欄は確かめない)", () => {
+    const v = run("tel", [["input", "12"], ["blur", "12"], ["input", ""]]);
+    expect(v.map((x) => x.warn)).toEqual([false, true, false]);
+    expect(v[2].check).toBe(false);
+  });
+
+  it("知らせたあと、直してからまた崩しても、離れるまでは責めない", () => {
+    const v = run("zip", [["input", "12"], ["blur", "12"], ["input", "1000005"], ["input", "100000"], ["blur", "100000"]]);
+    expect(v.map((x) => x.warn)).toEqual([false, true, false, false, true]);
+  });
+
+  it("打たずに開いた値には、合っていてもチェックを出さない。離れたときは確かめる", () => {
+    expect(contactCheckView(CONTACT_CHECK_START, "zip", "1000005")).toEqual({ check: false, warn: false });
+    const s = contactAfterBlur(CONTACT_CHECK_START, "zip", "12");
+    expect(contactCheckView(s, "zip", "12")).toEqual({ check: false, warn: true });
+  });
+
+  it("外から値が直った(住所からの自動入力・整形)ら、今の値で知らせを消す", () => {
+    const s = contactAfterBlur(contactAfterInput(CONTACT_CHECK_START, "zip", "12"), "zip", "12");
+    expect(contactCheckView(s, "zip", "12").warn).toBe(true);
+    expect(contactCheckView(s, "zip", "100-0005")).toEqual({ check: true, warn: false });
+  });
+});
+
 describe("ContactCheck の描画", () => {
+  it("欄を離れたとき、渡した今までの処理(電話のハイフン入れ)を呼ぶ", () => {
+    let got: ContactInputProps | null = null;
+    const formatted: string[] = [];
+    renderToStaticMarkup(
+      <ContactCheck kind="tel" value="09012345678" onBlur={() => formatted.push("formatPhoneJp")}>
+        {(p) => {
+          got = p;
+          return <input value="09012345678" readOnly {...p} />;
+        }}
+      </ContactCheck>,
+    );
+    const props = got as unknown as ContactInputProps;
+    props.onBlur({ currentTarget: { value: "09012345678" } } as unknown as FocusEvent<HTMLInputElement>);
+    expect(formatted).toEqual(["formatPhoneJp"]);
+  });
+
+  it("部品は移り変わりを純関数に任せる(自分で別の決まりを持たない)", () => {
+    const src = read("src/components/ui/contact-check.tsx");
+    expect(src).toContain("contactAfterInput(s, kind, text)");
+    expect(src).toContain("contactAfterBlur(s, kind, text)");
+    expect(src).toContain("contactCheckView(state, kind, value)");
+    expect(src).not.toContain("contactFormatOk(");
+    // 今までの処理を先に呼ぶ(ハイフンを入れてから確かめる)。
+    expect(src).toMatch(/onBlur: \(e\) => \{\n\s+const text = e\.currentTarget\.value;\n\s+onBlur\?\.\(\);/);
+  });
+
   const render = (value: string, saveChecks = false) => {
     let got: ContactInputProps | null = null;
     const html = renderToStaticMarkup(

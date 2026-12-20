@@ -35,3 +35,27 @@ export function contactFormatMessage(kind: ContactKind, saveChecks = false): str
     ? "メールアドレスの形式が正しくありません(このままでは保存できません)"
     : "メールアドレスの形になっていません(このままでも保存できます)";
 }
+
+/** 欄ひとつの確かめの状態。typed=この欄を打った・blamed=離れたときに形が違った。 */
+export interface ContactCheckState {
+  typed: boolean;
+  blamed: boolean;
+}
+
+export const CONTACT_CHECK_START: ContactCheckState = { typed: false, blamed: false };
+
+/** 打ったとき。形が合った(か空になった)ら、出ていた知らせを消す。打っている途中に新しく責めない。 */
+export function contactAfterInput(s: ContactCheckState, kind: ContactKind, text: string): ContactCheckState {
+  return { typed: true, blamed: s.blamed && contactFormatOk(kind, text) === false };
+}
+
+/** 欄を離れたとき。形が違えば知らせる。 */
+export function contactAfterBlur(s: ContactCheckState, kind: ContactKind, text: string): ContactCheckState {
+  return { typed: s.typed, blamed: contactFormatOk(kind, text) === false };
+}
+
+/** 出すもの。値は親が持つ今の値(外から直った=住所からの自動入力・整形でも合わせる)。 */
+export function contactCheckView(s: ContactCheckState, kind: ContactKind, value: string): { check: boolean; warn: boolean } {
+  const ok = contactFormatOk(kind, value);
+  return { check: s.typed && ok === true, warn: s.blamed && ok === false };
+}

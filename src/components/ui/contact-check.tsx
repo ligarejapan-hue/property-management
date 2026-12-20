@@ -17,7 +17,14 @@
  */
 import { useId, useState, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { contactFormatMessage, contactFormatOk, type ContactKind } from "@/lib/ui/contact-format";
+import {
+  CONTACT_CHECK_START,
+  contactAfterBlur,
+  contactAfterInput,
+  contactCheckView,
+  contactFormatMessage,
+  type ContactKind,
+} from "@/lib/ui/contact-format";
 
 export interface ContactInputProps {
   onInput: (e: FormEvent<HTMLInputElement>) => void;
@@ -43,24 +50,23 @@ export function ContactCheck({
   children: (props: ContactInputProps) => ReactNode;
 }) {
   const id = useId();
-  const [typed, setTyped] = useState(false);
-  const [blamed, setBlamed] = useState(false);
-  const ok = contactFormatOk(kind, value);
-  // 外から直った(郵便番号から住所の自動入力・離れたときの整形など)ときも消えるよう、今の値でも確かめる。
-  const shown = blamed && ok === false;
+  const [state, setState] = useState(CONTACT_CHECK_START);
+  const view = contactCheckView(state, kind, value);
+  const shown = view.warn;
   const props: ContactInputProps = {
     onInput: (e) => {
-      setTyped(true);
-      if (contactFormatOk(kind, e.currentTarget.value) !== false) setBlamed(false);
+      const text = e.currentTarget.value;
+      setState((s) => contactAfterInput(s, kind, text));
     },
     onBlur: (e) => {
+      const text = e.currentTarget.value;
       onBlur?.();
-      setBlamed(contactFormatOk(kind, e.currentTarget.value) === false);
+      setState((s) => contactAfterBlur(s, kind, text));
     },
     "aria-invalid": shown ? true : undefined,
     "aria-describedby": shown ? id : undefined,
   };
-  const checkOn = typed && ok === true;
+  const checkOn = view.check;
   return (
     <>
       <div className="relative">
