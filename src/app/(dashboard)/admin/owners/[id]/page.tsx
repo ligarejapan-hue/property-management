@@ -29,6 +29,7 @@ import CorporateCleanupPanel from "@/components/owners/corporate-cleanup-panel";
 import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
 // 鍵のヘッダを送るすべての画面が呼ぶ契約(外部レビュー@codex P1 round2)。
 import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
+import { useDisplayFlash } from "@/hooks/use-saved-flash";
 import { ownerFilteredPropertyListHref } from "@/lib/owner-property-link";
 import { displayHalfWidth } from "@/lib/notation";
 
@@ -74,6 +75,9 @@ export default function AdminOwnerDetailPage() {
     useState<AdminOwnerCorporateCandidateResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 画面の動きの改善 P2(M10): 法人番号を反映したら、所有者概要の変わった欄だけを一瞬色付けする
+  //   (読み込み中は比べない)。⚠比べるのは画面に出ている伏せ字の文字だけ(書き出さない)。
+  const { ref: summaryFlashRef, expect: expectSummaryFlash } = useDisplayFlash(loading ? null : data);
   // permissions / lookup capability は ScreenProtectionProvider（dashboard 全体を覆う）が
   // mount 時に 1 回取得して context 配布するため、本ページ独自の /api/me/permissions
   // fetch は撤去し、provider 配布値（permissions / capabilities）から導出する
@@ -316,6 +320,7 @@ export default function AdminOwnerDetailPage() {
               所有者概要
             </h2>
             {/* 17-A: masked 値であっても所有者 PII 面として copy/cut/contextmenu 抑止＋監査の対象にする。 */}
+            <div ref={summaryFlashRef}>
             <dl
               className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm md:grid-cols-2"
               data-pii-protected
@@ -338,13 +343,15 @@ export default function AdminOwnerDetailPage() {
                   value={displayHalfWidth(owner.ownerCurrentAddressMasked) ??"（未設定＝登記上へ送る）"}
                 />
               </div>
-              <Field label="バージョン" value={String(owner.version)} mono />
+              {/* 版は保存のたびに変わる=直した欄ではないので光らせない(M10)。 */}
+              <Field label="バージョン" value={String(owner.version)} mono watch={false} />
               <Field
                 label="紐づき物件数"
                 value={String(owner.propertyOwnerCount)}
                 mono
               />
             </dl>
+            </div>
             <div className="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800">
               <h3 className="mb-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
                 紐づく物件
@@ -495,6 +502,7 @@ export default function AdminOwnerDetailPage() {
                     ownerVersion={owner.version}
                     fieldEditable={fieldEditable}
                     onApplied={async () => {
+                      expectSummaryFlash();
                       await load();
                     }}
                   />
@@ -502,6 +510,7 @@ export default function AdminOwnerDetailPage() {
                 <CorporateCleanupPanel
                   ownerId={owner.ownerId}
                   onApplied={async () => {
+                    expectSummaryFlash();
                     await load();
                   }}
                 />
@@ -522,10 +531,13 @@ function Field({
   label,
   value,
   mono,
+  watch = true,
 }: {
   label: string;
   value: string | null;
   mono?: boolean;
+  /** 保存のあとに変わったら光らせる欄か(画面の動きの改善 P2 M10)。版のように毎回変わる欄は false。 */
+  watch?: boolean;
 }) {
   return (
     <div>
@@ -533,8 +545,9 @@ function Field({
         {label}
       </dt>
       <dd
-        className={mono ? "font-mono text-gray-900 dark:text-gray-100" : "text-gray-900 dark:text-gray-100"}
+        className={`rounded ${mono ? "font-mono text-gray-900 dark:text-gray-100" : "text-gray-900 dark:text-gray-100"}`}
         data-field={label}
+        data-pm-watch={watch ? "" : undefined}
       >
         {value ?? <span className="text-gray-400 dark:text-gray-500">—</span>}
       </dd>

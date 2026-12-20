@@ -92,7 +92,8 @@ describe("物件詳細(properties/[id]/page.tsx)", () => {
   });
 
   it("★編集の保存後は onSaved の buildingLink を出す", () => {
-    expect(page).toMatch(/onSaved=\{\(r\) => \{\s*setShowEditForm\(false\);\s*setBuildingNotice\(r\?\.buildingLink \?\? null\);/);
+    // P2-2(M10): 閉じる前に基本情報の表示を覚える(読み直したあと変わった欄だけ光らせる)。
+    expect(page).toMatch(/onSaved=\{\(r\) => \{\s*expectBasicFlash\(\);\s*setShowEditForm\(false\);\s*setBuildingNotice\(r\?\.buildingLink \?\? null\);/);
   });
 
   it("★知らせはタブの上に出す", () => {

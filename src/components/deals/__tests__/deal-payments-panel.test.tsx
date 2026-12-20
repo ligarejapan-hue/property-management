@@ -135,7 +135,8 @@ describe("保存したあとの「保存しました」(2026-12-01 発注者「�
     const panel = page.slice(page.indexOf("<DealPaymentsPanel"), page.indexOf("/>", page.indexOf("<DealPaymentsPanel")));
     expect(panel).toContain("justSaved={paymentsJustSaved}");
     expect(panel).toContain("onDismissSaved={() => setPaymentsJustSaved(false)}");
-    expect(panel).toMatch(/onSaved=\{async \(\) => \{ setPaymentsJustSaved\(true\); await reload\(\); \}\}/);
+    // P2-2(M10・M12): 読み直しの前に保存のまとまりを知らせる(直した欄の色付け・未保存の印を消す)。
+    expect(panel).toMatch(/onSaved=\{async \(\) => \{ setPaymentsJustSaved\(true\); await markThenReload\("payments"\)\(\); \}\}/);
     const src = readFileSync(join(process.cwd(), "src/components/deals/deal-payments-panel.tsx"), "utf8");
     expect(src).toMatch(/useState\(justSaved\)/);
     expect(src).toMatch(/setSaved\(false\);\s*onDismissSaved\?\.\(\);/);

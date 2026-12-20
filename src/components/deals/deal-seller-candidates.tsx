@@ -15,7 +15,8 @@ export function SellerCandidatesView({ candidates, selected, mismatch, busy, onT
 }) {
   if (candidates.length === 0) return null;
   return (
-    <section className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+    // 選ぶ箱は保存しない(「売主に足す」で足す)=「未保存」の印の対象にしない(画面の動きの改善 P2 M12)。
+    <section data-pm-nowatch="" className="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
       <p className="font-medium text-gray-700 dark:text-gray-300">物件の所有者で、売主にいない人:{candidates.length}名</p>
       {mismatch && <p className="text-xs text-amber-700 dark:text-amber-400">相続登記などが必要か確認してください。</p>}
       <ul className="space-y-1">

@@ -111,6 +111,12 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/components/ui/changed-value.tsx",
     "src/lib/ui/yen-typing.ts",
     "src/components/deals/form-parts.tsx",
+    // P2-2
+    "src/lib/ui/saved-flash.ts",
+    "src/hooks/use-saved-flash.ts",
+    "src/components/ui/unsaved-mark.tsx",
+    "src/components/ui/sticky-top.tsx",
+    "src/components/ui/page-header.tsx",
   ]) {
     it(f, () => {
       const src = read(f);
@@ -175,7 +181,8 @@ describe("配線", () => {
     expect(dealPage).toContain('data-testid="deal-detail-skeleton"');
     expect(dealPage).not.toContain("animate-spin");
     for (const w of ["物件", "集合ポスト", "鍵", "宅配ボックス", "当事者", "金額・費用", "精算", "OC"]) {
-      expect(dealPage, w).toContain(`onSaved={savedThenReload("${w}")}`);
+      // P2-2 から2つ目に保存のまとまりの名前(直した欄の色付け・未保存の印)を渡す。
+      expect(dealPage, w).toMatch(new RegExp(`onSaved=\\{savedThenReload\\("${w}", "[a-zA-Z]+"\\)\\}`));
     }
     expect(dealPage).toContain("title: `${what}を保存しました`");
   });
