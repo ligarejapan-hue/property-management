@@ -812,6 +812,23 @@ body {
     animation: pm-img-in var(--pm-dur-panel) var(--ease-out-soft);
   }
 }
+/* 画面の動きの改善 P5-1(M07): 段取りの項目が完了になったら、チェックを小さく弾ませる(deal-schedule.tsx・0.2秒以内)。 */
+@media (prefers-reduced-motion: no-preference) {
+  input[data-pm-done-in] {
+    animation: pm-check-in var(--pm-dur-toggle) var(--ease-out-soft);
+  }
+}
+@keyframes pm-check-in {
+  from {
+    scale: 0.6;
+  }
+  60% {
+    scale: 1.15;
+  }
+  to {
+    scale: 1;
+  }
+}
 @keyframes pm-img-in {
   from {
     opacity: 0;
