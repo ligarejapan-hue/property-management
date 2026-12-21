@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMPLETION_HINTS, DEFAULT_SCHEDULE_TEMPLATE, addYmdDays, applyScheduleEvents, computeDueDate, isCompletionHint, mortgageStateOf, reconcileSchedule, resolveScheduleTemplate,
+  COMPLETION_HINTS, DEFAULT_SCHEDULE_TEMPLATE, SCHEDULE_LIMITS, addMissingDefaultItems, addYmdDays, applyScheduleEvents, computeDueDate, isCompletionHint, mortgageStateOf, reconcileSchedule, resolveScheduleTemplate,
   scheduleBadge, scheduleEligible, scheduleGroupOf, scheduleNoticeSlot, scheduleTemplateSchema, shiftOffWeekend, jstMorningSendAt,
   type ReconcileDeal, type ScheduleItemState,
 } from "../schedule";
@@ -8,7 +8,7 @@ import { buildCrosscheck, CROSSCHECK_NOTICE_IDS, type RegistryFacts } from "../c
 
 const TODAY = "2026-11-02"; // 月曜
 const deal = (o: Partial<ReconcileDeal> = {}): ReconcileDeal => ({
-  businessType: "brokerage", tradeSide: "seller", kindBase: "unit", hasOc: false, status: "contracted",
+  businessType: "brokerage", tradeSide: "seller", kindBase: "unit", hasOc: false, resaleSide: null, status: "contracted",
   contractDate: "2026-11-02", settlementDate: "2026-12-16", // 水曜
   assigneeId: "assignee", salesStaffId: null, opsStaffId: null, createdById: "creator", ...o,
 });
@@ -46,9 +46,10 @@ describe("日付の計算と土日", () => {
 });
 
 describe("ひな形から段取りを作る", () => {
+  const CANCEL = ["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"];
   const always = ["c_scrivener", "s_tax", "s_statement", "s_final", "s_keys_docs", "s_settle", "s_key_receipt"];
   it("仲介・売主側・区分: 区分と売主側の項目が出て、買取再販とOCの項目は出ない", () => {
-    expect(keys(deal()).sort()).toEqual([...always, "s_broker_check", "s_management_report", "s_mgmt_notify", "s_seller_docs"].sort());
+    expect(keys(deal()).sort()).toEqual([...always, "s_broker_check", "s_management_report", "s_mgmt_notify", "s_seller_docs", ...CANCEL].sort());
   });
   it("仲介・買主側: 売主への案内は出ない", () => {
     expect(keys(deal({ tradeSide: "buyer" }))).not.toContain("s_seller_docs");
@@ -91,7 +92,7 @@ describe("ひな形から段取りを作る", () => {
   });
   it("初期のひな形の担当はすべて取引の担当", () => {
     expect(DEFAULT_SCHEDULE_TEMPLATE.every((t) => t.assigneeRule === "assignee")).toBe(true);
-    expect(DEFAULT_SCHEDULE_TEMPLATE).toHaveLength(15);
+    expect(DEFAULT_SCHEDULE_TEMPLATE).toHaveLength(18);
   });
 });
 
@@ -115,6 +116,98 @@ describe("導入前の項目", () => {
     const u = run({ ...d, settlementDate: "2026-11-03" }, { items }).updates.find((x) => x.id === byKey(items, "s_tax").id);
     expect(u?.data.dueDate).toBe("2026-10-20");
     expect(u?.data.preIntroduction).toBeUndefined();
+  });
+});
+
+describe("解約の3項目(ライフライン・火災保険・インターネット)", () => {
+  const CANCEL = ["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"];
+  const cancelOf = (d: ReconcileDeal) => keys(d).filter((k) => CANCEL.includes(k)).sort();
+  const ALL3 = [...CANCEL].sort();
+  it("仲介 売主側・両手には3つとも出る。買主側には出ない", () => {
+    expect(cancelOf(deal({ tradeSide: "seller" }))).toEqual(ALL3);
+    expect(cancelOf(deal({ tradeSide: "both" }))).toEqual(ALL3);
+    expect(cancelOf(deal({ tradeSide: "buyer" }))).toEqual([]);
+  });
+  it("買取再販: 売却と、仕入か売却か決まっていない取引には出る。仕入には出ない", () => {
+    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: "sale" }))).toEqual(ALL3);
+    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: null }))).toEqual(ALL3);
+    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: "purchase" }))).toEqual([]);
+  });
+  it("建物のある物件だけ: 区分・戸建・一棟には火災保険とインターネットが出る。土地はライフラインだけ", () => {
+    for (const kindBase of ["unit", "house", "building"] as const) expect(cancelOf(deal({ kindBase }))).toEqual(ALL3);
+    expect(cancelOf(deal({ kindBase: "land" }))).toEqual(["s_cancel_lifeline"]);
+  });
+  it("種類が分からない取引には出す(出し漏れを防ぐ)", () => expect(cancelOf(deal({ kindBase: null }))).toEqual(ALL3));
+  it("期限は決済の7日前。土日なら前の金曜に寄せる", () => {
+    const dueOf = (settlementDate: string) => Object.fromEntries(run(deal({ settlementDate })).creates.filter((c) => CANCEL.includes(c.templateKey)).map((c) => [c.templateKey, c.dueDate]));
+    const same = (ymd: string) => Object.fromEntries(CANCEL.map((k) => [k, ymd]));
+    expect(dueOf("2026-12-16")).toEqual(same("2026-12-09")); // 水→水
+    expect(dueOf("2026-12-19")).toEqual(same("2026-12-11")); // 土の7日前=土→金
+    expect(dueOf("2026-12-20")).toEqual(same("2026-12-11")); // 日の7日前=日→金
+    expect(dueOf("2027-01-05")).toEqual(same("2026-12-29")); // 年またぎ(火→火)
+  });
+  it("並びは火災保険の手配のあと・鍵・書類一式の前", () => {
+    const ids = DEFAULT_SCHEDULE_TEMPLATE.map((t) => t.id);
+    expect(ids.slice(ids.indexOf("s_insurance") + 1, ids.indexOf("s_keys_docs"))).toEqual(["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"]);
+  });
+  it("作業名と範囲は仲介・再販で同じ1行(担当は取引の担当)", () => {
+    const rows = DEFAULT_SCHEDULE_TEMPLATE.filter((t) => CANCEL.includes(t.id));
+    expect(rows.map((t) => [t.label, t.base, t.offsetDays, t.tradeScope, t.condition, t.assigneeRule])).toEqual([
+      ["ライフライン(電気・ガス・水道)の解約・精算の手配", "settlement", -7, "handover_side", "all", "assignee"],
+      ["火災保険の解約", "settlement", -7, "handover_side", "building", "assignee"],
+      ["インターネット回線の解約", "settlement", -7, "handover_side", "building", "assignee"],
+    ]);
+  });
+  it("仕入か売却かが後で決まったら付け直す: 仕入になれば未完了は対象外、売却なら残る", () => {
+    const d = deal({ businessType: "resale", tradeSide: null, resaleSide: null });
+    const items = saved(d);
+    const ex = run({ ...d, resaleSide: "purchase" }, { items }).updates.filter((u) => CANCEL.includes(items.find((i) => i.id === u.id)?.templateKey ?? ""));
+    expect(ex).toHaveLength(3);
+    for (const u of ex) expect(u.data.excluded).toBe(true);
+    expect(run({ ...d, resaleSide: "sale" }, { items }).updates).toEqual([]);
+  });
+});
+
+describe("保存済みのひな形に、初めの項目のうち足りないものを足す", () => {
+  const D = DEFAULT_SCHEDULE_TEMPLATE;
+  const without = (...ids: string[]) => D.filter((t) => !ids.includes(t.id));
+  it("足りない3項目を、初めのひな形と同じ位置に足す", () => {
+    const r = addMissingDefaultItems(without("s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"));
+    expect(r.items.map((t) => t.id)).toEqual(D.map((t) => t.id));
+    expect(r.added.map((t) => t.label)).toEqual(["ライフライン(電気・ガス・水道)の解約・精算の手配", "火災保険の解約", "インターネット回線の解約"]);
+  });
+  it("既にある項目は変えない(名前・日数・範囲を直したものもそのまま)・鍵が重ならない", () => {
+    const edited = D.map((t) => (t.id === "s_cancel_insurance" ? { ...t, label: "保険を解約", offsetDays: -3, tradeScope: "all" as const } : t))
+      .filter((t) => t.id !== "s_cancel_internet");
+    const r = addMissingDefaultItems(edited);
+    expect(r.added.map((t) => t.id)).toEqual(["s_cancel_internet"]);
+    expect(r.items.find((t) => t.id === "s_cancel_insurance")).toEqual(edited.find((t) => t.id === "s_cancel_insurance"));
+    expect(new Set(r.items.map((t) => t.id)).size).toBe(r.items.length);
+    expect(scheduleTemplateSchema.safeParse(r.items).success).toBe(true);
+  });
+  it("全部あれば何も足さない・元の配列は変えない", () => {
+    const cur = [...D];
+    const r = addMissingDefaultItems(cur);
+    expect(r.added).toEqual([]);
+    expect(r.items).toEqual(D);
+    expect(cur).toEqual(D);
+  });
+  it("自分で足した項目と並びは残し、初めの項目は前の初めの項目のすぐ後ろへ。前に無ければ先頭へ", () => {
+    const mine = { id: "u_mine", label: "自分の項目", base: "settlement" as const, offsetDays: -2, tradeScope: "all" as const, condition: "all" as const, assigneeRule: "assignee" as const };
+    const cur = [D.find((t) => t.id === "s_final")!, mine, D.find((t) => t.id === "s_insurance")!, D.find((t) => t.id === "s_settle")!];
+    const ids = addMissingDefaultItems(cur).items.map((t) => t.id);
+    expect(ids[0]).toBe("c_scrivener");
+    expect(ids.indexOf("u_mine")).toBe(ids.indexOf("s_final") + 1);
+    expect(ids.slice(ids.indexOf("s_insurance") + 1, ids.indexOf("s_insurance") + 5)).toEqual(["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet", "s_keys_docs"]);
+  });
+  it("一度消した初めの項目も戻る(足した名前に出る)", () => {
+    expect(addMissingDefaultItems(without("s_loan")).added.map((t) => t.label)).toEqual(["融資実行の手配"]);
+  });
+  it("上限の件数を超えては足さない", () => {
+    const fill = Array.from({ length: SCHEDULE_LIMITS.items - 1 }, (_, i) => ({ ...D[0], id: `u_${i}` }));
+    const r = addMissingDefaultItems(fill);
+    expect(r.items).toHaveLength(SCHEDULE_LIMITS.items);
+    expect(r.added.map((t) => t.id)).toEqual(["c_scrivener"]);
   });
 });
 

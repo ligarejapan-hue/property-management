@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CROSSCHECK_NOTICE_IDS, type CrosscheckResult } from "./crosscheck";
 import type { BasePropertyKind } from "./constants";
+import type { DealSide } from "@/lib/property-business-type";
 
 /**
  * 決済から逆算した段取り。**純関数だけ**(DB は schedule-sync.ts)。
@@ -9,13 +10,17 @@ import type { BasePropertyKind } from "./constants";
  */
 export const SCHEDULE_BASES = { contract: "契約日", settlement: "決済日" } as const;
 export type ScheduleBase = keyof typeof SCHEDULE_BASES;
-/** 売主側・買主側には両手も含める(自社が両方を担当するため)。 */
+/**
+ * 売主側・買主側には両手も含める(自社が両方を担当するため)。
+ * 手放す側=物件を手放す人の作業(解約など)。買取再販は売却の取引と、仕入か売却か決まっていない取引(出し漏れを防ぐ)。
+ */
 export const SCHEDULE_TRADE_SCOPES = {
   all: "すべて", brokerage: "仲介(すべて)", brokerage_seller: "仲介 売主側(両手を含む)", brokerage_buyer: "仲介 買主側(両手を含む)", resale: "買取再販",
+  handover_side: "手放す側(仲介 売主側・両手+買取再販の売却)",
 } as const;
 export type ScheduleTradeScope = keyof typeof SCHEDULE_TRADE_SCOPES;
 export const SCHEDULE_CONDITIONS = {
-  all: "条件なし", unit: "区分だけ", land: "土地のある物件だけ", oc: "OC ありだけ", active_mortgage: "有効な担保があるときだけ",
+  all: "条件なし", unit: "区分だけ", land: "土地のある物件だけ", building: "建物のある物件だけ", oc: "OC ありだけ", active_mortgage: "有効な担保があるときだけ",
 } as const;
 export type ScheduleCondition = keyof typeof SCHEDULE_CONDITIONS;
 export const SCHEDULE_ASSIGNEE_RULES = { assignee: "取引の担当", sales: "営業担当", ops: "事務担当" } as const;
@@ -68,12 +73,41 @@ export const DEFAULT_SCHEDULE_TEMPLATE: ScheduleTemplateItem[] = [
   row("s_broker_check", "相手業者と精算金額を照合", "settlement", -5, "brokerage"),
   row("s_final", "残代金・精算金の最終確認と残金決済のご案内の送付", "settlement", -3),
   row("s_insurance", "火災保険の手配", "settlement", -3, "resale"),
+  // 解約は手放す側(2026-12-21 発注者)。解約日は引渡し日に合わせる前提で、決済の7日前に手配する。
+  row("s_cancel_lifeline", "ライフライン(電気・ガス・水道)の解約・精算の手配", "settlement", -7, "handover_side"),
+  row("s_cancel_insurance", "火災保険の解約", "settlement", -7, "handover_side", "building"),
+  row("s_cancel_internet", "インターネット回線の解約", "settlement", -7, "handover_side", "building"),
   row("s_keys_docs", "鍵・書類一式をそろえる", "settlement", -1),
   row("s_settle", "決済・引渡し", "settlement", 0),
   row("s_key_receipt", "鍵受領書の受け取り", "settlement", 0),
   row("s_tenant_notice", "賃借人への所有者変更と賃料振込先の通知", "settlement", 0, "all", "oc"),
   row("s_mgmt_notify", "管理会社へ所有者変更の届出", "settlement", 1, "all", "unit"),
 ];
+
+/**
+ * 初期のひな形のうち、保存済みのひな形に無い鍵の項目を足す(「取引の設定」のボタン)。
+ * 既にある項目は変えない。足す項目は、初期のひな形で前にある項目のうち保存済みにある最後のものの後ろへ(無ければ先頭)。
+ * 上限を超える分は足さない。added は足した順の作業名を出すため。
+ */
+export function addMissingDefaultItems(
+  current: ScheduleTemplateItem[], defaults: ScheduleTemplateItem[] = DEFAULT_SCHEDULE_TEMPLATE,
+): { items: ScheduleTemplateItem[]; added: ScheduleTemplateItem[] } {
+  const items = [...current];
+  const added: ScheduleTemplateItem[] = [];
+  const has = (id: string) => items.some((i) => i.id === id);
+  defaults.forEach((d, di) => {
+    if (has(d.id) || items.length >= SCHEDULE_LIMITS.items) return;
+    let at = 0;
+    for (let k = di - 1; k >= 0; k -= 1) {
+      const idx = items.findIndex((i) => i.id === defaults[k].id);
+      if (idx >= 0) { at = idx + 1; break; }
+    }
+    const item = { ...d };
+    items.splice(at, 0, item);
+    added.push(item);
+  });
+  return { items, added };
+}
 
 /** 保存したひな形(空・壊れているなら初期のひな形)。 */
 export function resolveScheduleTemplate(raw: unknown): ScheduleTemplateItem[] {
@@ -115,6 +149,8 @@ export interface ReconcileDeal {
   tradeSide: string | null;
   kindBase: BasePropertyKind | null;
   hasOc: boolean;
+  /** 買取再販の仕入/売却(当事者の自社の印から)。決まっていない・仲介は null。 */
+  resaleSide: DealSide | null;
   status: string;
   contractDate: string | null;
   settlementDate: string | null;
@@ -134,6 +170,10 @@ export function computeDueDate(t: Pick<ScheduleTemplateItem, "base" | "offsetDay
 function tradeApplies(s: ScheduleTradeScope, d: ReconcileDeal): boolean {
   if (s === "all") return true;
   if (s === "resale") return d.businessType === "resale";
+  if (s === "handover_side") {
+    if (d.businessType === "resale") return d.resaleSide !== "purchase";
+    return d.businessType === "brokerage" && (d.tradeSide === "seller" || d.tradeSide === "both");
+  }
   if (d.businessType !== "brokerage") return false;
   if (s === "brokerage") return true;
   return d.tradeSide === "both" || d.tradeSide === (s === "brokerage_seller" ? "seller" : "buyer");
@@ -143,6 +183,8 @@ function conditionApplies(c: ScheduleCondition, d: ReconcileDeal, mortgage: Mort
   if (c === "all") return true;
   if (c === "unit") return d.kindBase === "unit";
   if (c === "land") return d.kindBase === "house" || d.kindBase === "land" || d.kindBase === "building";
+  // 土地だけを外す(区分・戸建・一棟)。種類が分からない取引は出す(解約の出し漏れを防ぐ)。
+  if (c === "building") return d.kindBase !== "land";
   if (c === "oc") return d.hasOc;
   return mortgage !== "no";
 }

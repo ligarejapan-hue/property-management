@@ -124,6 +124,9 @@ async function main() {
     check("1 手入力物件=担保を判定できず印を付けて出す", by("c_mortgage")?.mortgageUnknown === true);
     check("1 区分の項目がある・買取再販の項目が無い", !!by("s_management_report") && !by("s_loan"));
     check("1 担当は取引の担当", by("s_statement")?.assigneeId === a);
+    // 解約の3項目(手放す側=仲介 売主側)も決-7=今日。朝の件数は精算書とこの3つで4件になる。
+    const CANCEL = ["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"];
+    check("1 解約の3項目も決-7=今日", CANCEL.every((k) => !!by(k) && ymd(by(k)!.dueDate) === MON && by(k)!.preIntroduction === false), CANCEL.map(by));
 
     const before9 = fakeSender();
     await runPushNotifications(at(MON, "08:59"), before9.sender);
@@ -131,7 +134,7 @@ async function main() {
 
     const morning = fakeSender();
     await runPushNotifications(at(MON, "09:05"), morning.sender);
-    check("1 朝は今日の分だけ1通(導入前は入らない)", morning.sent.length === 1 && morning.sent[0].body === "今日の段取りが1件あります", morning.sent);
+    check("1 朝は今日の分だけ1通(導入前は入らない)", morning.sent.length === 1 && morning.sent[0].body === "今日の段取りが4件あります", morning.sent);
     check("1 中身に作業名を入れない", !JSON.stringify(morning.sent).includes("精算書"));
 
     const again = fakeSender();
@@ -140,7 +143,7 @@ async function main() {
 
     const next = fakeSender();
     await runPushNotifications(at(D(1), "09:05"), next.sender);
-    check("1 翌朝は期限超過と明日の分", next.sent.length === 1 && next.sent[0].body === "明日の段取りが1件、期限超過が1件あります", next.sent);
+    check("1 翌朝は期限超過と明日の分", next.sent.length === 1 && next.sent[0].body === "明日の段取りが1件、期限超過が4件あります", next.sent);
 
     const third = fakeSender();
     await runPushNotifications(at(D(1), "09:30"), third.sender);
@@ -149,7 +152,7 @@ async function main() {
     await prisma.dealScheduleItem.updateMany({ where: { dealId: d, templateKey: "s_statement" }, data: { completedAt: new Date() } });
     const after = fakeSender();
     await runPushNotifications(at(D(2), "09:05"), after.sender);
-    check("1 完了すれば期限超過から外れる", after.sent.length === 1 && after.sent[0].body === "今日の段取りが1件あります", after.sent);
+    check("1 完了すれば期限超過から外れる", after.sent.length === 1 && after.sent[0].body === "今日の段取りが1件、期限超過が3件あります", after.sent);
 
     const pre = await prisma.dealScheduleItem.count({ where: { dealId: d, preIntroduction: true, completedAt: null } });
     check("1 導入前の項目は残っている", pre > 0, pre);

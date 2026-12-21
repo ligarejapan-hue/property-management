@@ -1,10 +1,11 @@
 "use client";
 
-import { Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ListPlus, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectBox, inputCls, optionsOf } from "@/components/deals/form-parts";
 import {
-  DEFAULT_SCHEDULE_TEMPLATE, SCHEDULE_ASSIGNEE_RULES, SCHEDULE_BASES, SCHEDULE_CONDITIONS, SCHEDULE_LIMITS, SCHEDULE_TRADE_SCOPES,
+  DEFAULT_SCHEDULE_TEMPLATE, SCHEDULE_ASSIGNEE_RULES, addMissingDefaultItems, SCHEDULE_BASES, SCHEDULE_CONDITIONS, SCHEDULE_LIMITS, SCHEDULE_TRADE_SCOPES,
   type ScheduleAssigneeRule, type ScheduleBase, type ScheduleCondition, type ScheduleTemplateItem, type ScheduleTradeScope,
 } from "@/lib/deals/schedule";
 
@@ -20,12 +21,24 @@ export function parseOffsetDays(v: string): number | null {
   return m[1] === "-" || m[1] === "−" || m[1] === "ー" ? (n === 0 ? 0 : -n) : n;
 }
 
+/** 「足りないものを足す」のあとの1行。件数でなく作業名を並べる(一度消した初めの項目が戻ったと気づけるように)。 */
+export function addedItemsNotice(names: readonly string[]): string {
+  return names.length ? `足しました(保存すると取引に反映されます): ${names.join("、")}` : "初めの項目はすべて入っています。";
+}
+
 /**
  * 段取りのひな形(取引の設定)。保存は設定の画面の「保存」ボタンで一緒に送る。
  * 日数は打ちかけで固まらないよう、離れたときに確定する。
  */
 export function ScheduleTemplateEditor({ items, onChange }: { items: ScheduleTemplateItem[]; onChange: (items: ScheduleTemplateItem[]) => void }) {
   const patch = (id: string, p: Partial<ScheduleTemplateItem>) => onChange(items.map((i) => (i.id === id ? { ...i, ...p } : i)));
+  /** 足した項目の作業名(一度消した初めの項目が戻ったと気づけるよう、件数でなく名前で出す)。null=まだ押していない。 */
+  const [addedNames, setAddedNames] = useState<string[] | null>(null);
+  const addMissing = () => {
+    const r = addMissingDefaultItems(items);
+    if (r.added.length) onChange(r.items);
+    setAddedNames(r.added.map((i) => i.label));
+  };
   const add = () => onChange([...items, { id: newId(), label: "", base: "settlement", offsetDays: 0, tradeScope: "all", condition: "all", assigneeRule: "assignee" }]);
   return (
     <div className="space-y-3">
@@ -60,11 +73,20 @@ export function ScheduleTemplateEditor({ items, onChange }: { items: ScheduleTem
           <Plus className="h-4 w-4" />
           項目を足す
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => onChange(DEFAULT_SCHEDULE_TEMPLATE)}>
+        <Button variant="secondary" size="sm" onClick={addMissing}>
+          <ListPlus className="h-4 w-4" />
+          初めの項目のうち足りないものを足す
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => { setAddedNames(null); onChange(DEFAULT_SCHEDULE_TEMPLATE); }}>
           <RotateCcw className="h-4 w-4" />
           初めの項目に戻す
         </Button>
       </div>
+      {addedNames && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" role="status">
+          {addedItemsNotice(addedNames)}
+        </p>
+      )}
     </div>
   );
 }

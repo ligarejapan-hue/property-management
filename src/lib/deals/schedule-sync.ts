@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma";
 import { writeAuditLog } from "@/lib/audit";
 import { jstDateToDbDate } from "@/lib/notifications/reminder-schedule";
 import { kindBaseOf, type BasePropertyKind } from "./constants";
+import { dealSideOf } from "@/lib/property-business-type";
 import { buildCrosscheck, type RegistryFacts } from "./crosscheck";
 import { loadCrosscheckRegistry } from "./crosscheck-load";
 import { readTargetParcels } from "./target-parcels";
@@ -171,6 +172,8 @@ export async function syncDealSchedule(dealId: string, o: SyncOptions = {}): Pro
       select: {
         businessType: true, tradeSide: true, propertyKind: true, hasOc: true, status: true, contractAt: true, settlementAt: true,
         assigneeId: true, salesStaffId: true, opsStaffId: true, createdById: true, settlementTerms: true, scheduleFacts: true,
+        // 仕入/売却の判定に自社の印だけ読む(氏名・住所は読まない)。当事者を直したときは付け直さず、次の朝の見回りで合わせる(2026-12-21 発注者)。
+        parties: { where: { isSelf: true }, select: { role: true, isSelf: true } },
       },
     });
     if (!d) return;
@@ -179,7 +182,7 @@ export async function syncDealSchedule(dealId: string, o: SyncOptions = {}): Pro
     const { creates, updates } = reconcileSchedule({
       template: settings.scheduleTemplate, mortgage, items: rows.map(stateOf), today, issuedDocTypes: issued.map((x) => x.docType), taxesEntered: taxesEnteredOf(d.settlementTerms),
       deal: {
-        businessType: d.businessType, tradeSide: d.tradeSide, kindBase: kindBaseOf(settings, d.propertyKind), hasOc: d.hasOc, status: d.status,
+        businessType: d.businessType, tradeSide: d.tradeSide, kindBase: kindBaseOf(settings, d.propertyKind), hasOc: d.hasOc, resaleSide: dealSideOf(d.businessType, d.parties), status: d.status,
         contractDate: d.contractAt ? jstDateString(d.contractAt) : null, settlementDate: d.settlementAt ? jstDateString(d.settlementAt) : null,
         assigneeId: d.assigneeId, salesStaffId: d.salesStaffId, opsStaffId: d.opsStaffId, createdById: d.createdById,
       },

@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DealScheduleView, settleNoticeText } from "../deal-schedule";
-import { parseOffsetDays, ScheduleTemplateEditor } from "../schedule-template-editor";
+import { addedItemsNotice, parseOffsetDays, ScheduleTemplateEditor } from "../schedule-template-editor";
 import { DEFAULT_SCHEDULE_TEMPLATE, MORTGAGE_UNKNOWN_NOTE, PRE_INTRODUCTION_NOTE } from "@/lib/deals/schedule";
 import type { ScheduleItemView } from "@/lib/deals/schedule-sync";
 import { HomeDealScheduleView } from "@/components/home/home-deal-schedule";
 import { RequestDraftBlanks } from "../deal-request-draft";
 import { RequestTemplateEditor, scheduleItemOptions } from "../request-template-editor";
 import { DEFAULT_REQUEST_TEMPLATES } from "@/lib/deals/request-drafts/templates";
+
+describe("初めの項目のうち足りないものを足す: 足した名前を出す", () => {
+  it("件数でなく作業名を並べる", () => {
+    expect(addedItemsNotice(["火災保険の解約", "インターネット回線の解約"])).toBe("足しました(保存すると取引に反映されます): 火災保険の解約、インターネット回線の解約");
+  });
+  it("足すものが無ければそう伝える", () => expect(addedItemsNotice([])).toBe("初めの項目はすべて入っています。"));
+});
 
 describe("依頼文のひな形の編集", () => {
   it("差し込み欄の一覧・相手・結びつきを出す", () => {
@@ -116,6 +123,9 @@ describe("段取りのひな形の編集", () => {
     expect(html).toContain("司法書士に決済日時と登記を依頼");
     expect(html).toContain("有効な担保があるときだけ");
     expect(html).toContain("事務担当");
+    expect(html).toContain("初めの項目のうち足りないものを足す");
+    expect(html).toContain("手放す側(仲介 売主側・両手+買取再販の売却)");
+    expect(html).toContain("建物のある物件だけ");
     expect(html).toContain("初めの項目に戻す");
   });
   it("日数の読み取り", () => {
