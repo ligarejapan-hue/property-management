@@ -130,6 +130,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/lib/ui/table-motion.ts",
     "src/components/ui/table-crosshair.ts",
     "src/hooks/use-row-slide.ts",
+    // P3-2
+    "src/lib/ui/range-select.ts",
+    "src/components/properties/registry-bulk-fetch-button.tsx",
   ]) {
     it(f, () => {
       const src = read(f);

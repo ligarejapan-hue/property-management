@@ -91,7 +91,8 @@ describe("物件の画面: タブの上のボタン", () => {
 describe("物件一覧: いつも出ている操作", () => {
   const actionRow = LIST.slice(LIST.indexOf("{/* Action row */}"), LIST.indexOf("{showNewModal && ("));
   const bulkAt = LIST.indexOf("{selectedIds.size > 0 && (");
-  const bulkBar = LIST.slice(bulkAt, LIST.indexOf("{/* Bulk delete result */}"));
+  // 画面の動きの改善 P3-2: 帯は一覧の最後(ページ送りの下)へ移った=帯の始まりから「選択解除」まで
+  const bulkBar = LIST.slice(bulkAt, LIST.indexOf("選択解除", bulkAt));
 
   it("出力の3つは「出力 ▾」1つにまとめる", () => {
     expect(actionRow).toMatch(/<MenuButton\s+label="出力"/);
@@ -110,7 +111,7 @@ describe("物件一覧: いつも出ている操作", () => {
   });
 
   it("選ぶ前は、まとめて行う操作のありかを1行で案内する", () => {
-    const hint = LIST.slice(LIST.indexOf("{selectedIds.size === 0 && properties.length > 0 && ("), LIST.indexOf("ができます") + 10);
+    const hint = LIST.slice(LIST.indexOf("{properties.length > 0 && ("), LIST.indexOf("ができます") + 10);
     expect(hint).toContain("物件を選ぶと、");
     // 使えない操作の名前は出さない(帯の中のボタンと同じ条件)
     expect(hint).toContain('canCreateDm && capabilities?.saleDmPrintReady ? ["売却DMの作成"]');

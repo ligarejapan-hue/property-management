@@ -56,6 +56,7 @@ import { confirmDmCsvTargetIfSelected, readListTotal } from "@/lib/dm-batch/sele
 import { TABLE_CROSSHAIR } from "@/components/ui/table-crosshair";
 import { useRowSlide } from "@/hooks/use-row-slide";
 import { ariaSortOf, nextHeaderSort, type HeaderSortColumn } from "@/lib/ui/table-motion";
+import { changeHadShift, preventShiftTextSelect, rangeSelect } from "@/lib/ui/range-select";
 
 // v2: バッジ色は共通レシピ(status-badge.tsx)の intent に集約。
 // scheduled は yellow → amber(warning)に統一。
@@ -433,6 +434,8 @@ function PropertiesPageInner() {
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // 画面の動きの改善 P3-2(M52): Shift で間の行をまとめて選ぶときの起点=前に押した行の ID(ID だけを覚える)。
+  const [selectAnchor, setSelectAnchor] = useState<string | null>(null);
 
   // 表示条件(検索/フィルタ/並べ替え/ページ)を変えたら、選択(チェック)を同期的にクリアする。
   // すべての表示条件変更は setPage(1) か setPage(p±1) を通るため setPage を包んで一箇所で断つ=
@@ -441,6 +444,8 @@ function PropertiesPageInner() {
   const setPage = useCallback((updater: number | ((p: number) => number)) => {
     // 空→空は同一参照で bail out(なりかけ入力の毎打鍵からも呼ばれるため)。
     setSelectedIds((prev) => (prev.size === 0 ? prev : new Set()));
+    // 表示条件を変えたら、まとめて選ぶ起点も忘れる(前の並びの行から範囲を作らない)。
+    setSelectAnchor(null);
     setPageState(updater);
   }, []);
   const [bulkUpdating, setBulkUpdating] = useState(false);
@@ -1045,13 +1050,12 @@ function PropertiesPageInner() {
     (undeliverableOnly ? 1 : 0) +
     (resendOnly ? 1 : 0);
 
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // 画面の動きの改善 P3-2(M52): Shift を押しながら選ぶと、前に押した行からここまでをまとめて選ぶ/外す。
+  //   範囲は今画面に出ている行だけ(見えていない物件は選ばない)。Shift なしは今までどおり1行だけ。
+  const toggleSelect = (id: string, shift = false) => {
+    const order = properties.map((p) => p.id);
+    setSelectedIds((prev) => rangeSelect(prev, order, selectAnchor, id, shift).next);
+    setSelectAnchor(id);
   };
 
   // 警告フィルタはサーバ側 (hasWarning=true) で適用する。
@@ -1771,116 +1775,24 @@ function PropertiesPageInner() {
 
       {/* 選ぶ前の案内(画面すっきり化 第3回): まとめて行う操作は、物件を選んだときに出る帯の中にある。 */}
       {/* ⚠使えない操作の名前は出さない(権限・設定は帯の中のボタンと同じ条件)。 */}
-      {selectedIds.size === 0 && properties.length > 0 && (
+      {/* 画面の動きの改善 P3-2: 帯は画面の下に出るので、選んでいる間もこの行は残して文だけ替える(表を上下にずらさない)。 */}
+      {properties.length > 0 && (
         <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-          物件を選ぶと、
-          {[
-            ...(canCreateDm && capabilities?.saleDmPrintReady ? ["売却DMの作成"] : []),
-            ...(canBulkRegistry && capabilities?.registryPurchase ? ["謄本の一括取得"] : []),
-            "まとめて変更",
-          ].join("・")}
-          ができます
+          {selectedIds.size === 0 ? (
+            <>
+              物件を選ぶと、
+              {[
+                ...(canCreateDm && capabilities?.saleDmPrintReady ? ["売却DMの作成"] : []),
+                ...(canBulkRegistry && capabilities?.registryPurchase ? ["謄本の一括取得"] : []),
+                "まとめて変更",
+              ].join("・")}
+              ができます
+            </>
+          ) : (
+            "選んだ物件の操作は、画面の下の帯にあります"
+          )}
+          <span className="hidden md:inline">（Shift を押しながら選ぶと、間の物件もまとめて選べます）</span>
         </p>
-      )}
-
-      {/* Bulk action bar */}
-      {selectedIds.size > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/40">
-          <span className="text-sm font-medium text-blue-800 dark:text-blue-300">
-            {selectedIds.size} 件選択中
-          </span>
-          {/* 権限(canCreateDm)に加え、文面生成が設定済み(capabilities.saleDmPrintReady)のときだけ出す。
-              未設定だと押しても 503 になるため導線自体を隠す。 */}
-          {canCreateDm && capabilities?.saleDmPrintReady && (
-            // 画面の動きの改善 P1b(M50): 検索語が入力途中で押せないときは、押すと理由を出して検索窓を光らせる
-            //   (理由の文は今の title と同じ)。作成中・読み込み中は今までどおり本当に押せない。
-            <ReasonButton variant="secondary"
-              onClick={openCreateSaleDm}
-              disabled={creatingDm || loading || selectedIds.size === 0 || searchPending}
-              disabledReason={
-                searchPending && !creatingDm && !loading && selectedIds.size > 0
-                  ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
-                  : null
-              }
-              reasonTargetId="property-list-search"
-              className="whitespace-nowrap"
-              title={
-                searchPending
-                  ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
-                  : "チェックした物件から売却DM下書きを作成(住所が無い物件は自動で除外)"
-              }
-            >
-              {creatingDm ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              売却DMを作成{selectedIds.size > 0 ? `（${selectedIds.size}件）` : ""}
-            </ReasonButton>
-          )}
-          {/* 謄本の一括取得。権限(registry:auto_fetch)に加え、有料取得が使える設定
-              (capabilities.registryPurchase=課金スイッチ+校正)のときだけ出す。休眠中は隠す。 */}
-          {canBulkRegistry && capabilities?.registryPurchase && (
-            <RegistryBulkFetchButton
-              propertyIds={properties
-                .filter((p) => selectedIds.has(p.id))
-                .map((p) => p.id)}
-              disabled={loading || selectedIds.size === 0 || searchPending}
-            />
-          )}
-          <select
-            disabled={bulkUpdating || searchPending}
-            onChange={(e) => askBulkUpdate(e, (v) => ({ caseStatus: v }))}
-            aria-label="案件ステータスをまとめて変更"
-            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
-          >
-            <option value="">案件ステータス変更...</option>
-            {CASE_STATUS_OPTIONS.map(({ value: v, label }) => (
-              <option key={v} value={v}>{label}</option>
-            ))}
-          </select>
-          <select
-            disabled={bulkUpdating || searchPending}
-            onChange={(e) => askBulkUpdate(e, (v) => ({ dmStatus: v }))}
-            aria-label="DM判断をまとめて変更"
-            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
-          >
-            <option value="">DM判断変更...</option>
-            <option value="send">送付可</option>
-            <option value="no_send">送付不可</option>
-            <option value="hold">未判断</option>
-          </select>
-          {/* 担当者の振り分け(従業員の指摘⑨ 2026-10-25)。Excel などで取り込んだ物件にまとめて付ける。
-              API(bulk-update の assignedTo)は前からあった。null=担当者を外す。 */}
-          <select
-            disabled={bulkUpdating || searchPending}
-            onChange={(e) => askBulkUpdate(e, (v) => ({ assignedTo: v === BULK_UNASSIGN ? null : v }))}
-            aria-label="担当者をまとめて変更"
-            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
-          >
-            <option value="">担当者変更...</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-            <option value={BULK_UNASSIGN}>担当者なしにする</option>
-          </select>
-          {canDeleteProperty && (
-          <Button variant="danger" size="sm"
-            disabled={bulkDeleting || bulkUpdating || searchPending}
-            onClick={handleBulkDelete}
-          >
-            {bulkDeleting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-            選択した物件を削除
-          </Button>
-          )}
-          <Button variant="ghost" size="sm"
-            onClick={() => setSelectedIds(new Set())}
-            disabled={bulkDeleting}
-            className="ml-auto"
-          >
-            選択解除
-          </Button>
-        </div>
       )}
 
       {/* Bulk delete result */}
@@ -1988,7 +1900,8 @@ function PropertiesPageInner() {
                     <input
                       type="checkbox"
                       checked={selectedIds.has(property.id)}
-                      onChange={() => toggleSelect(property.id)}
+                      onMouseDown={preventShiftTextSelect}
+                      onChange={(e) => toggleSelect(property.id, changeHadShift(e))}
                       className="rounded border-gray-300"
                     />
                   </td>
@@ -2183,7 +2096,8 @@ function PropertiesPageInner() {
                     <input
                       type="checkbox"
                       checked={selectedIds.has(property.id)}
-                      onChange={() => toggleSelect(property.id)}
+                      onMouseDown={preventShiftTextSelect}
+                      onChange={(e) => toggleSelect(property.id, changeHadShift(e))}
                       className="rounded border-gray-300"
                     />
                   </div>
@@ -2312,6 +2226,120 @@ function PropertiesPageInner() {
         onPrev={() => setPage((p) => Math.max(1, p - 1))}
         onNext={() => setPage((p) => p + 1)}
       />
+
+      {/* Bulk action bar
+          画面の動きの改善 P3-2(M22): 物件を選ぶと、画面の下から帯が上がり、下に残る(写真タブの選択の帯と同じ形)。
+          中のボタン・確認・権限は今までのまま。選んだ件数を大きく出し、変わるたびに数字を弾ませる(ボタンの
+          保存できた印と同じ動き)。右下に浮かぶボタン(上へ戻る・すぐ移る)に重ならないよう右を空ける。
+          視差効果を減らす人には動かさない(帯と件数はそのまま出る)。 */}
+      {selectedIds.size > 0 && (
+        <div
+          role="region"
+          aria-label="選んだ物件の操作"
+          data-pm-bulk-bar=""
+          className="sticky bottom-2 z-20 mr-14 mb-2 flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 shadow-lg animate-pm-sheet-in motion-reduce:animate-none dark:border-blue-800 dark:bg-blue-950"
+        >
+          <span aria-live="polite" aria-atomic="true" className="text-sm font-medium text-blue-800 dark:text-blue-300">
+            <span key={selectedIds.size} className="inline-block text-2xl font-bold leading-none tabular-nums animate-pm-pop motion-reduce:animate-none">
+              {selectedIds.size}
+            </span>{" "}
+            件選択中
+          </span>
+          {/* 権限(canCreateDm)に加え、文面生成が設定済み(capabilities.saleDmPrintReady)のときだけ出す。
+              未設定だと押しても 503 になるため導線自体を隠す。 */}
+          {canCreateDm && capabilities?.saleDmPrintReady && (
+            // 画面の動きの改善 P1b(M50): 検索語が入力途中で押せないときは、押すと理由を出して検索窓を光らせる
+            //   (理由の文は今の title と同じ)。作成中・読み込み中は今までどおり本当に押せない。
+            <ReasonButton variant="secondary"
+              onClick={openCreateSaleDm}
+              disabled={creatingDm || loading || selectedIds.size === 0 || searchPending}
+              disabledReason={
+                searchPending && !creatingDm && !loading && selectedIds.size > 0
+                  ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
+                  : null
+              }
+              reasonTargetId="property-list-search"
+              // 帯は画面の下に残るので、理由の文は上に出す(下に出すと画面の外で切れる)。
+              reasonPlacement="above"
+              className="whitespace-nowrap"
+              title={
+                searchPending
+                  ? "検索語が入力途中です(管理IDを最後まで入力するか、消してください)"
+                  : "チェックした物件から売却DM下書きを作成(住所が無い物件は自動で除外)"
+              }
+            >
+              {creatingDm ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              売却DMを作成{selectedIds.size > 0 ? `（${selectedIds.size}件）` : ""}
+            </ReasonButton>
+          )}
+          {/* 謄本の一括取得。権限(registry:auto_fetch)に加え、有料取得が使える設定
+              (capabilities.registryPurchase=課金スイッチ+校正)のときだけ出す。休眠中は隠す。 */}
+          {canBulkRegistry && capabilities?.registryPurchase && (
+            <RegistryBulkFetchButton
+              propertyIds={properties
+                .filter((p) => selectedIds.has(p.id))
+                .map((p) => p.id)}
+              disabled={loading || selectedIds.size === 0 || searchPending}
+            />
+          )}
+          <select
+            disabled={bulkUpdating || searchPending}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ caseStatus: v }))}
+            aria-label="案件ステータスをまとめて変更"
+            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+          >
+            <option value="">案件ステータス変更...</option>
+            {CASE_STATUS_OPTIONS.map(({ value: v, label }) => (
+              <option key={v} value={v}>{label}</option>
+            ))}
+          </select>
+          <select
+            disabled={bulkUpdating || searchPending}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ dmStatus: v }))}
+            aria-label="DM判断をまとめて変更"
+            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+          >
+            <option value="">DM判断変更...</option>
+            <option value="send">送付可</option>
+            <option value="no_send">送付不可</option>
+            <option value="hold">未判断</option>
+          </select>
+          {/* 担当者の振り分け(従業員の指摘⑨ 2026-10-25)。Excel などで取り込んだ物件にまとめて付ける。
+              API(bulk-update の assignedTo)は前からあった。null=担当者を外す。 */}
+          <select
+            disabled={bulkUpdating || searchPending}
+            onChange={(e) => askBulkUpdate(e, (v) => ({ assignedTo: v === BULK_UNASSIGN ? null : v }))}
+            aria-label="担当者をまとめて変更"
+            className="rounded-md border border-gray-300 px-2 py-1 text-xs"
+          >
+            <option value="">担当者変更...</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+            <option value={BULK_UNASSIGN}>担当者なしにする</option>
+          </select>
+          {canDeleteProperty && (
+          <Button variant="danger" size="sm"
+            disabled={bulkDeleting || bulkUpdating || searchPending}
+            onClick={handleBulkDelete}
+          >
+            {bulkDeleting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+            選択した物件を削除
+          </Button>
+          )}
+          <Button variant="ghost" size="sm"
+            onClick={() => setSelectedIds(new Set())}
+            disabled={bulkDeleting}
+            className="ml-auto"
+          >
+            選択解除
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
