@@ -33,6 +33,7 @@ import { SequentialImage } from "@/components/ui/sequential-image";
 import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
 import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
+import { useZoomFrom } from "@/hooks/use-zoom-from";
 
 interface Photo {
   id: string;
@@ -112,6 +113,9 @@ export default function PhotoTab({
   const [reorderMode, setReorderMode] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<Photo | null>(null);
+  // 画面の動きの改善 P4-1(M28): 押した写真の位置から大きくし、閉じると元の位置へ戻してから閉じる(Esc でも閉じる)。
+  //   閉じたら押した写真へフォーカスを戻す。視差効果を減らす人には動かさない。
+  const { open: openZoom, attachPanel: attachZoomPanel, close: closeZoom } = useZoomFrom(lightboxPhoto !== null, () => setLightboxPhoto(null));
   const [editingCaptionId, setEditingCaptionId] = useState<string | null>(null);
   const [captionDraft, setCaptionDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -415,9 +419,12 @@ export default function PhotoTab({
                 <button
                   data-ui="raw"
                   type="button"
-                  onClick={() => {
-                    if (!reorderMode) setLightboxPhoto(photo);
-                  }}
+                onClick={(e) => {
+                  if (!reorderMode) {
+                    openZoom(e.currentTarget);
+                    setLightboxPhoto(photo);
+                  }
+                }}
                   className={`block aspect-square w-full overflow-hidden ${isPlaceholder ? getPlaceholderColor(index) : "bg-gray-100 dark:bg-gray-800"} cursor-pointer`}
                 >
                   {!isPlaceholder ? (
@@ -610,17 +617,21 @@ export default function PhotoTab({
       {/* Lightbox modal */}
       {lightboxPhoto && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
-          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 animate-pm-backdrop-in motion-reduce:animate-none"
+          onClick={closeZoom}
         >
           <div
+            ref={attachZoomPanel}
             className="relative mx-4 w-full max-w-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* data-ui=raw: 拡大表示の角に重ねる丸い閉じるつまみ(rounded-full・影付き)。合う variant が無い */}
             <button
               data-ui="raw"
-              onClick={() => setLightboxPhoto(null)}
+              type="button"
+              aria-label="閉じる"
+              autoFocus
+              onClick={closeZoom}
               className="absolute -right-2 -top-2 z-10 rounded-full bg-white p-1.5 text-gray-600 shadow-lg hover:text-gray-900 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-gray-100"
             >
               <X className="h-5 w-5" />

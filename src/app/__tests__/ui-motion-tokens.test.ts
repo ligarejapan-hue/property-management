@@ -138,6 +138,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/hooks/use-return-spot.ts",
     "src/lib/ui/highlight.ts",
     "src/components/ui/highlight-text.tsx",
+    // P4-1
+    "src/lib/ui/zoom-from.ts",
+    "src/hooks/use-zoom-from.ts",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",
