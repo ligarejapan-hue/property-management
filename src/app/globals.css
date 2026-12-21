@@ -842,16 +842,23 @@ body {
  */
 /*
  * 画面の動きの改善 P3-3(M19): 新しく入った行を一瞬色付けする(src/components/ui/row-presence.tsx)。
+ * 行は自分の背景(白など)を持つことがあるので、色は行の上に重ねる膜(::after・押せる所は塞がない)で描く(@codex #873)。
  * 色はテーマの藍から作る。視差効果を減らす人には、動かさずに色だけ付けて、時間が来たら消す(知らせは残す)。
  */
-@media (prefers-reduced-motion: no-preference) {
-  [data-pm-row-in] {
-    animation: pm-row-in var(--pm-dur-flash) var(--ease-out-soft);
-  }
+[data-pm-row-in] {
+  position: relative;
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-pm-row-in] {
-    background-color: color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
+[data-pm-row-in]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-pm-row-in]::after {
+    animation: pm-row-in var(--pm-dur-flash) var(--ease-out-soft) forwards;
   }
 }
 @keyframes pm-row-in {
