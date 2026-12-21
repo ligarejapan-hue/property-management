@@ -145,6 +145,8 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/lib/ui/upload-queue.ts",
     "src/hooks/use-upload-queue.ts",
     "src/components/ui/upload-queue.tsx",
+    // P4-3
+    "src/lib/ui/reorder.ts",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",
