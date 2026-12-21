@@ -803,6 +803,25 @@ body {
     transform: none;
   }
 }
+/*
+ * 画面の動きの改善 P4-1(M29): 写真を読み込んだら、ぼんやりからくっきりに変えて出す(src/components/ui/sequential-image.tsx)。
+ * 読む順番・URL・権限の確かめ方は変えない(読み終わったときの見え方だけ)。視差効果を減らす人には動かさない。
+ */
+@media (prefers-reduced-motion: no-preference) {
+  [data-seq-image="loaded"] > img {
+    animation: pm-img-in var(--pm-dur-panel) var(--ease-out-soft);
+  }
+}
+@keyframes pm-img-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
 @keyframes pm-backdrop-in {
   from {
     opacity: 0;

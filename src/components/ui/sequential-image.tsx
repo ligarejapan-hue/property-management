@@ -10,6 +10,7 @@
  * - 失敗したら「表示できませんでした」と再読み込み。15秒止まったら次の写真へ進む(この写真の読み込みは続ける)。
  * - priority(拡大表示)は列を飛ばしてすぐ読む。
  * - src・alt・class はそのまま <img> に渡す(URL・/uploads の権限の確かめ方は変えない)。
+ * - 画面の動きの改善 P4-1(M29): 読み終わったら、ぼんやりからくっきりに変えて出す(data-seq-image="loaded"・globals.css)。
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Loader2 } from "lucide-react";
