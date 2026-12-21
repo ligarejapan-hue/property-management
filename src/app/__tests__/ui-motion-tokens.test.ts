@@ -141,6 +141,10 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P4-1
     "src/lib/ui/zoom-from.ts",
     "src/hooks/use-zoom-from.ts",
+    // P4-2
+    "src/lib/ui/upload-queue.ts",
+    "src/hooks/use-upload-queue.ts",
+    "src/components/ui/upload-queue.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",
