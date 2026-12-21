@@ -9,6 +9,7 @@
  * 種別(所有者事項/全部事項)は単発取得の確認画面と同じ文言で選ばせる。
  */
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   useRegistryPreflight,
   RegistryPreflightCountLines,
@@ -124,7 +125,10 @@ export function RegistryBulkFetchButton({ propertyIds, disabled }: Props) {
         謄本を一括取得{count > 0 ? `（${count}件）` : ""}
       </button>
 
-      {open && (
+      {/* 画面の動きの改善 P3-2: このボタンは物件一覧の下に残る帯(重なり順を持つ)の中にあるので、確認の小窓は
+          ページの一番外(body)へ描く=帯の重なり順に閉じ込められて、右下に浮かぶボタンの下に入らないように。
+          中身・確認の手順・権限は変えない。 */}
+      {open && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           role="dialog"
@@ -225,7 +229,8 @@ export function RegistryBulkFetchButton({ propertyIds, disabled }: Props) {
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
