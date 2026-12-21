@@ -73,6 +73,8 @@ import { registryDisplayName } from "@/lib/attachments/registry-display-name";
 import { isRegistryWarningNotice } from "@/lib/registry-basic-info";
 import { MAX_ATTACHMENT_BYTES, MAX_PDF_UPLOAD_BYTES } from "@/lib/pdf-compress/policy";
 import { MAX_FILE_SIZE } from "@/lib/storage/types";
+import { useUploadQueue } from "@/hooks/use-upload-queue";
+import { UploadQueue } from "@/components/ui/upload-queue";
 
 type AttachmentType = "general" | "registry";
 
@@ -251,6 +253,9 @@ export default function AttachmentTab({
   const [analyzing, setAnalyzing] = useState(false);
   // 複数ファイルを送っている間の「N件中M件目」(1件だけのときは null)。
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  // 画面の動きの改善 P4-2(M21): まとめて送るとき、ファイルごとに「待ち・送っています・済み・失敗・取りやめ」を出す。
+  //   ⚠名前は出さない(何件目だけ)。送り方は今のまま(1件ずつ順に・1件が失敗しても残りは続ける)。
+  const { queue: uploadQueue, start: startQueue, mark: markQueue, finish: finishQueue } = useUploadQueue();
   const [uploadError, setUploadError] = useState<string | null>(null);
   // 入れ終わったときの知らせ(写真タブへ入れた・謄本として保存した・分けて保存した)。
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -466,19 +471,23 @@ export default function AttachmentTab({
     const notices: string[] = [];
     let changed = false;
     let registryChanged = false;
+    startQueue(files.length);
     try {
       for (const [i, file] of files.entries()) {
         setUploadProgress(files.length > 1 ? { current: i + 1, total: files.length } : null);
+        markQueue(i, "sending");
         if (kind === "auto" && dropKindOf(file) === "pdf") {
           const r = await uploadPdf(file);
           if (r.reason !== null) failures.push({ index: i + 1, fileName: `${i + 1}件目`, reason: r.reason });
           else if (r.outcome !== "cancelled") changed = true;
           if (r.registry) registryChanged = true;
           if (r.outcome && r.outcome !== "cancelled") notices.push(r.outcome);
+          markQueue(i, r.reason !== null ? "failed" : r.outcome === "cancelled" ? "skipped" : "done");
         } else {
           const reason = await uploadOne(file, "general");
           if (reason === null) changed = true;
           else failures.push({ index: i + 1, fileName: file.name, reason });
+          markQueue(i, reason === null ? "done" : "failed");
         }
       }
       if (changed) {
@@ -491,6 +500,7 @@ export default function AttachmentTab({
     } finally {
       setUploading(false);
       setUploadProgress(null);
+      finishQueue();
     }
   };
 
@@ -518,21 +528,27 @@ export default function AttachmentTab({
     setUploadNotice(null);
     setUploading(true);
     const failures: UploadFailure[] = [];
+    startQueue(images.length);
     try {
       for (const [i, file] of images.entries()) {
         setUploadProgress(images.length > 1 ? { current: i + 1, total: images.length } : null);
         if (file.size <= 0) {
           failures.push({ index: i + 1, fileName: file.name, reason: "空ファイルはアップロードできません" });
+          markQueue(i, "failed");
           continue;
         }
         if (file.size > MAX_FILE_SIZE) {
           failures.push({ index: i + 1, fileName: file.name, reason: `ファイルサイズが上限 (${MAX_FILE_SIZE / 1024 / 1024}MB) を超えています` });
+          markQueue(i, "failed");
           continue;
         }
+        markQueue(i, "sending");
         try {
           await uploadFile(propertyId, file, "photo");
+          markQueue(i, "done");
         } catch (err) {
           failures.push({ index: i + 1, fileName: file.name, reason: err instanceof Error ? err.message : "アップロードに失敗しました" });
+          markQueue(i, "failed");
         }
       }
       const saved = images.length - failures.length;
@@ -541,6 +557,7 @@ export default function AttachmentTab({
     } finally {
       setUploading(false);
       setUploadProgress(null);
+      finishQueue();
     }
   };
 
@@ -808,6 +825,7 @@ export default function AttachmentTab({
             ) : undefined
           }
         />
+        <UploadQueue queue={uploadQueue} className="-mt-1 mb-3" />
 
         {askTarget && (
           <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">

@@ -34,6 +34,8 @@ import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
 import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
 import { useZoomFrom } from "@/hooks/use-zoom-from";
+import { useUploadQueue } from "@/hooks/use-upload-queue";
+import { UploadQueue } from "@/components/ui/upload-queue";
 
 interface Photo {
   id: string;
@@ -110,6 +112,9 @@ export default function PhotoTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // 画面の動きの改善 P4-2(M21): まとめて送るとき、1枚ごとに「待ち・送っています・済み・失敗・取りやめ」を出す。
+  //   送り方は今のまま(1枚ずつ順に・送れなかったらそこで止める=残りは「取りやめ」)。名前は出さない。
+  const { queue: uploadQueue, start: startQueue, mark: markQueue, finish: finishQueue } = useUploadQueue();
   const [reorderMode, setReorderMode] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<Photo | null>(null);
@@ -157,28 +162,38 @@ export default function PhotoTab({
       if (imageFiles.length === 0) return;
       setUploading(true);
       setError(null);
+      startQueue(imageFiles.length);
+      let current = -1;
       try {
-        for (const file of imageFiles) {
+        for (const [i, file] of imageFiles.entries()) {
+          current = i;
           if (file.size <= 0) {
             setError("空ファイルはアップロードできません");
+            markQueue(i, "failed");
             continue;
           }
           if (file.size > MAX_PHOTO_SIZE_MB * 1024 * 1024) {
             setError(
               `${file.name}: ファイルサイズが上限 (${MAX_PHOTO_SIZE_MB}MB) を超えています`,
             );
+            markQueue(i, "failed");
             continue;
           }
+          markQueue(i, "sending");
           await uploadFile(propertyId, file, "photo");
+          markQueue(i, "done");
         }
+        current = -1;
         await fetchPhotosData();
       } catch (err) {
+        if (current >= 0) markQueue(current, "failed");
         setError(err instanceof Error ? err.message : "アップロードに失敗しました");
       } finally {
         setUploading(false);
+        finishQueue();
       }
     },
-    [propertyId, fetchPhotosData],
+    [propertyId, fetchPhotosData, startQueue, markQueue, finishQueue],
   );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -398,6 +413,7 @@ export default function PhotoTab({
           void uploadFiles(files);
         }}
       />
+      <UploadQueue queue={uploadQueue} unit="枚" />
 
       {/* Photo grid */}
       {photos.length > 0 && (
