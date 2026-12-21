@@ -64,13 +64,13 @@ describe("RowPresence", () => {
   });
 
   it("色は行の上に重ねる膜で描く(行が白い背景を持っていても見える・押せる所は塞がない)", () => {
-    const rule = css.slice(css.indexOf("[data-pm-row-in]::after {"), css.indexOf("}", css.indexOf("[data-pm-row-in]::after {")));
-    expect(css).toMatch(/\[data-pm-row-in\] \{\s*position: relative;\s*\}/);
+    const rule = css.slice(css.indexOf("[data-pm-row-in]:not(tr)::after {"), css.indexOf("}", css.indexOf("[data-pm-row-in]:not(tr)::after {")));
+    expect(css).toMatch(/\[data-pm-row-in\]:not\(tr\) \{\s*position: relative;\s*\}/);
     for (const d of ['content: "";', "position: absolute;", "inset: 0;", "pointer-events: none;", "background-color: color-mix("]) expect(rule).toContain(d);
   });
 
   it("色の動きは視差効果を減らさない人だけ。減らす人には動かさずに色だけ(膜の色はそのまま)", () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\[data-pm-row-in\]::after \{\s*animation: pm-row-in var\(--pm-dur-flash\)/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\[data-pm-row-in\]:not\(tr\)::after \{\s*animation: pm-row-in var\(--pm-dur-flash\)/);
     expect(css).not.toMatch(/\[data-pm-row-in\] \{\s*animation/);
   });
 });

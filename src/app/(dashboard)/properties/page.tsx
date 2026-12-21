@@ -50,11 +50,13 @@ import { BULK_ASSESSMENT_SITE_FILTER_OPTIONS } from "@/lib/bulk-assessment-site"
 import { InquirerOrOwnerNames, LeadExclusionListBadge } from "@/components/properties/property-list-cells";
 import { ownerColumnDisplay } from "@/lib/inquirer-name";
 import { LEAD_EXCLUSION_FILTER_OPTIONS, jstTodayDateOnly } from "@/lib/lead-exclusion";
-import { displayHalfWidth } from "@/lib/notation";
+import { displayHalfWidth, searchVariants } from "@/lib/notation";
+import { HighlightText } from "@/components/ui/highlight-text";
 import { dmExclusionCountsText, dmSecondLetterDemotedText } from "@/lib/dm-batch/exclusion-notice";
 import { confirmDmCsvTargetIfSelected, readListTotal } from "@/lib/dm-batch/selection-confirm";
 import { TABLE_CROSSHAIR } from "@/components/ui/table-crosshair";
 import { useRowSlide } from "@/hooks/use-row-slide";
+import { useReturnSpot } from "@/hooks/use-return-spot";
 import { ariaSortOf, nextHeaderSort, type HeaderSortColumn } from "@/lib/ui/table-motion";
 import { changeHadShift, preventShiftTextSelect, rangeSelect } from "@/lib/ui/range-select";
 
@@ -247,6 +249,11 @@ function PropertiesPageInner() {
   const [sortSliding, setSortSliding] = useState(false);
   const tableBodyRef = useRef<HTMLTableSectionElement>(null);
   const { capture: captureRows, play: playRows } = useRowSlide();
+  // 画面の動きの改善 P3-4(M43): 行を押して詳細へ移るときに行の ID と縦の位置だけを覚え、戻ったら位置を戻して光らせる。
+  const rememberRow = useReturnSpot("properties", {
+    ready: !loading && properties.length > 0,
+    rowIds: properties.map((p) => p.id),
+  });
   const [page, setPageState] = useState(() => Math.max(1, parseInt(sp.get("page") ?? "1") || 1));
 
   // UI一貫性 第1弾(5): 詳細条件の折りたたみ(PC/モバイル共通)。
@@ -1061,6 +1068,9 @@ function PropertiesPageInner() {
   // 警告フィルタはサーバ側 (hasWarning=true) で適用する。
   // ここではバッジ表示用に warningsByProperty を併用するだけで、行は filter しない。
   const visibleProperties = properties;
+  // 画面の動きの改善 P3-4(M55): 検索した言葉(管理IDでない語)を、出している住所・物件名・地番の中だけで色付けする。
+  //   サーバーと同じ書き方の候補(幅・ケ)に、画面の半角の書き方も足す。所有者の欄はこの検索の対象ではないので色付けしない。
+  const searchHighlight = searchText ? [...new Set(searchVariants(searchText).flatMap((v) => [v, displayHalfWidth(v)]))] : [];
   // 「除外申請中 N日」の基準(JST の今日)。描画ごとに1回だけ決めて全行で使う。
   const todayJst = jstTodayDateOnly(new Date());
 
@@ -1830,7 +1840,7 @@ function PropertiesPageInner() {
       )}
 
       {/* Table (PC のみ: md: 以上) */}
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      <div onClickCapture={rememberRow} className="hidden md:block overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
         {loading && !sortSliding ? (
           <SkeletonRows rows={8} label="物件を読み込み中" />
         ) : (
@@ -1947,14 +1957,14 @@ function PropertiesPageInner() {
                     >
                       {property.buildingName && (
                         <span className="block font-medium text-gray-900 dark:text-gray-100">
-                          {property.buildingName}
+                          <HighlightText text={property.buildingName} terms={searchHighlight} />
                         </span>
                       )}
-                      {displayHalfWidth(property.address)}
+                      <HighlightText text={displayHalfWidth(property.address)} terms={searchHighlight} />
                     </Link>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    {displayHalfWidth(property.lotNumber) ?? "-"}
+                    {property.lotNumber != null ? <HighlightText text={displayHalfWidth(property.lotNumber)} terms={searchHighlight} /> : "-"}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     <StatusBadge
@@ -2059,7 +2069,7 @@ function PropertiesPageInner() {
       </div>
 
       {/* Card list (モバイル専用: md: 未満) */}
-      <div className="md:hidden mt-2 flex flex-col gap-3">
+      <div onClickCapture={rememberRow} className="md:hidden mt-2 flex flex-col gap-3">
         {loading ? (
           <SkeletonRows rows={8} label="物件を読み込み中" />
         ) : visibleProperties.length === 0 ? (
@@ -2080,6 +2090,7 @@ function PropertiesPageInner() {
             return (
               <div
                 key={property.id}
+                data-pm-row={property.id}
                 className="rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-gray-800"
                 onClick={(e) => {
                   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -2110,11 +2121,11 @@ function PropertiesPageInner() {
                       </div>
                       {property.buildingName && (
                         <p className="text-sm font-medium text-gray-900 dark:text-gray-100 break-all">
-                          {property.buildingName}
+                          <HighlightText text={property.buildingName} terms={searchHighlight} />
                         </p>
                       )}
                       <p className="text-sm text-gray-900 dark:text-gray-100 break-all">
-                        {displayHalfWidth(property.address)}
+                        <HighlightText text={displayHalfWidth(property.address)} terms={searchHighlight} />
                       </p>
                     </Link>
                   </div>

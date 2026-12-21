@@ -845,10 +845,10 @@ body {
  * 行は自分の背景(白など)を持つことがあるので、色は行の上に重ねる膜(::after・押せる所は塞がない)で描く(@codex #873)。
  * 色はテーマの藍から作る。視差効果を減らす人には、動かさずに色だけ付けて、時間が来たら消す(知らせは残す)。
  */
-[data-pm-row-in] {
+[data-pm-row-in]:not(tr) {
   position: relative;
 }
-[data-pm-row-in]::after {
+[data-pm-row-in]:not(tr)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -857,8 +857,29 @@ body {
   background-color: color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-pm-row-in]::after {
+  [data-pm-row-in]:not(tr)::after {
     animation: pm-row-in var(--pm-dur-flash) var(--ease-out-soft) forwards;
+  }
+}
+/*
+ * P3-4(M43): 表の行(tr)は、各マスに内側の影で色を重ねる(左に残す列は白い背景と重なり順を持つため、
+ * 行の上に膜を置くと隠れる)。マスの背景の色はそのまま。
+ */
+tr[data-pm-row-in] > td {
+  box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  tr[data-pm-row-in] > td {
+    animation: pm-row-in-cell var(--pm-dur-flash) var(--ease-out-soft) forwards;
+  }
+}
+@keyframes pm-row-in-cell {
+  0%,
+  25% {
+    box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-indigo-500) 16%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 100vmax transparent;
   }
 }
 @keyframes pm-row-in {
