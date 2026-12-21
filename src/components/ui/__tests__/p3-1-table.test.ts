@@ -109,7 +109,7 @@ describe("行を滑らせる(use-row-slide.ts)", () => {
   });
 
   it("hook は作り直しても同じ capture / play を返す", () => {
-    expect(src).toContain("const [slide] = useState(() => createRowSlide(reducedMotion));");
+    expect(src).toContain("const [slide] = useState(() => createRowSlide(reducedMotion, opts));");
     expect(src).toContain("return slide;");
   });
 });

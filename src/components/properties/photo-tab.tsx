@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useLayoutEffect } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,8 @@ import { PhotoTabBuildingHint } from "./photo-tab-building-hint";
 import { usableThumbnailUrl } from "@/lib/photo-thumbnail-rules";
 import { HEIF_ACCEPT_EXTENSIONS, isPhotoCandidate } from "@/lib/heic-photo";
 import { useZoomFrom } from "@/hooks/use-zoom-from";
+import { useRowSlide } from "@/hooks/use-row-slide";
+import { changedSortOrders, moveToIndex } from "@/lib/ui/reorder";
 import { useUploadQueue } from "@/hooks/use-upload-queue";
 import { UploadQueue } from "@/components/ui/upload-queue";
 
@@ -116,6 +118,16 @@ export default function PhotoTab({
   //   送り方は今のまま(1枚ずつ順に・送れなかったらそこで止める=残りは「取りやめ」)。名前は出さない。
   const { queue: uploadQueue, start: startQueue, mark: markQueue, finish: finishQueue } = useUploadQueue();
   const [reorderMode, setReorderMode] = useState(false);
+  // 画面の動きの改善 P4-3(M20): 並び替えモードでは、写真をつかんでほかの写真の上に落とすとその位置へ動かす。
+  //   ▲▼ のボタン(キーボード・スマホ)は今のまま残す。並べたあとは新しい位置へ滑らせる(視差効果を減らす人には動かさない)。
+  //   保存は今ある1枚ずつの保存で、順番が変わった写真だけ。失敗したら読み直す(▲▼と同じ)。
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropId, setDropId] = useState<string | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const { capture: captureSlide, play: playSlide } = useRowSlide({ grid: true });
+  useLayoutEffect(() => {
+    playSlide(gridRef.current);
+  }, [photos, playSlide]);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<Photo | null>(null);
   // 画面の動きの改善 P4-1(M28): 押した写真の位置から大きくし、閉じると元の位置へ戻してから閉じる(Esc でも閉じる)。
@@ -220,6 +232,7 @@ export default function PhotoTab({
     const next = [...photos];
     [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
     const reordered = next.map((p, i) => ({ ...p, sortOrder: i }));
+    captureSlide(gridRef.current);
     setPhotos(reordered);
     try {
       await Promise.all([
@@ -230,6 +243,25 @@ export default function PhotoTab({
           sortOrder: reordered[swapIndex].sortOrder,
         }),
       ]);
+    } catch {
+      fetchPhotosData();
+    }
+  };
+
+  /** つかんだ写真を、落とした写真の位置へ動かす。順番が変わった写真だけ保存し直す。 */
+  const handleDropOn = async (targetId: string) => {
+    const from = photos.findIndex((p) => p.id === dragId);
+    const to = photos.findIndex((p) => p.id === targetId);
+    setDragId(null);
+    setDropId(null);
+    if (from < 0 || to < 0 || from === to) return;
+    const moved = moveToIndex(photos, from, to);
+    const changes = changedSortOrders(moved);
+    const reordered = moved.map((p, i) => ({ ...p, sortOrder: i }));
+    captureSlide(gridRef.current);
+    setPhotos(reordered);
+    try {
+      await Promise.all(changes.map((c) => updatePhoto(propertyId, c.id, { sortOrder: c.sortOrder })));
     } catch {
       fetchPhotosData();
     }
@@ -415,9 +447,15 @@ export default function PhotoTab({
       />
       <UploadQueue queue={uploadQueue} unit="枚" />
 
+      {reorderMode && (
+        <p className="text-xs text-gray-500 dark:text-gray-400" data-pm-reorder-hint>
+          写真をつかんで、入れたい場所の写真の上で離すと動きます。キーボード・スマホでは各写真の ▲▼ で動かせます。
+        </p>
+      )}
+
       {/* Photo grid */}
       {photos.length > 0 && (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+        <div ref={gridRef} className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
           {photos.map((photo, index) => {
             const url = getPhotoUrl(photo);
             // /mock/ で始まるレガシーモックURLだけプレースホルダ扱いにし、
@@ -428,7 +466,31 @@ export default function PhotoTab({
             return (
               <div
                 key={photo.id}
-                className="group relative overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-gray-800 dark:bg-gray-900"
+                data-pm-row={photo.id}
+                draggable={reorderMode}
+                onDragStart={reorderMode ? (e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", photo.id);
+                  setDragId(photo.id);
+                } : undefined}
+                onDragOver={reorderMode && dragId !== null ? (e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dropId !== photo.id) setDropId(photo.id);
+                } : undefined}
+                onDrop={reorderMode && dragId !== null ? (e) => {
+                  e.preventDefault();
+                  void handleDropOn(photo.id);
+                } : undefined}
+                onDragEnd={reorderMode ? () => {
+                  setDragId(null);
+                  setDropId(null);
+                } : undefined}
+                className={`group relative overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-gray-800 dark:bg-gray-900 ${
+                  reorderMode ? "cursor-grab active:cursor-grabbing" : ""
+                } ${dragId === photo.id ? "opacity-50" : ""} ${
+                  dropId === photo.id && dragId !== photo.id ? "ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-gray-950" : ""
+                }`}
               >
                 {/* Thumbnail */}
                 {/* data-ui=raw: 写真の縮小表示(画像そのものが押せる面) */}
