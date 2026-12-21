@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, ListChecks, Plus } from "lucide-react";
 import { CollapsePanel } from "@/components/ui/collapse-panel";
+import { useFreshIds } from "@/components/ui/row-presence";
 import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { Button } from "@/components/ui/button";
 import { SelectBox, inputCls } from "@/components/deals/form-parts";
@@ -34,7 +35,7 @@ export type ScheduleActions = {
 
 const openItem = (i: ScheduleItemView) => !i.completed && !i.excluded;
 
-function ItemRow({ item, today, users, actions }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions }) {
+function ItemRow({ item, today, users, actions, fresh = false }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions; fresh?: boolean }) {
   const badge = scheduleBadge(item, today);
   // 担当が退職などで選択肢に無くても、今の名前を出す。
   const options = users.map((u) => ({ value: u.id, label: u.name }));
@@ -45,7 +46,7 @@ function ItemRow({ item, today, users, actions }: { item: ScheduleItemView; toda
     item.completionHint && openItem(item) ? COMPLETION_HINTS[item.completionHint] : null,
   ].filter((n): n is string => !!n);
   return (
-    <li data-schedule-item={item.id} className="grid items-center gap-2 py-2 sm:grid-cols-[1fr_9rem_10rem_auto]">
+    <li data-schedule-item={item.id} data-pm-row-in={fresh ? "" : undefined} className="grid items-center gap-2 py-2 sm:grid-cols-[1fr_9rem_10rem_auto]">
       <div className="min-w-0 space-y-0.5">
         <label className="flex items-start gap-2">
           <input
@@ -118,6 +119,9 @@ export function DealScheduleView({
     setRemembered(next);
   };
   const panelId = useId();
+  // 画面の動きの改善 P3-3(M19): 足した段取り(読み直して初めて出た行)を一瞬色付けする。初めて出したときは光らせない。
+  //   段取りは消さない(対象外へ移すだけ=同じ行)ので、縮めて消す動きは無い。
+  const freshIds = useFreshIds(items.map((i) => i.id));
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   const excluded = items.filter((i) => i.excluded);
   const groups = (Object.keys(SCHEDULE_GROUPS) as ScheduleGroup[])
@@ -167,7 +171,7 @@ export function DealScheduleView({
         <section key={g} className="mt-3">
           <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400">{SCHEDULE_GROUPS[g]}</h3>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} />)}
+            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} />)}
           </ul>
         </section>
       ))}
@@ -175,7 +179,7 @@ export function DealScheduleView({
         <section className="mt-3">
           <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400">対象外</h3>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {excluded.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} />)}
+            {excluded.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} />)}
           </ul>
         </section>
       )}

@@ -1,12 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useId, useRef, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
+import { RowPresence, useFreshIds } from "@/components/ui/row-presence";
+import { afterCollapse } from "@/lib/ui/row-presence";
+import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
+import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import {
   Loader2,
   Paperclip,
+  Upload,
   FileText,
   ImageIcon,
   Trash2,
@@ -230,6 +235,14 @@ export default function AttachmentTab({
   const [attachments, setAttachments] = useState<AttachmentData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 画面の動きの改善 P3-3(M19): 新しく入った添付を一瞬色付けし、消した添付は縮めて消す(覚えるのは ID だけ)。
+  //   読み込み中(null)は数えない=読み込みの前後で比べる。初めて開いたときは光らせない。
+  const freshIds = useFreshIds(loading ? null : attachments.map((a) => a.id));
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  // M56: 空の表示の「ファイルを入れる」は、添付を入れられる人(物件の編集)にだけ出す。サーバーも同じ権限で確かめる。
+  const { permissions } = useScreenProtection();
+  const canAddAttachment = permissions !== null && hasPermission(permissions, "property", "write");
+  const dropZoneId = useId();
   // ファイルを入れる枠は1つ(2026-10-28 発注者決定)。謄本もまとめてある PDF も画像もここから入れる。
   const [uploading, setUploading] = useState(false);
   // 8MB を超える PDF を送っている間は「圧縮しています」と出す(数秒〜十数秒かかる)。
@@ -554,7 +567,14 @@ export default function AttachmentTab({
       attachments.find((a) => a.id === id)?.type === "registry";
     try {
       await deleteAttachment(propertyId, id);
-      await fetchAttachmentsData();
+      // 画面の動きの改善 P3-3(M19): サーバーで消えたのを確かめてから縮める(先に縮めない)。縮め終わったら
+      //   手元の一覧から外し、静かに読み直す(表を「読み込み中」に差し替えない・読み直しが失敗しても行は戻らない)。
+      setDeleteTargetId(null);
+      setLeavingId(id);
+      await afterCollapse();
+      setAttachments((prev) => prev.filter((a) => a.id !== id));
+      setLeavingId(null);
+      await fetchAttachmentsData({ silent: true });
       if (wasRegistry) onRegistryMutated?.();
     } catch (err) {
       setError(
@@ -760,6 +780,7 @@ export default function AttachmentTab({
         {/* ファイルを入れる枠は1つ(2026-10-28 発注者決定)。謄本・まとめてある PDF・画像もここから。
             ⚠PDF は謄本かもしれない(ファイル名に所有者名が入り得る)ので、除いた知らせにも名前を出さない。 */}
         <FileDropZone
+          id={dropZoneId}
           className="mb-3"
           accept=".pdf,.xlsx,.xls,.csv,.docx,.jpg,.jpeg,.png,.webp,.heic"
           multiple
@@ -872,6 +893,21 @@ export default function AttachmentTab({
           <div className="flex flex-col items-center py-6 text-gray-400 dark:text-gray-500">
             <Paperclip className="mb-2 h-8 w-8" />
             <p className="text-sm">{scopeEnabled && scopeFilter !== "all" ? "この取引の添付はありません" : "添付ファイルはまだありません"}</p>
+            {/* 画面の動きの改善 P3-3(M56): 最初の1件を入れるボタン。上の枠を押したのと同じ(選ぶ画面が開く)。
+                入れられる人(物件の編集)にだけ出す。 */}
+            {canAddAttachment && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                disabled={uploading}
+                onClick={() => document.getElementById(dropZoneId)?.click()}
+              >
+                <Upload className="h-4 w-4" />
+                ファイルを選んで入れる
+              </Button>
+            )}
           </div>
         ) : (
           // 段階ごとのフォルダ(①調査資料等 ②管理関係 ③契約関係 ④決済関係 ⑤賃貸関係[賃貸中のときだけ] 本人確認 その他)。
@@ -898,10 +934,10 @@ export default function AttachmentTab({
                   <p className="px-3 pb-2 text-xs text-gray-400 dark:text-gray-500">まだありません</p>
                 ) : (
                   <div className="space-y-2 px-2 pb-2">
-                    {folder.items.map((att) =>
-                      att.type === "registry" ? (
+                    {folder.items.map((att) => (
+                      <RowPresence key={att.id} fresh={freshIds.has(att.id)} leaving={leavingId === att.id}>
+                      {att.type === "registry" ? (
                         <AttachmentRow
-                          key={att.id}
                           att={att}
                           onPreviewClick={() => setPreviewTarget(att)}
                           onDeleteClick={() => setDeleteTargetId(att.id)}
@@ -918,7 +954,6 @@ export default function AttachmentTab({
                         />
                       ) : (
                         <AttachmentRow
-                          key={att.id}
                           att={att}
                           onPreviewClick={() => setPreviewTarget(att)}
                           onDeleteClick={() => setDeleteTargetId(att.id)}
@@ -931,8 +966,9 @@ export default function AttachmentTab({
                           }
                           scopeControl={scopeControl(att)}
                         />
-                      ),
-                    )}
+                      )}
+                      </RowPresence>
+                    ))}
                   </div>
                 )}
               </details>

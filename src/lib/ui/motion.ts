@@ -25,6 +25,8 @@ export const MOTION_MS = {
   copiedLife: 1200,
   /** 押せないボタンを押したとき、必要な場所を光らせる時間(--pm-dur-flash)。 */
   flash: 1200,
+  /** 開け閉め・行を縮めて消す動き(--pm-dur-collapse)。縮め終わってから一覧を読み直す。 */
+  collapse: 220,
 } as const;
 
 /** 移り終わったと知らせが来なくても、上の細い線を消すまで(押したのに移らなかったリンクなど)。 */
@@ -45,6 +47,7 @@ export const MOTION_CSS_VARS: Record<keyof typeof MOTION_MS, string> = {
   menuOut: "--pm-dur-menu-out",
   copiedLife: "--pm-copied-life",
   flash: "--pm-dur-flash",
+  collapse: "--pm-dur-collapse",
 };
 
 /** 端末で「視差効果を減らす」を選んでいるか(サーバーでの描画中は false)。 */

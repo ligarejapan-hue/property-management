@@ -26,6 +26,7 @@ export default function FileDropZone({
   busy,
   hideFileNames = false,
   className = "",
+  id,
 }: {
   accept: string;
   multiple?: boolean;
@@ -48,6 +49,8 @@ export default function FileDropZone({
   /** 除いたファイルの知らせにファイル名を出さない(謄本など所有者名を含み得るもの)。 */
   hideFileNames?: boolean;
   className?: string;
+  /** 枠の id(空の表示の「ファイルを選んで入れる」などから、この枠を押して選ぶ画面を開くため)。 */
+  id?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -115,6 +118,7 @@ export default function FileDropZone({
 
   return (
     <div
+      id={id}
       data-file-drop-zone
       role="button"
       tabIndex={inactive ? -1 : 0}
