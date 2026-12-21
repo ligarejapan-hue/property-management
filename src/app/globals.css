@@ -225,6 +225,28 @@
 }
 
 /*
+ * 画面の動きの改善 P3-1(M53): 表の上のマウスの位置に、行と列の十字の色(src/components/ui/table-crosshair.ts)。
+ * 色はテーマの藍から作る(見た目の設定で藍が替わっても合う)。背景の色(左に残す列の白など)の上に重ねるため
+ * 内側の影で塗る。マウスの無い端末では付けない。動きではないので視差効果の設定は関係しない。
+ */
+@media (hover: hover) {
+  [data-pm-cross="row"],
+  [data-pm-cross="col"] {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--color-indigo-500) 7%, transparent);
+  }
+  [data-pm-cross="x"] {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--color-indigo-500) 16%, transparent);
+  }
+  .dark [data-pm-cross="row"],
+  .dark [data-pm-cross="col"] {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--color-indigo-400) 12%, transparent);
+  }
+  .dark [data-pm-cross="x"] {
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--color-indigo-400) 24%, transparent);
+  }
+}
+
+/*
  * 画面の動きの改善 P1a(M14): 画面を移るときの上の細い線(src/components/layout/route-progress.tsx)。
  * 押すとすぐ伸び始め(85% で止まる)、移り終わったら伸びきって消える。
  * 視差効果を減らす人には、伸びる動きを出さずに薄い線を出すだけにする(知らせは残す)。

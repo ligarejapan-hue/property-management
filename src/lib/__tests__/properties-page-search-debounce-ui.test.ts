@@ -61,7 +61,8 @@ describe("properties page: 一覧検索 (keyword/管理ID) の debounce 化", ()
     const guards = pageSrc.match(/seq !== fetchSeqRef\.current/g) ?? [];
     expect(guards).toHaveLength(2);
     // loading の解除も最新だけが行う(古い決着の早消し防止)。
-    expect(pageSrc).toContain("if (seq === fetchSeqRef.current) setLoading(false)");
+    // 画面の動きの改善 P3-1: 同じ所で「見出しで並び替えた読み直し」の印も外すため、中かっこの中に入れた。
+    expect(pageSrc).toMatch(/if \(seq === fetchSeqRef\.current\) \{\s*setLoading\(false\);/);
   });
 
   it("統合検索欄はドラフト値を表示し、onChange は見分け(classify)経由で処理する", () => {

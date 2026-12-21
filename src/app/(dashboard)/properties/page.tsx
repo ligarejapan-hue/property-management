@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense, type ChangeEvent } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, Suspense, type ChangeEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { bulkChangeConfirm, type BulkChange } from "@/lib/properties/bulk-change-confirm";
 import { PageHeader } from "@/components/ui/page-header";
@@ -10,7 +10,7 @@ import { ReasonButton } from "@/components/ui/reason-button";
 import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { Search, Loader2, Plus, Trash2, AlertTriangle, RotateCcw, Download, CheckCircle2, ArrowUpDown, SlidersHorizontal } from "lucide-react";
+import { Search, Loader2, Plus, Trash2, AlertTriangle, RotateCcw, Download, CheckCircle2, ArrowUpDown, ArrowUp, ArrowDown, SlidersHorizontal } from "lucide-react";
 import { MenuButton } from "@/components/ui/menu-button";
 import { Pagination } from "@/components/ui/pagination";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -53,6 +53,9 @@ import { LEAD_EXCLUSION_FILTER_OPTIONS, jstTodayDateOnly } from "@/lib/lead-excl
 import { displayHalfWidth } from "@/lib/notation";
 import { dmExclusionCountsText, dmSecondLetterDemotedText } from "@/lib/dm-batch/exclusion-notice";
 import { confirmDmCsvTargetIfSelected, readListTotal } from "@/lib/dm-batch/selection-confirm";
+import { TABLE_CROSSHAIR } from "@/components/ui/table-crosshair";
+import { useRowSlide } from "@/hooks/use-row-slide";
+import { ariaSortOf, nextHeaderSort, type HeaderSortColumn } from "@/lib/ui/table-motion";
 
 // v2: バッジ色は共通レシピ(status-badge.tsx)の intent に集約。
 // scheduled は yellow → amber(warning)に統一。
@@ -126,6 +129,35 @@ interface Pagination {
 // 既定の並び=登録日の新しい順(従業員の指摘 2026-10-24: 更新日順だと触った物件が上に来て管理しにくい)。
 // リセット・URL・件数バッジがすべてこの1か所を見る。
 const DEFAULT_SORT = "createdAt:desc";
+
+/**
+ * 画面の動きの改善 P3-1(M57): 横に動かしても左に残す列(チェックの箱=幅 2rem・住所=その右)。
+ * 残した列は下の行が透けないよう背景を持つ。行に乗せたときの色も行と同じにする。
+ */
+const STICKY_CHECK = "sticky left-0 z-10 w-8 min-w-8";
+const STICKY_ADDRESS = "sticky left-8 z-10";
+const STICKY_ROW_BG = "bg-white group-hover:bg-gray-50 dark:bg-gray-900 dark:group-hover:bg-gray-800";
+
+/**
+ * 画面の動きの改善 P3-1(M23): 見出しで並び替える。選べるのは今の「並び替え」にある順だけ
+ * (src/lib/ui/table-motion.ts の HEADER_SORTS)。見出しの aria-sort は th に付ける。
+ */
+function SortHeader({ label, active, onSort }: { label: string; active: "ascending" | "descending" | undefined; onSort: () => void }) {
+  const Icon = active === "ascending" ? ArrowUp : active === "descending" ? ArrowDown : ArrowUpDown;
+  return (
+    // data-ui=raw: 表の見出しそのものが押せる面(ボタンの形ではない)
+    <button
+      data-ui="raw"
+      type="button"
+      onClick={onSort}
+      title={`${label}で並び替え`}
+      className="inline-flex items-center gap-1 rounded hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-gray-100"
+    >
+      {label}
+      <Icon className={`h-3.5 w-3.5 ${active ? "text-indigo-600 dark:text-indigo-400" : "text-gray-400 dark:text-gray-500"}`} aria-hidden />
+    </button>
+  );
+}
 /** 「まとめて変更」の担当者で「担当者なしにする」を表す値(ユーザーの id と重ならない)。 */
 const BULK_UNASSIGN = "__unassign__";
 
@@ -209,6 +241,11 @@ function PropertiesPageInner() {
   const [sendCountMaxFilter, setSendCountMaxFilter] = useState(() => sp.get("dmSentMax") ?? "");
   // 並び替え。 "<sortBy>:<sortOrder>" を1つの値として保持する。
   const [sort, setSort] = useState<string>(() => sp.get("sort") ?? DEFAULT_SORT);
+  // 画面の動きの改善 P3-1(M23): 見出しで並び替えたときだけ、読み直しの間も今の表を残し(灰色の枠に替えない)、
+  // 新しい並びが来たら今のページに残った行を滑らせる。ふだんの読み直しは今のまま。
+  const [sortSliding, setSortSliding] = useState(false);
+  const tableBodyRef = useRef<HTMLTableSectionElement>(null);
+  const { capture: captureRows, play: playRows } = useRowSlide();
   const [page, setPageState] = useState(() => Math.max(1, parseInt(sp.get("page") ?? "1") || 1));
 
   // UI一貫性 第1弾(5): 詳細条件の折りたたみ(PC/モバイル共通)。
@@ -599,9 +636,26 @@ function PropertiesPageInner() {
       // ⚠loading の解除は**最新の呼び出しだけ**が行う(古い決着が新しい取得中の
       //   「読み込み中」を早消ししない)。最新はこの後必ず finally に到達するので
       //   立ちっぱなしにはならない([[refresh-coordinator]] と同じ考え方)。
-      if (seq === fetchSeqRef.current) setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+        setSortSliding(false);
+      }
     }
   }, [page, buildFilterParams]);
+
+  // 画面の動きの改善 P3-1(M23): 見出しで並び替えたあとの新しい行が描かれたら、前の位置から滑らせる。
+  // ⚠依存は行の配列と(変わらない)playRows だけ。押した直後の作り直しで走らせない(@codex #871 P2)。
+  useLayoutEffect(() => {
+    playRows(tableBodyRef.current);
+  }, [properties, playRows]);
+  const sortByHeader = (column: HeaderSortColumn) => {
+    const next = nextHeaderSort(sort, column);
+    if (next === sort) return;
+    captureRows(tableBodyRef.current);
+    setSortSliding(true);
+    setSort(next);
+    setPage(1);
+  };
 
   // CSV 出力: 現在の検索条件（buildFilterParams）+ 選択列を引き継いで export API を開く。
   // page/limit は付けないため、条件一致の全件が対象になる。
@@ -1865,13 +1919,15 @@ function PropertiesPageInner() {
 
       {/* Table (PC のみ: md: 以上) */}
       <div className="hidden md:block overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        {loading ? (
+        {loading && !sortSliding ? (
           <SkeletonRows rows={8} label="物件を読み込み中" />
         ) : (
-          <table className="w-full text-left text-sm">
+          // 画面の動きの改善 P3-1: マウスの位置に十字の色(M53)・見出しで並び替えた読み直しの間は薄く(M23)
+          <table {...TABLE_CROSSHAIR} aria-busy={loading || undefined} className={`w-full text-left text-sm${loading ? " opacity-60" : ""}`}>
             <thead className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
               <tr>
-                <th className="whitespace-nowrap px-2 py-3">
+                {/* 画面の動きの改善 P3-1(M57): 横に動かしても、チェックの箱と住所の列は左に残す(発注者決定 2026-12-21)。 */}
+                <th className={`whitespace-nowrap px-2 py-3 ${STICKY_CHECK} bg-gray-50 dark:bg-gray-900`}>
                   <input
                     type="checkbox"
                     checked={
@@ -1888,8 +1944,8 @@ function PropertiesPageInner() {
                 <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
                   問い合わせ者／所有者
                 </th>
-                <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
-                  住所
+                <th aria-sort={ariaSortOf(sort, "address")} className={`whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300 ${STICKY_ADDRESS} bg-gray-50 dark:bg-gray-900`}>
+                  <SortHeader label="住所" active={ariaSortOf(sort, "address")} onSort={() => sortByHeader("address")} />
                 </th>
                 <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
                   地番
@@ -1900,34 +1956,35 @@ function PropertiesPageInner() {
                 <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
                   DM判断
                 </th>
-                <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
-                  案件状況
+                <th aria-sort={ariaSortOf(sort, "caseStatus")} className={`whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300`}>
+                  <SortHeader label="案件状況" active={ariaSortOf(sort, "caseStatus")} onSort={() => sortByHeader("caseStatus")} />
                 </th>
                 <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
                   担当者
                 </th>
-                <th className="whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300">
-                  登録日
+                <th aria-sort={ariaSortOf(sort, "createdAt")} className={`whitespace-nowrap px-4 py-3 font-medium text-gray-600 dark:text-gray-300`}>
+                  <SortHeader label="登録日" active={ariaSortOf(sort, "createdAt")} onSort={() => sortByHeader("createdAt")} />
                 </th>
                 <th className="whitespace-nowrap px-2 py-3 font-medium text-gray-600 dark:text-gray-300">
                   操作
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            <tbody ref={tableBodyRef} className="divide-y divide-gray-100 dark:divide-gray-800">
               {visibleProperties.map((property) => {
                 const warning = warningsByProperty.get(property.id);
                 return (
                 <tr
                   key={property.id}
-                  className="cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-gray-800"
+                  data-pm-row={property.id}
+                  className="group cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-gray-800"
                   onClick={(e) => {
                     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                     if ((e.target as HTMLElement).closest("a, button, input, label, select, textarea")) return;
                     router.push(`/properties/${property.id}`);
                   }}
                 >
-                  <td className="whitespace-nowrap px-2 py-3" onClick={(e) => e.stopPropagation()}>
+                  <td className={`whitespace-nowrap px-2 py-3 ${STICKY_CHECK} ${STICKY_ROW_BG}`} onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={selectedIds.has(property.id)}
@@ -1954,7 +2011,7 @@ function PropertiesPageInner() {
                       ownerNames={property.ownerNames}
                     />
                   </td>
-                  <td className="px-4 py-3">
+                  <td className={`px-4 py-3 ${STICKY_ADDRESS} ${STICKY_ROW_BG}`}>
                     {warning && (
                       <span
                         title={warning.messages.join("\n")}
