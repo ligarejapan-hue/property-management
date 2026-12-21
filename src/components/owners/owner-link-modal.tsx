@@ -1,5 +1,7 @@
 "use client";
 
+import { HighlightText } from "@/components/ui/highlight-text";
+import { nameSearchVariants, searchVariants } from "@/lib/notation";
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Search, UserPlus, X } from "lucide-react";
@@ -78,6 +80,9 @@ export function OwnerLinkModal({
   const [searchQ, setSearchQ] = useState("");
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchHits, setSearchHits] = useState<OwnerSearchHit[]>([]);
+  // 検索結果は打った語が変わるたびに消える(下の effect)ので、出ている結果は今の語のもの。サーバーと同じ書き方の候補で当てる。
+  const hitQuery = searchQ.trim();
+  const hitTerms = hitQuery ? [...new Set([...nameSearchVariants(hitQuery), ...searchVariants(hitQuery)])] : [];
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selected, setSelected] = useState<OwnerSearchHit | null>(null);
   // 検索リクエストのシーケンス番号（stale レスポンス破棄用・Codex）
@@ -270,6 +275,8 @@ export function OwnerLinkModal({
                 className="max-h-48 overflow-y-auto rounded border border-gray-200 dark:border-gray-800"
               >
                 {searchHits.map((h) => {
+                  // 画面の動きの改善 P3-4(M55): 検索した言葉を、出している(伏せ済みの)文字の中だけで色付けする。
+                  //   伏せた部分・出していない欄で当たったことは見せない(src/lib/ui/highlight.ts)。
                   // 既にこの物件へ紐付け済みの owner は選択不可（@@unique 違反 500 を UI で防ぐ・Codex）。
                   const linked = isExistingLinkedOwner(h.id, existingOwnerIds);
                   return (
@@ -293,7 +300,7 @@ export function OwnerLinkModal({
                             linked ? "text-gray-400 dark:text-gray-500" : "text-gray-900 dark:text-gray-100"
                           }`}
                         >
-                          {h.name}
+                          <HighlightText text={h.name} terms={hitTerms} />
                         </div>
                         {linked && (
                           <span className="shrink-0 rounded bg-gray-200 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 dark:text-gray-400">
@@ -302,7 +309,7 @@ export function OwnerLinkModal({
                         )}
                       </div>
                       <div className="text-[11px] text-gray-500 dark:text-gray-400">
-                        {[
+                        <HighlightText terms={hitTerms} text={[
                           h.nameKana,
                           // ⚠現住所があれば現住所を出す（実際に届く住所）。
                           h.currentAddress
@@ -315,7 +322,7 @@ export function OwnerLinkModal({
                             : null,
                         ]
                           .filter(Boolean)
-                          .join(" ")}
+                          .join(" ")} />
                       </div>
                     </li>
                   );

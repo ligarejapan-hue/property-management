@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { Loader2, History, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Loader2, History, ChevronDown, Search } from "lucide-react";
 import { fetchChangeLogs as apiFetchChangeLogs, fetchSaleDmScenarioOptionsAll, type SaleDmScenarioOptionAll } from "@/lib/api-client";
 import { formatJaDateTime } from "@/lib/format-datetime";
 import {
@@ -59,6 +59,12 @@ export default function HistoryTab({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 画面の動きの改善 P3-4(M58): ページの番号をやめ、「もっと見る」で続きを下に足す(読み方は今のページ分けの API のまま)。
+  //   2ページ目からは今の表を残したまま読み、失敗はボタンのそばに出す(表は消さない)。
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  // 絞り込みを変えたら、前の条件の続きが後から届いても足さない。
+  const fetchSeqRef = useRef(0);
 
   // Filters
   const [fieldNameFilter, setFieldNameFilter] = useState("");
@@ -71,34 +77,66 @@ export default function HistoryTab({
   const [buildingNames, setBuildingNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [userNames, setUserNames] = useState<ReadonlyMap<string, string>>(new Map());
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // target = 読むページ。1 は条件を変えたとき(表を入れ替える)、2 から先は「もっと見る」(下に足す)。
+  //   page は「ここまで読んだページ」で、読めたときだけ進める。
+  const fetchLogs = useCallback(async (target: number) => {
+    const seq = ++fetchSeqRef.current;
+    const more = target > 1;
+    if (more) {
+      setLoadingMore(true);
+      setMoreError(null);
+    } else {
+      setLoading(true);
+      setError(null);
+      setMoreError(null);
+    }
     try {
-      const json = await apiFetchChangeLogs(propertyId, page, {
+      const json = await apiFetchChangeLogs(propertyId, target, {
         fieldName: fieldNameFilter || undefined,
         source: sourceFilter || undefined,
         from: dateFrom || undefined,
         to: dateTo || undefined,
       });
-      // 名前の表は行と同じ応答のものに入れ替える(前のページの表を残さない)。
-      setBuildingNames(new Map(Object.entries(json.buildingNames ?? {})));
-      setUserNames(new Map(Object.entries(json.userNames ?? {})));
-      setLogs(json.data as ChangeLogData[]);
+      if (seq !== fetchSeqRef.current) return;
+      const rows = json.data as ChangeLogData[];
+      if (more) {
+        // 続きは下に足す。読む間に新しい履歴が増えて同じ行が2回来たら、2回目は足さない。
+        // 名前の表は今までの表に足す(前に出した行の名前も残す)。
+        setLogs((prev) => {
+          const seen = new Set(prev.map((l) => l.id));
+          return [...prev, ...rows.filter((l) => !seen.has(l.id))];
+        });
+        setBuildingNames((prev) => new Map([...prev, ...Object.entries(json.buildingNames ?? {})]));
+        setUserNames((prev) => new Map([...prev, ...Object.entries(json.userNames ?? {})]));
+      } else {
+        // 名前の表は行と同じ応答のものに入れ替える(前の条件の表を残さない)。
+        setBuildingNames(new Map(Object.entries(json.buildingNames ?? {})));
+        setUserNames(new Map(Object.entries(json.userNames ?? {})));
+        setLogs(rows);
+      }
+      setPage(target);
       setPagination(json.pagination as Pagination);
       if (json.fieldNames) setFieldNames(json.fieldNames);
       if (json.sources) setSources(json.sources);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "変更履歴の取得に失敗しました",
-      );
+      if (seq !== fetchSeqRef.current) return;
+      const message = err instanceof Error ? err.message : "変更履歴の取得に失敗しました";
+      if (more) {
+        // 表は残す。もう一度押せば同じ続きを読む(page は進めていない)。
+        setMoreError(message);
+      } else {
+        setError(message);
+      }
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
-  }, [propertyId, page, fieldNameFilter, sourceFilter, dateFrom, dateTo]);
+  }, [propertyId, fieldNameFilter, sourceFilter, dateFrom, dateTo]);
 
   useEffect(() => {
-    fetchLogs();
+    fetchLogs(1);
   }, [fetchLogs]);
 
   // 「DMの種類」の値は台帳の id なので、名前に直して出す(設計 §3.4)。使わない・削除済みも
@@ -294,36 +332,28 @@ export default function HistoryTab({
             </table>
           </div>
 
-          {/* Pagination */}
-          {pagination.totalPages > 1 && (
-            <div className="mt-4 flex items-center justify-between">
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                全 {pagination.total} 件{pagination.total > 0 && `中 ${(page - 1) * 50 + 1}〜${Math.min(page * 50, pagination.total)} 件`}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="h-3 w-3" />
-                  前へ
-                </Button>
-                <span className="text-xs text-gray-600 dark:text-gray-300">
-                  {page} / {pagination.totalPages}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= pagination.totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  次へ
-                  <ChevronRight className="h-3 w-3" />
-                </Button>
-              </div>
-            </div>
+          {/* 画面の動きの改善 P3-4(M58): 続きは「もっと見る」で下に足す(ページの番号はやめた)。 */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
+              全 {pagination.total} 件中 {logs.length} 件を表示
+            </p>
+            {page < pagination.totalPages && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={loadingMore}
+                loadingLabel="読み込み中…"
+                onClick={() => void fetchLogs(page + 1)}
+              >
+                <ChevronDown className="h-3 w-3" />
+                もっと見る
+              </Button>
+            )}
+          </div>
+          {moreError && (
+            <p role="alert" className="mt-2 text-right text-xs text-red-600 dark:text-red-400">
+              続きを読み込めませんでした({moreError})。もう一度「もっと見る」を押してください。
+            </p>
           )}
         </>
       )}

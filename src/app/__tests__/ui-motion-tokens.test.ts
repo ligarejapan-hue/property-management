@@ -133,6 +133,11 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P3-3
     "src/lib/ui/row-presence.ts",
     "src/components/ui/row-presence.tsx",
+    // P3-4
+    "src/lib/ui/return-spot.ts",
+    "src/hooks/use-return-spot.ts",
+    "src/lib/ui/highlight.ts",
+    "src/components/ui/highlight-text.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",

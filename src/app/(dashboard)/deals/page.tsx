@@ -12,6 +12,7 @@ import { dealsApi, errorText } from "@/lib/deals/client";
 import type { DealListItem } from "@/lib/deals/view";
 import { DEAL_BUSINESS_TYPE_LABELS, DEAL_STATUS_LABELS } from "@/lib/deals/constants";
 import { formatJstDateTime } from "@/lib/deals/datetime";
+import { useReturnSpot } from "@/hooks/use-return-spot";
 
 /** 取引の一覧(設計 §5)。新しい順・50件ずつ。 */
 export default function DealsPage() {
@@ -45,6 +46,13 @@ export default function DealsPage() {
   }, [status, businessType, q, page, mine]);
 
   const lastPage = Math.max(1, Math.ceil(total / 50));
+  // 画面の動きの改善 P3-4(M43): 取引を開くときに行の ID と縦の位置だけを覚え、戻ったら位置を戻して光らせる。
+  //   絞り込み・ページはこの画面に残らないので、戻った一覧にその取引が無ければ何もしない。
+  const rememberRow = useReturnSpot("deals", {
+    ready: rows !== null && rows.length > 0,
+    rowIds: (rows ?? []).map((r) => r.id),
+    requireLink: true,
+  });
 
   return (
     <div className="space-y-5">
@@ -82,7 +90,7 @@ export default function DealsPage() {
       ) : rows.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">取引はまだありません。「新しい取引」から作れます。</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+        <div onClickCapture={rememberRow} className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-900 dark:text-gray-400">
               <tr>
@@ -97,7 +105,7 @@ export default function DealsPage() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id} className="border-t border-gray-100 dark:border-gray-800">
+                <tr key={r.id} data-pm-row={r.id} className="border-t border-gray-100 dark:border-gray-800">
                   <td className="px-3 py-2 tabular-nums">{r.dealNo}</td>
                   <td className="px-3 py-2">
                     <Link href={`/deals/${r.id}`} className="text-indigo-700 hover:underline dark:text-indigo-400">{r.title}</Link>
