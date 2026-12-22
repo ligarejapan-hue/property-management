@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, ListChecks, Plus } from "lucide-react";
 import { CollapsePanel } from "@/components/ui/collapse-panel";
 import { useFreshIds } from "@/components/ui/row-presence";
+import { useInlineInput } from "@/components/ui/inline-edit-cell";
 import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { Button } from "@/components/ui/button";
 import { SelectBox, inputCls } from "@/components/deals/form-parts";
@@ -35,8 +36,10 @@ export type ScheduleActions = {
 
 const openItem = (i: ScheduleItemView) => !i.completed && !i.excluded;
 
-function ItemRow({ item, today, users, actions, fresh = false, justDone = false }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions; fresh?: boolean; justDone?: boolean }) {
+function ItemRow({ item, today, users, actions, fresh = false, justDone = false, dueSaved = false }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions; fresh?: boolean; justDone?: boolean; dueSaved?: boolean }) {
   const badge = scheduleBadge(item, today);
+  // P6(M66): 期限は Enter で保存・Esc で元に戻す(そのあと離れても保存しない)。変換中の Enter は保存しない。
+  const dueKeys = useInlineInput({ original: item.dueDate, onSave: (v) => actions.onUpdate(item.id, { dueDate: v }) });
   // 担当が退職などで選択肢に無くても、今の名前を出す。
   const options = users.map((u) => ({ value: u.id, label: u.name }));
   if (item.assigneeId && !users.some((u) => u.id === item.assigneeId)) options.unshift({ value: item.assigneeId, label: item.assigneeName ?? "(担当)" });
@@ -74,7 +77,8 @@ function ItemRow({ item, today, users, actions, fresh = false, justDone = false 
       </div>
       <input
         key={item.dueDate} type="date" defaultValue={item.dueDate} aria-label={`${item.label}の期限`} className={inputCls} disabled={actions.busy || item.completed}
-        onBlur={(e) => { if (e.target.value && e.target.value !== item.dueDate) actions.onUpdate(item.id, { dueDate: e.target.value }); }}
+        data-pm-saved={dueSaved ? "" : undefined}
+        onKeyDown={dueKeys.onKeyDown} onInput={dueKeys.onInput} onBlur={dueKeys.onBlur}
       />
       <SelectBox
         label="担当" value={item.assigneeId ?? ""} options={options} allowEmpty={!item.assigneeId} disabled={actions.busy || item.completed}
@@ -143,6 +147,9 @@ export function DealScheduleView({
   const freshIds = useFreshIds(items.map((i) => i.id));
   // 画面の動きの改善 P5-1(M07): 完了になった項目のチェックを小さく弾ませる(0.16秒)。保存して読み直したあと=本当に完了に
   //   なってから。初めて出したときは弾ませない。時期ごとの見出しに「完了の数/項目の数」を出し、増えたら数を弾ませる。
+  // P6(M66): 期限が変わった行(保存して読み直したあと)の期限の欄を一瞬光らせる。新しく足した行・初めて出したときは光らせない。
+  const dueFresh = useFreshIds(items.map((i) => `${i.id}:${i.dueDate}`));
+  const dueSaved = (i: ScheduleItemView) => dueFresh.has(`${i.id}:${i.dueDate}`) && !freshIds.has(i.id);
   const justDone = useFreshIds(items.filter((i) => i.completed && !i.excluded).map((i) => i.id));
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   const excluded = items.filter((i) => i.excluded);
@@ -196,7 +203,7 @@ export function DealScheduleView({
             <GroupCount rows={rows} justDone={justDone} />
           </h3>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} justDone={justDone.has(i.id)} />)}
+            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} justDone={justDone.has(i.id)} dueSaved={dueSaved(i)} />)}
           </ul>
         </section>
       ))}
