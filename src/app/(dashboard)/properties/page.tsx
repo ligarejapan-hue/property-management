@@ -190,6 +190,9 @@ function PropertiesPageInner() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // P6(M66): 担当者をその場で直したとき、先に保存されていた知らせ。一覧を読み直すと表が作り直されて
+  // 欄の中の知らせが消えるので、画面の上に残す(@codex #883 P2)。次にその場で保存できたら消す。
+  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
 
   // URL query params (state の初期値とブラウザ更新後の復元に使う)
   const sp = useSearchParams();
@@ -792,6 +795,7 @@ function PropertiesPageInner() {
     const next = value === "" ? null : value;
     try {
       const r = await saveInlinePropertyField(row.id, "assignedTo", next, row.version);
+      setInlineNotice(null);
       const name = next ? (users.find((u) => u.id === next)?.name ?? row.assignee?.name ?? "") : "";
       setProperties((prev) =>
         prev.map((x) =>
@@ -801,7 +805,10 @@ function PropertiesPageInner() {
         ),
       );
     } catch (e) {
-      if (e instanceof InlineSaveError && e.code === "VERSION_CONFLICT") void fetchProperties();
+      if (e instanceof InlineSaveError && e.code === "VERSION_CONFLICT") {
+        setInlineNotice(e.message);
+        void fetchProperties();
+      }
       throw e;
     }
   };
@@ -1807,6 +1814,14 @@ function PropertiesPageInner() {
       </div>
 
       {/* Error */}
+      {inlineNotice && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>担当者: {inlineNotice}</span>
+          <Button variant="ghost" size="sm" onClick={() => setInlineNotice(null)} className="shrink-0 text-amber-900 dark:text-amber-200">
+            閉じる
+          </Button>
+        </div>
+      )}
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
           {error}

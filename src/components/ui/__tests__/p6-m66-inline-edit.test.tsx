@@ -196,6 +196,9 @@ describe("物件一覧の担当者の保存", () => {
     expect(page).toContain("canEdit={canInlineEditPropertyRow({ canWriteProperty, usersReady: users.length > 0, me, row: property })}");
     expect(page).toContain("useEditScreenToken();");
     expect(page).toContain('saveInlinePropertyField(row.id, "assignedTo", next, row.version)');
+    // ★先に保存されていたら、一覧を読み直しても消えない画面の上の知らせに残す(@codex #883 P2)。
+    expect(page).toMatch(/e\.code === "VERSION_CONFLICT"\) \{\n\s+setInlineNotice\(e\.message\);\n\s+void fetchProperties\(\);/);
+    expect(page).toContain("{inlineNotice && (");
     const api = read("src/app/api/properties/route.ts");
     expect(api).toMatch(/version: true,\n\s+createdBy: true,/);
   });
