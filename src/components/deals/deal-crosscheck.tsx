@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NextDiffButton } from "@/components/ui/next-diff-button";
 import { dealsApi, dealDocumentFileUrl, errorText } from "@/lib/deals/client";
 import { CROSSCHECK_STATUS_LABELS, type CrosscheckItem, type CrosscheckResult, type CrosscheckSource, type CrosscheckStatus } from "@/lib/deals/crosscheck";
 
@@ -34,11 +35,14 @@ function SourceLabel({ source: s, dealId, propertyId, canOpenProperty, onOpenTab
   return <>{s.label}</>;
 }
 
+/** 「次の違い」で回る行(P5-3・M40)。未入力・確認できないは違いではないので回らない。 */
+export const CROSSCHECK_DIFF_STATUSES: ReadonlySet<CrosscheckStatus> = new Set(["mismatch", "kind_differs", "notation_differs"]);
+
 const sourceValue = (s: CrosscheckSource) => s.value ?? (s.state === "empty" ? "未入力" : "確認できない");
 
-function ItemRow({ item, ...rest }: { item: CrosscheckItem; dealId: string; propertyId: string | null; canOpenProperty: boolean; onOpenTab: (tab: TabKey) => void }) {
+function ItemRow({ item, rowId, ...rest }: { item: CrosscheckItem; rowId: string; dealId: string; propertyId: string | null; canOpenProperty: boolean; onOpenTab: (tab: TabKey) => void }) {
   return (
-    <li className="space-y-1 py-2">
+    <li id={rowId} className="space-y-1 py-2">
       <p className="flex flex-wrap items-center gap-2">
         <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${STATUS_CLS[item.status]}`}>{CROSSCHECK_STATUS_LABELS[item.status]}</span>
         <span className="font-medium">{item.label}</span>
@@ -60,6 +64,9 @@ function ItemRow({ item, ...rest }: { item: CrosscheckItem; dealId: string; prop
 export function CrosscheckPanel({ result: r, dealId, propertyId, canOpenProperty, onOpenTab }: {
   result: CrosscheckResult; dealId: string; propertyId: string | null; canOpenProperty: boolean; onOpenTab: (tab: TabKey) => void;
 }) {
+  const rowPrefix = useId();
+  const rowId = (i: number) => `${rowPrefix}-row-${i}`;
+  const diffIds = r.items.flatMap((i, n) => (CROSSCHECK_DIFF_STATUSES.has(i.status) ? [rowId(n)] : []));
   const unchecked = r.items.filter((i) => i.status === "missing" || i.status === "unverifiable").length;
   const head = r.summary === "mismatch"
     ? { cls: "border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40", icon: <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />, text: `${r.mismatchCount}件の食い違い` }
@@ -90,8 +97,9 @@ export function CrosscheckPanel({ result: r, dealId, propertyId, canOpenProperty
           照合に使った謄本: {r.registries.map((x) => `${x.date.replace(/-/g, "/")} 取込(${x.usedFor.join("・")})`).join(" / ")}
         </p>
       )}
+      {diffIds.length > 0 && <NextDiffButton ids={diffIds} className="mt-2" />}
       <ul className="mt-1 divide-y divide-gray-200 dark:divide-gray-800">
-        {r.items.map((i) => <ItemRow key={i.key} item={i} dealId={dealId} propertyId={propertyId} canOpenProperty={canOpenProperty} onOpenTab={onOpenTab} />)}
+        {r.items.map((i, n) => <ItemRow key={i.key} item={i} rowId={rowId(n)} dealId={dealId} propertyId={propertyId} canOpenProperty={canOpenProperty} onOpenTab={onOpenTab} />)}
       </ul>
     </details>
   );

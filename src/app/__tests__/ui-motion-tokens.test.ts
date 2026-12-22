@@ -150,6 +150,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P5-2
     "src/lib/ui/week-slide.ts",
     "src/components/ui/count-up.tsx",
+    // P5-3(M40): 「次の違い」
+    "src/lib/ui/diff-nav.ts",
+    "src/components/ui/next-diff-button.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",

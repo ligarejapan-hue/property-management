@@ -7,6 +7,10 @@
  * - 住所は参考(違う文字に色と点線だけ・名義の判定には使わない)
  * ⚠組にする・色を付けるのは見せ方だけ。「謄本の名義に直す」で外す・足す人は API の plan のまま。
  */
+"use client";
+
+import { useId } from "react";
+import { NextDiffButton } from "@/components/ui/next-diff-button";
 import type { RegistryOwnerReviewDetail } from "@/lib/api-client";
 import { diffChars, ownerDiff, type OwnerDiffRow, type PairKind, type Segment } from "@/lib/registry-owner-check/diff";
 
@@ -70,6 +74,10 @@ export default function OwnerComparison({ systemOwners, registryOwners, registry
     systemOwners.map((o) => o.name),
   );
   const unreadable = registryOwners.length === 0;
+  // P5-3(M40): 「次の違い」で回る行=同じ以外(見た目だけ・組み方と plan は今のまま)。
+  const rowPrefix = useId();
+  const rowId = (i: number) => `${rowPrefix}-owner-${i}`;
+  const diffIds = unreadable ? [] : diff.rows.flatMap((row, n) => (row.status === "same" ? [] : [rowId(n)]));
 
   return (
     <div className="space-y-3">
@@ -86,12 +94,14 @@ export default function OwnerComparison({ systemOwners, registryOwners, registry
         </h3>
       </div>
 
+      {diffIds.length > 0 ? <NextDiffButton ids={diffIds} /> : null}
+
       {unreadable ? (
         <p className="text-sm text-amber-700 dark:text-amber-400">謄本から名義を読み取れませんでした。</p>
       ) : null}
 
       <ul className="space-y-1.5">
-        {diff.rows.map((row) => {
+        {diff.rows.map((row, n) => {
           const sys = row.systemIndex !== null ? systemOwners[row.systemIndex] : null;
           const reg = row.registryIndex !== null ? registryOwners[row.registryIndex] : null;
           const addr = sys?.address && reg?.address ? diffChars(sys.address, reg.address) : null;
@@ -101,6 +111,7 @@ export default function OwnerComparison({ systemOwners, registryOwners, registry
           return (
             <li
               key={`${row.systemIndex ?? "-"}:${row.registryIndex ?? "-"}`}
+              id={rowId(n)}
               data-row={row.status}
               className={`grid grid-cols-2 gap-x-3 gap-y-1 rounded border border-gray-200 px-3 py-2 text-sm md:grid-cols-[1fr_1fr_9rem] dark:border-gray-700 ${rowTone(row)}`}
             >
