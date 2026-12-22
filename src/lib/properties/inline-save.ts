@@ -34,13 +34,13 @@ export async function saveInlinePropertyField(
   field: InlinePropertyField,
   value: string | null,
   version: number,
-): Promise<{ version: number | null }> {
+): Promise<{ version: number | null; updatedAt: string | null }> {
   const res = await fetch(`/api/properties/${propertyId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...editLockHeaders() },
     body: JSON.stringify(buildInlinePropertyPatch(field, value, version)),
   });
-  const body = (await res.json().catch(() => null)) as { data?: { version?: unknown }; version?: unknown; error?: { message?: unknown } } | null;
+  const body = (await res.json().catch(() => null)) as { version?: unknown; updatedAt?: unknown; error?: { message?: unknown } } | null;
   if (!res.ok) {
     const code = codeFromErrorBody(body);
     const envelope = typeof body?.error?.message === "string" ? body.error.message : `保存できませんでした(${res.status})`;
@@ -48,6 +48,27 @@ export async function saveInlinePropertyField(
     if (code === "VERSION_CONFLICT") throw new InlineSaveError(`${envelope}${INLINE_VERSION_CONFLICT_HINT}`, code);
     throw new InlineSaveError(envelope, code);
   }
-  const v = body?.data?.version ?? body?.version;
-  return { version: typeof v === "number" ? v : null };
+  // 窓口は保存した物件をそのまま返す(版と更新日を一覧の行に写す)。
+  const v = body?.version;
+  const u = body?.updatedAt;
+  return { version: typeof v === "number" ? v : null, updatedAt: typeof u === "string" ? u : null };
+}
+
+/**
+ * 担当者を直したあと、一覧を読み直すか(@codex #883 P2)。
+ * 一覧の並び・絞り込み・件数が担当者や更新日に左右されるとき(担当者・更新日で絞っている/並べている)と、
+ * 担当分しか見られない役割(直した行が見られる範囲から外れることがある)のときは読み直す
+ * (表示・件数・選択・CSV の出力の範囲をそろえる)。それ以外は直した行だけを差し替える(光らせる)。
+ */
+export function inlineSaveNeedsRefetch({ assigneeFilter, updatedFrom, updatedTo, sort, scopedRole }: {
+  assigneeFilter: string;
+  updatedFrom: string;
+  updatedTo: string;
+  /** "列:向き"(例 "createdAt:desc")。 */
+  sort: string;
+  scopedRole: boolean;
+}): boolean {
+  if (assigneeFilter || updatedFrom || updatedTo || scopedRole) return true;
+  const sortBy = sort.split(":")[0];
+  return sortBy === "assignedTo" || sortBy === "updatedAt";
 }

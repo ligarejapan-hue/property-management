@@ -29,7 +29,8 @@ import { useScreenProtection } from "@/components/screen-protection/screen-prote
 import { useSession } from "next-auth/react";
 import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
 import { InlineEditCell } from "@/components/ui/inline-edit-cell";
-import { InlineSaveError, saveInlinePropertyField } from "@/lib/properties/inline-save";
+import { InlineSaveError, inlineSaveNeedsRefetch, saveInlinePropertyField } from "@/lib/properties/inline-save";
+import { isPropertyScopedRole } from "@/lib/property-access";
 import { canInlineEditPropertyRow } from "@/lib/properties/inline-edit-access";
 import StatusBadge, {
   badgeIntentClass,
@@ -796,11 +797,19 @@ function PropertiesPageInner() {
     try {
       const r = await saveInlinePropertyField(row.id, "assignedTo", next, row.version);
       setInlineNotice(null);
+      // 絞り込み・並び・件数が担当者に左右されるときは読み直す(表示・件数・選択・CSV の範囲をそろえる・@codex #883 P2)。
+      if (inlineSaveNeedsRefetch({
+        assigneeFilter, updatedFrom: updatedFromFilter, updatedTo: updatedToFilter, sort,
+        scopedRole: !!me?.role && isPropertyScopedRole(me.role),
+      })) {
+        void fetchProperties();
+        return;
+      }
       const name = next ? (users.find((u) => u.id === next)?.name ?? row.assignee?.name ?? "") : "";
       setProperties((prev) =>
         prev.map((x) =>
           x.id === row.id
-            ? { ...x, assignedTo: next, assignee: next ? { id: next, name } : null, version: r.version ?? (x.version ?? 0) + 1 }
+            ? { ...x, assignedTo: next, assignee: next ? { id: next, name } : null, version: r.version ?? (x.version ?? 0) + 1, updatedAt: r.updatedAt ?? x.updatedAt }
             : x,
         ),
       );

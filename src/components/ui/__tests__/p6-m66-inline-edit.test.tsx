@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createInlineInputController, inlineEditKey } from "@/lib/ui/inline-edit";
 import { InlineEditCell } from "@/components/ui/inline-edit-cell";
 import { canInlineEditPropertyRow } from "@/lib/properties/inline-edit-access";
-import { INLINE_VERSION_CONFLICT_HINT, buildInlinePropertyPatch, saveInlinePropertyField } from "@/lib/properties/inline-save";
+import { INLINE_VERSION_CONFLICT_HINT, buildInlinePropertyPatch, inlineSaveNeedsRefetch, saveInlinePropertyField } from "@/lib/properties/inline-save";
 import { EDIT_LOCK_HEADER, EDIT_SCREEN_HEADER } from "@/lib/edit-lock/header-names";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
@@ -160,9 +160,9 @@ describe("物件一覧の担当者の保存", () => {
   });
 
   it("★今の保存の窓口へ PATCH・画面の印だけ付けて鍵は送らない・本文は担当者と版だけ・新しい版を返す", async () => {
-    const calls = stubFetch([{ status: 200, body: { id: "p1", version: 8 } }]);
+    const calls = stubFetch([{ status: 200, body: { id: "p1", version: 8, updatedAt: "2026-12-22T09:00:00.000Z" } }]);
     const r = await saveInlinePropertyField("p1", "assignedTo", "u2", 7);
-    expect(r).toEqual({ version: 8 });
+    expect(r).toEqual({ version: 8, updatedAt: "2026-12-22T09:00:00.000Z" });
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("/api/properties/p1");
     expect(calls[0].init.method).toBe("PATCH");
@@ -189,6 +189,19 @@ describe("物件一覧の担当者の保存", () => {
     await expect(saveInlinePropertyField("p1", "assignedTo", "u2", 7)).rejects.toMatchObject({ code: "EDIT_LOCKED", message: "他の画面で編集中です" });
     const src = read("src/lib/properties/inline-save.ts");
     expect(src).toContain('composeEditLockedMessage("property", propertyId, envelope)');
+  });
+
+  it("★担当者・更新日で絞っている/並べている・担当分しか見られない役割なら、保存のあと一覧を読み直す(@codex #883 P2)", () => {
+    const base = { assigneeFilter: "", updatedFrom: "", updatedTo: "", sort: "createdAt:desc", scopedRole: false };
+    expect(inlineSaveNeedsRefetch(base)).toBe(false);
+    expect(inlineSaveNeedsRefetch({ ...base, assigneeFilter: "u1" })).toBe(true);
+    expect(inlineSaveNeedsRefetch({ ...base, updatedFrom: "2026-12-01" })).toBe(true);
+    expect(inlineSaveNeedsRefetch({ ...base, updatedTo: "2026-12-31" })).toBe(true);
+    expect(inlineSaveNeedsRefetch({ ...base, sort: "updatedAt:desc" })).toBe(true);
+    expect(inlineSaveNeedsRefetch({ ...base, sort: "assignedTo:asc" })).toBe(true);
+    expect(inlineSaveNeedsRefetch({ ...base, scopedRole: true })).toBe(true);
+    const page = read("src/app/(dashboard)/properties/page.tsx");
+    expect(page).toMatch(/if \(inlineSaveNeedsRefetch\(\{[\s\S]{0,200}\}\)\) \{\n\s+void fetchProperties\(\);\n\s+return;/);
   });
 
   it("一覧の画面は行ごとの決まりで鉛筆を出し、画面の印の部品を呼ぶ・一覧の窓口は版と作った人を返す(source)", () => {
