@@ -128,10 +128,20 @@ describe("解約の3項目(ライフライン・火災保険・インターネ�
     expect(cancelOf(deal({ tradeSide: "both" }))).toEqual(ALL3);
     expect(cancelOf(deal({ tradeSide: "buyer" }))).toEqual([]);
   });
-  it("買取再販: 売却と、仕入か売却か決まっていない取引には出る。仕入には出ない", () => {
-    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: "sale" }))).toEqual(ALL3);
-    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: null }))).toEqual(ALL3);
+  it("買取再販: 売却と、仕入か売却か決まっていない取引にはライフラインとインターネットが出る(火災保険の解約は出ない)。仕入には出ない", () => {
+    const NO_INS = ["s_cancel_internet", "s_cancel_lifeline"];
+    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: "sale" }))).toEqual(NO_INS);
+    expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: null }))).toEqual(NO_INS);
     expect(cancelOf(deal({ businessType: "resale", tradeSide: null, resaleSide: "purchase" }))).toEqual([]);
+  });
+  it("火災保険の解約は仲介 売主側・両手だけ(買主側・買取再販には出ない)", () => {
+    const ins = (o: Partial<ReconcileDeal>) => keys(deal(o)).includes("s_cancel_insurance");
+    expect(ins({ tradeSide: "seller" })).toBe(true);
+    expect(ins({ tradeSide: "both" })).toBe(true);
+    expect(ins({ tradeSide: "buyer" })).toBe(false);
+    for (const resaleSide of ["sale", "purchase", null] as const) expect(ins({ businessType: "resale", tradeSide: null, resaleSide })).toBe(false);
+    expect(ins({ kindBase: "unit" })).toBe(true);
+    expect(ins({ kindBase: "land" })).toBe(false);
   });
   it("建物のある物件だけ: 区分・戸建・一棟には火災保険とインターネットが出る。土地はライフラインだけ", () => {
     for (const kindBase of ["unit", "house", "building"] as const) expect(cancelOf(deal({ kindBase }))).toEqual(ALL3);
@@ -154,7 +164,7 @@ describe("解約の3項目(ライフライン・火災保険・インターネ�
     const rows = DEFAULT_SCHEDULE_TEMPLATE.filter((t) => CANCEL.includes(t.id));
     expect(rows.map((t) => [t.label, t.base, t.offsetDays, t.tradeScope, t.condition, t.assigneeRule])).toEqual([
       ["ライフライン(電気・ガス・水道)の解約・精算の手配", "settlement", -7, "handover_side", "all", "assignee"],
-      ["火災保険の解約", "settlement", -7, "handover_side", "building", "assignee"],
+      ["火災保険の解約", "settlement", -7, "brokerage_seller", "building", "assignee"],
       ["インターネット回線の解約", "settlement", -7, "handover_side", "building", "assignee"],
     ]);
   });
@@ -162,7 +172,7 @@ describe("解約の3項目(ライフライン・火災保険・インターネ�
     const d = deal({ businessType: "resale", tradeSide: null, resaleSide: null });
     const items = saved(d);
     const ex = run({ ...d, resaleSide: "purchase" }, { items }).updates.filter((u) => CANCEL.includes(items.find((i) => i.id === u.id)?.templateKey ?? ""));
-    expect(ex).toHaveLength(3);
+    expect(ex).toHaveLength(2); // ライフライン・インターネット(火災保険の解約は買取再販に出ない)
     for (const u of ex) expect(u.data.excluded).toBe(true);
     expect(run({ ...d, resaleSide: "sale" }, { items }).updates).toEqual([]);
   });

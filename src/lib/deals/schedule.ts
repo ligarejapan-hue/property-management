@@ -74,8 +74,9 @@ export const DEFAULT_SCHEDULE_TEMPLATE: ScheduleTemplateItem[] = [
   row("s_final", "残代金・精算金の最終確認と残金決済のご案内の送付", "settlement", -3),
   row("s_insurance", "火災保険の手配", "settlement", -3, "resale"),
   // 解約は手放す側(2026-12-21 発注者)。解約日は引渡し日に合わせる前提で、決済の7日前に手配する。
+  // 火災保険の解約だけは仲介 売主側(両手を含む)に限る(2026-12-22 発注者)=買取再販の売却には出さない。
   row("s_cancel_lifeline", "ライフライン(電気・ガス・水道)の解約・精算の手配", "settlement", -7, "handover_side"),
-  row("s_cancel_insurance", "火災保険の解約", "settlement", -7, "handover_side", "building"),
+  row("s_cancel_insurance", "火災保険の解約", "settlement", -7, "brokerage_seller", "building"),
   row("s_cancel_internet", "インターネット回線の解約", "settlement", -7, "handover_side", "building"),
   row("s_keys_docs", "鍵・書類一式をそろえる", "settlement", -1),
   row("s_settle", "決済・引渡し", "settlement", 0),
