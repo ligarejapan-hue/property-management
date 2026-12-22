@@ -35,7 +35,7 @@ export type ScheduleActions = {
 
 const openItem = (i: ScheduleItemView) => !i.completed && !i.excluded;
 
-function ItemRow({ item, today, users, actions, fresh = false }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions; fresh?: boolean }) {
+function ItemRow({ item, today, users, actions, fresh = false, justDone = false }: { item: ScheduleItemView; today: string; users: UserOption[]; actions: ScheduleActions; fresh?: boolean; justDone?: boolean }) {
   const badge = scheduleBadge(item, today);
   // 担当が退職などで選択肢に無くても、今の名前を出す。
   const options = users.map((u) => ({ value: u.id, label: u.name }));
@@ -51,6 +51,7 @@ function ItemRow({ item, today, users, actions, fresh = false }: { item: Schedul
         <label className="flex items-start gap-2">
           <input
             type="checkbox" className="mt-1" checked={item.completed} disabled={item.excluded || actions.busy} aria-label={`${item.label}を完了にする`}
+            data-pm-done-in={justDone ? "" : undefined}
             onChange={(e) => actions.onUpdate(item.id, { completed: e.target.checked })}
           />
           <span className={item.completed || item.excluded ? "text-gray-500 line-through dark:text-gray-400" : "text-gray-900 dark:text-gray-100"}>{item.label}</span>
@@ -88,6 +89,24 @@ function ItemRow({ item, today, users, actions, fresh = false }: { item: Schedul
   );
 }
 
+/** 時期ごとの「完了の数/項目の数」。この時期で完了が増えたときだけ数を弾ませる(視差効果を減らす人には動かさない)。 */
+function GroupCount({ rows, justDone }: { rows: readonly ScheduleItemView[]; justDone: ReadonlySet<string> }) {
+  const doneN = rows.filter((r) => r.completed).length;
+  const bumped = rows.some((r) => justDone.has(r.id));
+  return (
+    <span
+      key={bumped ? `bump-${doneN}` : "still"}
+      data-pm-group-count
+      className={`inline-block rounded px-1 font-medium tabular-nums ${
+        doneN === rows.length ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+      } ${bumped ? "animate-pm-pop motion-reduce:animate-none" : ""}`}
+    >
+      {doneN}/{rows.length}
+      <span className="sr-only">件完了</span>
+    </span>
+  );
+}
+
 /** 「決済までの段取り」の見た目。時期ごとにまとめ、期限超過・あと何日・完了が分かるようにする。 */
 export function DealScheduleView({
   items, today, settlementDate, users, actions, addForm, docProgress = [], requestDraftCopies = [],
@@ -122,6 +141,9 @@ export function DealScheduleView({
   // 画面の動きの改善 P3-3(M19): 足した段取り(読み直して初めて出た行)を一瞬色付けする。初めて出したときは光らせない。
   //   段取りは消さない(対象外へ移すだけ=同じ行)ので、縮めて消す動きは無い。
   const freshIds = useFreshIds(items.map((i) => i.id));
+  // 画面の動きの改善 P5-1(M07): 完了になった項目のチェックを小さく弾ませる(0.16秒)。保存して読み直したあと=本当に完了に
+  //   なってから。初めて出したときは弾ませない。時期ごとの見出しに「完了の数/項目の数」を出し、増えたら数を弾ませる。
+  const justDone = useFreshIds(items.filter((i) => i.completed && !i.excluded).map((i) => i.id));
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   const excluded = items.filter((i) => i.excluded);
   const groups = (Object.keys(SCHEDULE_GROUPS) as ScheduleGroup[])
@@ -169,9 +191,12 @@ export function DealScheduleView({
       )}
       {groups.map(({ g, rows }) => (
         <section key={g} className="mt-3">
-          <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400">{SCHEDULE_GROUPS[g]}</h3>
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
+            {SCHEDULE_GROUPS[g]}
+            <GroupCount rows={rows} justDone={justDone} />
+          </h3>
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} />)}
+            {rows.map((i) => <ItemRow key={i.id} item={i} today={today} users={users} actions={actions} fresh={freshIds.has(i.id)} justDone={justDone.has(i.id)} />)}
           </ul>
         </section>
       ))}
