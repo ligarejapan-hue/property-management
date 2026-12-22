@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { weekSlideDirection, type WeekSlide } from "@/lib/ui/week-slide";
 import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -65,6 +66,15 @@ export function HomeWeekCalendarView({ data, today, controls }: { data: WeekResp
   const hours: number[] = [];
   for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) hours.push(h);
   const isThisWeek = data.weekStart === weekStartOf(today);
+  // 画面の動きの改善 P5-2(M31): 週を切り替えたら、進んだ向きへ横に滑らせる(先の週=右から・前の週=左から)。
+  //   初めて出したとき・同じ週の読み直し・自分/全員の切り替えでは滑らせない。視差効果を減らす人には動かさない。
+  const [shownWeek, setShownWeek] = useState<string | null>(null);
+  const [slide, setSlide] = useState<WeekSlide>(null);
+  if (shownWeek !== data.weekStart) {
+    setSlide(weekSlideDirection(shownWeek, data.weekStart));
+    setShownWeek(data.weekStart);
+  }
+  const slideCls = slide === "next" ? "animate-pm-week-next motion-reduce:animate-none" : slide === "prev" ? "animate-pm-week-prev motion-reduce:animate-none" : "";
   return (
     <section id="week-calendar" aria-label="今週の予定" className="mb-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -99,6 +109,8 @@ export function HomeWeekCalendarView({ data, today, controls }: { data: WeekResp
         ))}
       </div>
 
+      <div className="overflow-hidden">
+      <div key={data.weekStart} data-pm-week-slide={slide ?? undefined} className={slideCls}>
       {/* PC: 時刻のグリッド */}
       <div className="hidden overflow-x-auto sm:block">
         <div
@@ -157,6 +169,8 @@ export function HomeWeekCalendarView({ data, today, controls }: { data: WeekResp
           </div>
         ))}
         {data.items.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">この週の予定はありません。</p>}
+      </div>
+      </div>
       </div>
       {data.items.length === 0 && <p className="mt-2 hidden text-xs text-gray-500 sm:block dark:text-gray-400">この週の予定はありません。</p>}
       {data.hasMore && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">予定が多いため、種類ごとに200件までを表示しています。</p>}

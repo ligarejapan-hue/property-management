@@ -147,6 +147,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     "src/components/ui/upload-queue.tsx",
     // P4-3
     "src/lib/ui/reorder.ts",
+    // P5-2
+    "src/lib/ui/week-slide.ts",
+    "src/components/ui/count-up.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CountUp } from "@/components/ui/count-up";
 import { fetchAgentInquiryCounts, type InquiryCounts } from "@/lib/api-client";
 import { homeInquiryChips } from "@/lib/agent-inquiry/main-view";
 import { onInquiryChanged } from "@/lib/agent-inquiry/desk-sync";
@@ -85,7 +86,8 @@ export function HomeKpiSummaryView({ inquiry, overdue }: { inquiry: InquiryCount
         >
           <span className="text-sm font-semibold">{t.label}</span>
           <span className="text-2xl font-bold">
-            {t.count}
+            {/* 画面の動きの改善 P5-2(M33): 0 から数え上げる(0.5秒)。読み上げは最後の数だけ。視差効果を減らす人にはすぐ出す。 */}
+            <CountUp value={t.count} />
             <span className="ml-0.5 text-sm font-medium">件</span>
           </span>
           <span className="mt-2 flex w-full flex-wrap gap-x-3 gap-y-0.5 border-t border-dashed border-current/30 pt-2 text-xs sm:flex-col">
