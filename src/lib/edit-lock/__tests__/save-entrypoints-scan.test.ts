@@ -73,7 +73,7 @@ type HeaderRequirement = {
 };
 
 /**
- * 今日時点の保存の入口(**6入口=物件4+所有者カード1+法人番号の反映1**。
+ * 今日時点の保存の入口(**7入口=物件5+所有者カード1+法人番号の反映1**。2026-12-22 に物件一覧の担当者(M66)を足した。
  * ただし窓口を叩く箇所は5つで、案件ステータスと導入ルートの2入口は
  * `runNoLockPropertyPatch` 1本を共有する)。
  * 鍵は `相対パス::窓口`(行番号は使わない=巨大なファイルの無関係な編集で
@@ -98,6 +98,10 @@ const KNOWN_SAVE_SITES: Record<string, { label: string; headers: HeaderRequireme
   "src/components/properties/registry-chiban-popup.tsx::PATCH /api/properties/[id]": {
     label: "地番ポップアップ(runChibanSave)",
     headers: { inCall: /\.\.\.editLockHeaders\(/ },
+  },
+  "src/lib/properties/inline-save.ts::PATCH /api/properties/[id]": {
+    label: "物件一覧の担当者をその場で直す(saveInlinePropertyField・鍵を持たない・画面の動きの改善 M66)",
+    headers: { inCall: /\.\.\.editLockHeaders\(\)/ },
   },
   "src/lib/api-client.ts::PATCH /api/owners/[id]": {
     label: "所有者カード(updateOwner)",

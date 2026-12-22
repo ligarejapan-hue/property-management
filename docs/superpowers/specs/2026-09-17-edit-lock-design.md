@@ -211,11 +211,11 @@ UPDATE edit_locks
 
 | 窓口 | その窓口を使う入口(すべて止まる) |
 |---|---|
-| `PATCH /api/properties/[id]` | 編集ウィンドウ `property-edit-form.tsx` / 案件ステータス `CaseStatusField` / 紹介経路 `IntroductionRouteField` / 地番ポップアップ `registry-chiban-popup.tsx` |
+| `PATCH /api/properties/[id]` | 編集ウィンドウ `property-edit-form.tsx` / 案件ステータス `CaseStatusField` / 紹介経路 `IntroductionRouteField` / 地番ポップアップ `registry-chiban-popup.tsx` / 物件一覧の担当者をその場で直す `src/lib/properties/inline-save.ts`(2026-12-22 画面の動きの改善 M66・鍵を持たない) |
 | `PATCH /api/owners/[id]` | 物件詳細の所有者カード |
 | `POST /api/owners/[id]/corporate-apply` | 法人番号の反映 `CorporateLookupPanel`(物件詳細の所有者カード内 / `admin/owners/[id]`)。名前・住所・郵便番号・法人番号を書き、版番号を進めるため同じ扱い(@codex R1 P1) |
 
-- 入口は **6つ**(物件4+所有者カード1+法人番号の反映1。パネルは2画面に置かれているが窓口は1つ)。
+- 入口は **7つ**(物件5+所有者カード1+法人番号の反映1。パネルは2画面に置かれているが窓口は1つ)。2026-12-22 に物件一覧の担当者(M66)を足して7つ。
 - ⚠初版の「謄本PDF取込が `PATCH /api/owners/[id]` を使う」は**誤り**(画面内の同名のローカル関数を拾っていた)。取込は保存窓口を通らず取込処理そのものが物件を書くため、5.3 で扱う(@codex R1 P1)。
 - `admin/owners/correction/*` の個別修正ツール(氏名・住所・連絡先の手直し等)は D7 の「管理者の一括修正」として**止めない**。
 

@@ -26,6 +26,12 @@ import DmBatchConfirmModal from "@/components/properties/dm-batch-confirm-modal"
 import { RegistryBulkFetchButton } from "@/components/properties/registry-bulk-fetch-button";
 import { SaleDmCreateCampaignDialog } from "@/components/sale-dm/create-campaign-dialog";
 import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
+import { useSession } from "next-auth/react";
+import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
+import { InlineEditCell } from "@/components/ui/inline-edit-cell";
+import { InlineSaveError, inlineSaveNeedsRefetch, saveInlinePropertyField } from "@/lib/properties/inline-save";
+import { isPropertyScopedRole } from "@/lib/property-access";
+import { canInlineEditPropertyRow } from "@/lib/properties/inline-edit-access";
 import StatusBadge, {
   badgeIntentClass,
   REGISTRY_STATUS_INTENT,
@@ -99,6 +105,9 @@ interface ApiProperty {
   updatedAt: string;
   assignedTo: string | null;
   assignee: { id: string; name: string } | null;
+  /** 画面の動きの改善 P6(M66): その場で直すときに送る版と、現地担当が直せる行かを決める作った人。 */
+  version?: number;
+  createdBy?: string;
   dmSentCount?: number;
   ownerNames?: string[];
 }
@@ -182,6 +191,9 @@ function PropertiesPageInner() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // P6(M66): 担当者をその場で直したとき、先に保存されていた知らせ。一覧を読み直すと表が作り直されて
+  // 欄の中の知らせが消えるので、画面の上に残す(@codex #883 P2)。次にその場で保存できたら消す。
+  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
 
   // URL query params (state の初期値とブラウザ更新後の復元に使う)
   const sp = useSearchParams();
@@ -309,6 +321,11 @@ function PropertiesPageInner() {
     refetchPermissions,
     capabilities,
   } = useScreenProtection();
+  // P6(M66): 担当者をその場で直す。行ごとに直せるか(現地担当=自分が作った・担当の行だけ)を決めるための自分。
+  const { data: authSession } = useSession();
+  const me = authSession?.user as { id?: string; role?: string } | undefined;
+  // 鍵のヘッダ(画面の印)を送る画面は必ず呼ぶ(save-entrypoints の決まり)。
+  useEditScreenToken();
 
   // F12-2 Codex 対応(2): 権限鮮度の再確認。App Router の layout は client navigation で
   // 保持されるため、provider の mount 時 1 回 fetch だけでは dashboard 滞在中の
@@ -772,6 +789,39 @@ function PropertiesPageInner() {
   // CSV/DM 出力権限の取得は ScreenProtectionProvider の context 配布に集約した
   // （F12-2・上の useMemo を参照）。ページ独自の /api/me/permissions fetch は持たない。
 
+  // P6(M66): 担当者をその場で直す。送る中身は担当者と版だけ(今の保存の窓口・権限・記録はそのまま)。
+  // 先に保存されていたら一覧を読み直す(新しい版で直し直せる)。
+  const saveAssigneeInline = async (row: ApiProperty, value: string) => {
+    if (typeof row.version !== "number") throw new Error("画面を読み直してください");
+    const next = value === "" ? null : value;
+    try {
+      const r = await saveInlinePropertyField(row.id, "assignedTo", next, row.version);
+      setInlineNotice(null);
+      // 絞り込み・並び・件数が担当者に左右されるときは読み直す(表示・件数・選択・CSV の範囲をそろえる・@codex #883 P2)。
+      if (inlineSaveNeedsRefetch({
+        assigneeFilter, updatedFrom: updatedFromFilter, updatedTo: updatedToFilter, sort,
+        scopedRole: !!me?.role && isPropertyScopedRole(me.role),
+      })) {
+        void fetchProperties();
+        return;
+      }
+      const name = next ? (users.find((u) => u.id === next)?.name ?? row.assignee?.name ?? "") : "";
+      setProperties((prev) =>
+        prev.map((x) =>
+          x.id === row.id
+            ? { ...x, assignedTo: next, assignee: next ? { id: next, name } : null, version: r.version ?? (x.version ?? 0) + 1, updatedAt: r.updatedAt ?? x.updatedAt }
+            : x,
+        ),
+      );
+    } catch (e) {
+      if (e instanceof InlineSaveError && e.code === "VERSION_CONFLICT") {
+        setInlineNotice(e.message);
+        void fetchProperties();
+      }
+      throw e;
+    }
+  };
+
   // 担当者プルダウン用にユーザー一覧を初回のみ取得（失敗時はサイレントに無視）
   useEffect(() => {
     fetchUsers()
@@ -872,6 +922,8 @@ function PropertiesPageInner() {
     if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
     suggestQueryRef.current = searchInput;
     if (searchInput.length < 2) {
+      // 前からある作り(短い入力で候補を閉じる)。M66 で同じ画面に部品を足したら確かめに出るようになった=動きは変えない。
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSuggestResults([]);
       setSuggestOpen(false);
       return;
@@ -1771,6 +1823,14 @@ function PropertiesPageInner() {
       </div>
 
       {/* Error */}
+      {inlineNotice && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>担当者: {inlineNotice}</span>
+          <Button variant="ghost" size="sm" onClick={() => setInlineNotice(null)} className="shrink-0 text-amber-900 dark:text-amber-200">
+            閉じる
+          </Button>
+        </div>
+      )}
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
           {error}
@@ -2023,7 +2083,32 @@ function PropertiesPageInner() {
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    {property.assignee?.name ?? "-"}
+                    <InlineEditCell
+                      label="担当者"
+                      display={property.assignee?.name ?? "-"}
+                      initial={property.assignedTo ?? ""}
+                      canEdit={canInlineEditPropertyRow({ canWriteProperty, usersReady: users.length > 0, me, row: property })}
+                      onSave={(v) => saveAssigneeInline(property, v)}
+                      renderEditor={({ value, setValue, onKeyDown, disabled }) => (
+                        <select
+                          autoFocus
+                          aria-label="担当者"
+                          value={value}
+                          disabled={disabled}
+                          onChange={(e) => setValue(e.target.value)}
+                          onKeyDown={onKeyDown}
+                          className="rounded-md border border-gray-300 px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                        >
+                          <option value="">(未設定)</option>
+                          {property.assignee && !users.some((u) => u.id === property.assignee?.id) && (
+                            <option value={property.assignee.id}>{property.assignee.name}</option>
+                          )}
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>{u.name}</option>
+                          ))}
+                        </select>
+                      )}
+                    />
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-gray-500 dark:text-gray-400">
                     {property.createdAt ? new Date(property.createdAt).toLocaleDateString("ja-JP") : "-"}

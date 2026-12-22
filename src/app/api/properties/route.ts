@@ -92,6 +92,9 @@ export async function GET(request: NextRequest) {
             createdAt: true,
             updatedAt: true,
             assignedTo: true,
+            // 画面の動きの改善 P6(M66): 一覧の担当者をその場で直す。版=今の保存の窓口に送る・作った人=現地担当が直せる行か(物件の詳細と同じ決まり)。
+            version: true,
+            createdBy: true,
             gpsLat: true,
             gpsLng: true,
             investigationConfirmedAt: true,

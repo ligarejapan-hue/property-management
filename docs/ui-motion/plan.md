@@ -356,6 +356,14 @@
 | M60 | 印刷の前に、用紙の見た目とページ数を出す | 見本5-14 | 資金計画表 `funding-plan-form.tsx`、精算金明細書・領収書など `src/components/deals/deal-documents-panel.tsx`・`business-docs-section.tsx` | 一部 | 資金計画表は入力の横に見本（HTML）が出る。ほかの書類は発行してから PDF を開く。ページ数は出ない | API の変更（発行の記録を作らずに見本を返す窓口・ページ数を返す） | 発行すると記録が残る今の作りを、見本では起こさない。PDF を作るのは重い処理（chromium）なので、打つたびに作らない。書類は A4 1枚に収める決まりがある | P6 |
 | M66 | 表の中で、そのまま直す（鉛筆はいつも出す。Enter で保存、Esc で取り消し） | 見本5-20 | 物件一覧・段取りの表・所有者の一覧の価格・担当・期日 | ない | 表の中で直せる所は無い。写真の題名だけはその場で直せる（`photo-tab.tsx`） | 見た目だけ（今の保存の窓口）。一覧の行に物件の版（version）が入っているかは**未確認** | **編集中の鍵**: 物件の保存の窓口は、ほかの人が鍵を持っていると 409（`EDIT_LOCKED`）で断る（`src/app/api/properties/[id]/route.ts` の `assertNotEditLockedByOther`）。一覧から直すときの鍵の取り方と、断られたときの知らせを決める。版の衝突。AuditLog は今の窓口のまま | P6 |
 
+**M66 の作り（2026-12-22 発注者決定）**: 物件一覧の「担当者」だけをその場で直す（価格の列は足さない・期日＝契約予定日／決済予定日は取引からだけ入れる決まりなので直さない）。所有者の一覧は画面が無いので外す。段取りの期限は今の入力欄のまま、Enter で保存・Esc で元に戻す（そのあと離れても保存しない）を足す。
+- 部品 `src/components/ui/inline-edit-cell.tsx`（キーの決まり `src/lib/ui/inline-edit.ts`）。鉛筆はいつも出す・鉛筆か値のダブルクリックで直す欄・Enter か ✓ で保存・Esc か × で取り消し（離れただけでは保存しない）・保存したら `data-pm-saved` で一瞬光る。日本語の変換中の Enter・Esc は保存・取り消しにしない
+- 送り先は今の保存の窓口 `PATCH /api/properties/[id]`（`src/lib/properties/inline-save.ts`）。送るのは担当者と版だけ。鍵は取らず画面の印だけ（詳細の案件状況のプルダウンと同じ）＝保存の入口は7つに（`save-entrypoints-scan.test.ts`）。一覧の画面は `useEditScreenToken()` を呼ぶ
+- 一覧の窓口 `GET /api/properties` が返す項目に `version`・`createdBy` を足した（schema・migration は変えない）
+- 鉛筆は行ごと（`src/lib/properties/inline-edit-access.ts`＝`canAccessPropertyRecord`）: 物件を直す権限があり、担当者の選択肢（編集画面と同じ `/api/users`）が読めていて、現地担当は自分が作った・担当の行だけ。窓口の確かめは今のまま
+- 断られたときの文は今の知らせと同じ（編集中＝`composeEditLockedMessage`・先に保存されていた＝窓口の文＋「一覧を読み直しました」）。AuditLog・変更の履歴は今の保存と同じ
+- 段取りの期限は、保存して読み直して期限が変わった欄を一瞬光らせる（新しく足した行・初めて出したときは光らせない）
+
 ### P7 仕組みが必要（1案＝1つの PR。まず計画で止まる）
 
 | M | 案 | 見本 | 対象の画面（ファイル） | 今 | 今の様子（根拠） | 仕組み | リスク | 作業 |
