@@ -13,6 +13,7 @@ import { USE_MOCK } from "@/lib/api-client";
 import ScreenProtectionProvider from "@/components/screen-protection/screen-protection-provider";
 import RouteProgress from "./route-progress";
 import BackToTop from "./back-to-top";
+import NetworkNotice from "./network-notice";
 import { EASE_OUT_SOFT, MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
 import { locationKey } from "@/lib/ui/route-progress";
 
@@ -122,6 +123,8 @@ export default function DashboardLayout({
         </Suspense>
         <Sidebar userRole={userRole} currentPath={pathname} currentSearch={search} />
         <div className="flex flex-1 flex-col overflow-hidden">
+          {/* 画面の動きの改善 P7(M64): 通信が切れたら知らせる帯(ヘッダーの上・知らせるだけ) */}
+          <NetworkNotice />
           <Header userName={userName} userRole={userRole} currentPath={pathname} onLogout={handleLogout} />
           {/* 見た目の設定 段階3: 上部ナビ(選んだ人だけ・広い画面だけ。中身のページは同じ) */}
           <TopNav userRole={userRole} currentPath={pathname} currentSearch={search} />

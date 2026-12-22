@@ -156,6 +156,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P6(M66): 表の中でそのまま直す
     "src/lib/ui/inline-edit.ts",
     "src/components/ui/inline-edit-cell.tsx",
+    // P7(M64): 通信が切れたら知らせる
+    "src/lib/ui/network-status.ts",
+    "src/components/layout/network-notice.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",
