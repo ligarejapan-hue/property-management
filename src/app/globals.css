@@ -127,6 +127,8 @@
   --animate-pm-menu-out: pm-menu-out var(--pm-dur-menu-out) var(--ease-pm-exit) forwards;
   /* P2-4(M09): スマホで選択肢を下から出す(ModalShell の placement="bottom")。 */
   --animate-pm-sheet-in: pm-sheet-in var(--pm-dur-panel) var(--ease-out-soft);
+  --animate-pm-week-next: pm-week-next var(--pm-dur-panel) var(--ease-out-soft);
+  --animate-pm-week-prev: pm-week-prev var(--pm-dur-panel) var(--ease-out-soft);
 }
 
 /*
@@ -810,6 +812,55 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   [data-seq-image="loaded"] > img {
     animation: pm-img-in var(--pm-dur-panel) var(--ease-out-soft);
+  }
+}
+/*
+ * 画面の動きの改善 P5-2(M33): 数字を 0 から数え上げる(src/components/ui/count-up.tsx)。数は --pm-n(整数)。
+ * 見た目の数は ::after(読み上げには出さない=代わりの文字を空に)。読み上げは中の sr-only の最後の数。
+ * 視差効果を減らす人・@property に対応していないブラウザでは、動かずに最後の数が出る。
+ */
+@property --pm-n {
+  syntax: "<integer>";
+  initial-value: 0;
+  inherits: false;
+}
+.pm-count {
+  counter-reset: pm-n var(--pm-n);
+}
+.pm-count::after {
+  content: counter(pm-n) / "";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pm-count {
+    animation: pm-count-up var(--pm-dur-count) var(--ease-out-soft);
+  }
+}
+@keyframes pm-count-up {
+  from {
+    --pm-n: 0;
+  }
+}
+/*
+ * 画面の動きの改善 P5-2(M31): ホームの週の予定を切り替えたら、進んだ向きへ横に滑らせる(home-week-calendar.tsx)。
+ */
+@keyframes pm-week-next {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pm-week-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 /* 画面の動きの改善 P5-1(M07): 段取りの項目が完了になったら、チェックを小さく弾ませる(deal-schedule.tsx・0.2秒以内)。 */

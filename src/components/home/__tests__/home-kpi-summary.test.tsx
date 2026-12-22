@@ -54,7 +54,8 @@ describe("ホームの重要な数字(2026-11-10 案1)", () => {
     expect((out.match(/<a href="\/inquiry-desk" target="pm-inquiry-desk"/g) ?? []).length).toBe(2);
     expect(out).toContain('href="#my-next-actions"');
     expect(out).not.toContain("noopener");
-    expect(out).toMatch(/>5<span[^>]*>件<\/span>/);
+    // P5-2(M33): 数は数え上げの部品の中(読み上げは sr-only の最後の数)。
+    expect(out).toMatch(/style="--pm-n:5"><span class="sr-only">5<\/span><\/span><span[^>]*>件<\/span>/);
   });
   it("どちらも読めない(権限が無い・失敗も含む)ときは何も出さない", () => {
     expect(renderToStaticMarkup(<HomeKpiSummaryView inquiry={null} overdue={null} />)).toBe("");
