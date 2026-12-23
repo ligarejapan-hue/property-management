@@ -1,3 +1,4 @@
+import { AUTO_REPLY_SENT_STATES } from "./inquiry-source";
 import prisma from "@/lib/prisma";
 import { writeAuditLog } from "@/lib/audit";
 import { loadInquiryAutoReplySettings, loadMailSendConfig } from "@/lib/mail/mail-config";
@@ -53,7 +54,8 @@ async function claimAutoReply(
       where: {
         id: { not: inquiryId },
         email: { equals: email, mode: "insensitive" },
-        autoReplyStatus: { in: ["sending", "sent"] },
+        // HP が自分で送った受付メール(sent_by_hp)も数える=同じアドレスへ24時間に2通送らない(2026-12-23)。
+        autoReplyStatus: { in: ["sending", ...AUTO_REPLY_SENT_STATES] },
         submittedAt: { gte: new Date(submittedAt.getTime() - AUTO_REPLY_DEDUPE_WINDOW_MS) },
       },
       select: { id: true },

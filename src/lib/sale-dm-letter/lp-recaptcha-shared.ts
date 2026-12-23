@@ -42,8 +42,11 @@ export function lpRecaptchaUnverifiedLabel(v: string | null | undefined): string
   return isLpRecaptchaUnverifiedReason(v) ? UNVERIFIED_LABEL[v] : "理由不明";
 }
 
-/** 要確認の理由(DB の spam_reason に入る決まった値だけ)。recaptcha_low=点数が低い・manual=一覧で手で要確認にした。 */
-export const LP_SPAM_REASONS = ["recaptcha_low", "manual"] as const;
+/**
+ * 要確認の理由(DB の spam_reason に入る決まった値だけ)。recaptcha_low=点数が低い・manual=一覧で手で要確認にした。
+ * hp_* = HP の査定フォームが判定した疑い(2026-12-23): 隠し欄に入力・送信が速すぎる・入力操作なし・そのほか(理由が届かなかった)。
+ */
+export const LP_SPAM_REASONS = ["recaptcha_low", "manual", "hp_honeypot", "hp_too_fast", "hp_no_js", "hp_flagged"] as const;
 export type LpSpamReason = (typeof LP_SPAM_REASONS)[number];
 
 /** 点数の表示(0.1 / 0.35 / 0.9 など・末尾の 0 は落とす)。 */
@@ -58,6 +61,10 @@ export function lpSpamReasonLabel(reason: string | null | undefined, score: numb
     return typeof score === "number" ? `reCAPTCHAの点数が低い（${formatLpRecaptchaScore(score)}）` : "reCAPTCHAの点数が低い";
   }
   if (reason === "manual") return "手で要確認にした";
+  if (reason === "hp_honeypot") return "HPの判定：隠し欄に入力";
+  if (reason === "hp_too_fast") return "HPの判定：送信が速すぎる";
+  if (reason === "hp_no_js") return "HPの判定：入力操作なし";
+  if (reason === "hp_flagged") return "HPの判定：迷惑送信の疑い";
   return "理由不明";
 }
 

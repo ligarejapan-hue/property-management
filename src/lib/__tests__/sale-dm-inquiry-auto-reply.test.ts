@@ -160,7 +160,7 @@ describe("申込者への受付メール", () => {
     expect(pm.dmInquiry.findFirst.mock.calls[0][0].where).toEqual({
       id: { not: ID },
       email: { equals: "Taro@Example.com", mode: "insensitive" },
-      autoReplyStatus: { in: ["sending", "sent"] },
+      autoReplyStatus: { in: ["sending", "sent", "sent_by_hp"] }, // HP が送った受付メールも数える(2026-12-23)
       submittedAt: { gte: new Date(SUBMITTED.getTime() - AUTO_REPLY_DEDUPE_WINDOW_MS) },
     });
     expect(claimWrites()[0].data).toEqual({ autoReplyStatus: "skipped" });

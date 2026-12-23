@@ -178,7 +178,8 @@ describe("新しい対象を見つける", () => {
     expect(where.caseStatus.notIn).toContain("negotiating");
     expect(where.caseStatus.notIn).not.toContain("hold");
     const inq = db.dmInquiry.findMany.mock.calls[0][0].where;
-    expect(inq).toMatchObject({ autoReplyStatus: "sent", handleStatus: { not: "done" }, leadFollowup: { is: null } });
+    // HP の査定フォームが自分で受付メールを送った申込(sent_by_hp)も追客の対象(2026-12-23 発注者)。
+    expect(inq).toMatchObject({ autoReplyStatus: { in: ["sent", "sent_by_hp"] }, handleStatus: { not: "done" }, leadFollowup: { is: null } });
     expect(inq.submittedAt).toBeUndefined();
   });
 

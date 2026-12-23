@@ -496,6 +496,8 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   adRoute: string | null;
   /** 広告用の公開ページからの申込だけ: 申し込まれたLPの絶対URL(LPの設定の追跡用URLが無ければ null)。 */
   lpUrl: string | null;
+  /** HP の査定フォームからの申込(source=hp・2026-12-23)だけ: 送信元ページの題名(無ければ null)。 */
+  sourcePage?: string | null;
   /** 営業よけ(2026-12-14): 要確認の印・理由(recaptcha_low | manual)・reCAPTCHA の点数・未確認の理由(決まった値)。 */
   review?: SaleDmInquiryReview | null;
   /** 広告の成約データ(2026-12-20・公開ページの申込だけ): 段階の日時とクリックIDの種類(値は来ない)。 */

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { InquiryFollowupLine } from "@/components/lead-followup/followup-status";
 import { InquiryReviewLine } from "@/components/sale-dm/inquiry-review-line";
 import { InquiryStageLine } from "@/components/sale-dm/inquiry-stage-line";
+import { AUTO_REPLY_SENT_BY_HP, HP_SOURCE_LABEL, isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
 import {
   USE_MOCK,
   fetchSaleDmInquiries,
@@ -36,7 +37,7 @@ function fixLinkFor(code: string | null | undefined): { href: string; label: str
 
 // 一覧の1行の形。campaign モード(SaleDmInquiry)・all モード(SaleDmInquiryAcrossCampaigns)の
 // どちらの応答もそのまま items に積めるよう、横断項目は任意にしておく。
-type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "review" | "adConversion">>;
+type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "sourcePage" | "review" | "adConversion">>;
 
 function formatJst(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -270,7 +271,15 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
             <span className="text-xs text-gray-500">{formatJst(i.submittedAt)}</span>
             <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">{i.name}</span>
             {mode === "all" ? (
-              i.source === "public" ? (
+              i.source === "hp" ? (
+                // HP(WordPress)の査定フォームからの申込(2026-12-23): 宛先・物件・DMの種類が無い。送信元ページ・本人が書いた所在地・広告の経路を出す。
+                <span className="text-xs text-gray-500" data-inquiry-source="hp">
+                  <span className="mr-1 inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-950/40 dark:text-violet-300">{HP_SOURCE_LABEL}</span>
+                  {i.sourcePage ?? "-"}
+                  {` ・ ${i.propertyAddress ?? (i.freeTextHidden ? "所在地は表示する権限がありません" : "所在地の記入なし")}`}
+                  {i.adRoute ? ` ・ 経路: ${i.adRoute}` : ""}
+                </span>
+              ) : i.source === "public" ? (
                 // 広告用の公開ページからの申込(設計 2026-10-20): 宛先・物件が無い。種類の名前・本人が書いた所在地・広告の経路を出す。
                 <span className="text-xs text-gray-500" data-inquiry-source="public">
                   <span className="mr-1 inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950/40 dark:text-sky-300">広告ページ</span>
@@ -370,11 +379,11 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
           )}
           {/* 申込者への受付メール(自動返信)。送った・送れなかったのどちらかだけ出す
               (OFF・メールなし・同じアドレスへ送ったばかり、は何も出さない)。送り直しはしない。 */}
-          {(i.autoReplyStatus === "sent" || i.autoReplyStatus === "failed") && (
+          {(i.autoReplyStatus === "sent" || i.autoReplyStatus === AUTO_REPLY_SENT_BY_HP || i.autoReplyStatus === "failed") && (
             <div className="mt-1">
-              {i.autoReplyStatus === "sent" ? (
+              {i.autoReplyStatus === "sent" || i.autoReplyStatus === AUTO_REPLY_SENT_BY_HP ? (
                 <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  受付メール 送信済み
+                  {i.autoReplyStatus === AUTO_REPLY_SENT_BY_HP ? "受付メール HP から送信済み" : "受付メール 送信済み"}
                 </span>
               ) : (
                 <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
@@ -386,12 +395,12 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
           {/* 追客メールの様子と「追客を止める」(メールを見られない人には followup=null=何も出さない)。
               読み直しで様子(状態・送った数)が変わったら作り直す(key)。 */}
           <InquiryFollowupLine key={`${i.id}:${i.followup?.state ?? "-"}:${i.followup?.sends.length ?? 0}`} inquiryId={i.id} initial={i.followup} />
-          {/* 営業よけ(広告用の公開ページの申込だけ・2026-12-14): 要確認の理由・点数・未確認の印と切り替え。 */}
-          {mode === "all" && i.source === "public" && i.review ? (
+          {/* 営業よけ(広告用の公開ページ・HP の査定フォームの申込だけ・2026-12-14〜): 要確認の理由・点数・未確認の印と切り替え。 */}
+          {mode === "all" && isAdIntakeSource(i.source) && i.review ? (
             <InquiryReviewLine inquiryId={i.id} review={i.review} onChanged={load} />
           ) : null}
-          {/* 広告の成約データ(公開ページの申込だけ・2026-12-20): 査定実施・媒介契約・成約の日時を記録・直す・消す。 */}
-          {mode === "all" && i.source === "public" && i.adConversion ? (
+          {/* 広告の成約データ(公開ページ・HP の申込だけ・2026-12-20〜): 査定実施・媒介契約・成約の日時を記録・直す・消す。 */}
+          {mode === "all" && isAdIntakeSource(i.source) && i.adConversion ? (
             <InquiryStageLine
               key={`${i.id}:${i.adConversion.stages.appraisedAt ?? "-"}:${i.adConversion.stages.mediationAt ?? "-"}:${i.adConversion.stages.closedAt ?? "-"}`}
               inquiryId={i.id}

@@ -80,6 +80,7 @@
 | `ROAD_LEDGER_API_URL` | 道路台帳 API（将来実装） | 未設定 |
 | `RECAPTCHA_SITE_KEY` | 広告用の公開ページ(/lp/<公開名>)の申込フォームの reCAPTCHA v3 サイトキー(HP と同じキー・2026-12-14) | 未設定(お断り文だけ出る) |
 | `RECAPTCHA_SECRET_KEY` | 同じく秘密キー。2つそろったときだけ reCAPTCHA を使う | 未設定(確認せず通常の扱い+「キーなし」の印) |
+| `HP_INQUIRY_SECRET` | HP(WordPress)の査定フォームの申込を受ける口(`POST /lp/hp-inquiry`)の署名の鍵(32字以上・HP の wp-config.php の `LIGARE_PM_INQUIRY_SECRET` と同じ値・2026-12-23) | 未設定(口は 503=HP はあとで送り直す) |
 
 ### 開発専用（本番では設定不要）
 
@@ -114,6 +115,7 @@
 | `STORAGE_SERVER_BUCKET` | 🟢 設定値 | バケット名 |
 | `KSJ_API_URL` | 🟢 設定値 | 内部 GeoServer URL |
 | `RECAPTCHA_SECRET_KEY` | 🔴 シークレット | reCAPTCHA の秘密キー(ログ・画面・監査に出さない) |
+| `HP_INQUIRY_SECRET` | 🔴 シークレット | HP の査定フォームの申込の署名の鍵(ログ・画面・監査に出さない・HP の wp-config.php と同じ値) |
 | `RECAPTCHA_SITE_KEY` | 🟢 設定値 | reCAPTCHA のサイトキー(仕組み上ページの HTML に出る) |
 
 > 設定値も秘匿不要ではあるが、git 管理を増やすメリットより  
@@ -986,6 +988,13 @@ npx tsx scripts/reconcile-sale-dm-template-freeze.ts --apply   # 実書込
 公開経路の設定読み出しは新設の `loadSaleDmPublicPageConfig`(会社案内・電話番号・公開ゲートの有無など表示判定に要る列/envだけを読み、謄本取得等の課金用APIキー列には触れない)。**⚠nginx のアクセスログ除外は `/u/` だけでなく `/t/` と `/lp-assets/` にも必須**(@codex PR#434 P1是正: 以前の版はここで `/t/` をアクセスログ除外の対象外としていたが誤りだった)。`/t/<token>` は査定申込フォーム(`POST /t/<token>/inquiry`)を送信できる権限そのものであり、URL を読めた者はトークンを再生して申込を送信できてしまう(`/t/` のアクセスログ除外はこれだけで必須=リクエスト行そのものに token が載る)。公開ページの `Referrer-Policy` は `strict-origin`(Referer はオリジンのみ・パスは送らない)に変更済みで、同一オリジンの自動サブリクエスト(favicon・`/lp-assets/<publicId>` の画像読み込みなど)が `Referer` に `/t/<token>` を載せて運ぶことは無くなった(@codex R10 是正)。それでも **`/lp-assets/` のアクセスログ除外は多層防御として維持する**(`publicId` 自体はPIIではないが、nginx の版差やログ形式の変更・将来のブラウザ挙動の変化など単一の仕組みに守りを委ねない)。したがって **`/t/` を中継する nginx の server ブロック全て**(公開ホスト `app.ligarejapan.com` の vhost・`deploy/nginx/property-management.conf.example` を元にした既定の `property-management` server・今後 `/t/` を中継する他の vhost を含む)で、`location ^~ /t/` と `location ^~ /lp-assets/` の両方に `/u/` と同じ `access_log off;` と `error_log /dev/null crit;` を設定すること(`deploy/nginx/property-management.conf.example` は反映済み・本番の `/etc/nginx/sites-available/app.ligarejapan.com` にも同じ location を足すこと)。
 
 **広告用の公開ページ(`/lp/<公開名>`・設計 `docs/superpowers/specs/2026-10-20-lp-public-page-design.md`)**: DMの種類ごとに管理者が付けた公開名で開く、宛先を持たないご案内ページ(`GET /lp/<公開名>`)と、その申込の受け口(`POST /lp/<公開名>/inquiry`)。`src/proxy.ts` の `PUBLIC_PATHS` に `"/lp/"` を追加済み。**公開ホストの nginx(`/etc/nginx/sites-available/app.ligarejapan.com`)に `location ^~ /lp/` を足すこと**(`deploy/nginx/property-management.conf.example` の同名ブロックをそのまま写す。URL に資格情報は載らないが、query の `utm_*`/`gclid` は訪問者が自由に書ける文字列で既定のログ形式は query まで記録するため、`/t/` と同じく `access_log off;` と `error_log /dev/null crit;` を付ける=@codex #535 P2)。反映は `nginx -t` → `systemctl reload nginx` → `curl -s -o /dev/null -w '%{http_code}' https://app.ligarejapan.com/lp/<公開名>` が 200(公開名未設定なら 404)で確認する。公開ゲートは `/t/` と同じ `SALE_DM_LP_PUBLIC_ENABLED`。Google のタグ(gtag.js)はこのページだけ、LPの設定の「Googleタグ ID」が入っているときだけ読み込む(CSP の `script-src`/`connect-src`/`img-src`/`frame-src` を Google の配信元に限って広げる・DM 用の `/t/` は今までどおり外部読み込みなし)。
+
+**HP の査定フォームの申込を受ける口(`POST /lp/hp-inquiry`・2026-12-23)**: HP(ligarejapan.com の WordPress・プラグイン `wordpress/ligare-satei-form-103` 1.0.7)が申込を保存したあと、HP のサーバーから署名つきの JSON を送る。社内システムは「査定の申込」に `source=hp` で記録する(同じ投稿IDは1件だけ)。**nginx・proxy.ts の変更は要らない**(公開ホストの `location ^~ /lp/` と `PUBLIC_PATHS` の `"/lp/"` のまま届く。公開名 `hp-inquiry` は使えないようにした)。
+- 署名: `x-ligare-timestamp`(UNIX 秒)と `x-ligare-signature: v1=<HMAC-SHA256(鍵, "v1.<時刻>.<本文>") の16進>`。時刻が5分以上ずれていたら 401。鍵=app.env の `HP_INQUIRY_SECRET`(32字以上)と HP の wp-config.php の `define('LIGARE_PM_INQUIRY_SECRET', '<同じ値>');`。
+- 応答は `{result}` だけ: 200 accepted / 200 duplicate(同じ申込の再送) / 401 rejected(署名・時刻) / 409 rejected(同じ番号で中身が違う) / 422 invalid(形が違う=HP は送り直さない) / 429 throttled / 503 unavailable(鍵なし)・busy(DB)。
+- 監査: `hp_inquiry_submit`(result・HP の投稿ID・要確認か)と `hp_inquiry_rejected`(理由の列挙値・形の合う投稿IDだけ)。入力値・鍵・署名は書かない。
+- 入れる手順(ユーザー作業・実装の反映のあと): ① 鍵を1つ作る `openssl rand -base64 32`(値は画面・チャットに貼らない) ② `/etc/property-management/app.env` に `HP_INQUIRY_SECRET=<値>` を追記(追記前に `app.env.bak-<日付>` を退避・600 のまま)して flock 付きで restart ③ HP の wp-config.php の `/* That's all, stop editing! */` より上に `define('LIGARE_PM_INQUIRY_SECRET', '<同じ値>');` ④ HP のプラグインを 1.0.7 に入れ替える ⑤ HP の査定フォームからテストの申込を1件送り、「査定の申込」に「HP 売却ページ」の札で出ること・HP の管理画面の「社内システム」列が「送信済み」になることを確かめる。
+- 確認: `curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' https://app.ligarejapan.com/lp/hp-inquiry` が鍵なしなら 503・鍵ありなら 401(署名なし)。
 
 **検索に載せる公開LP(2026-12-07・`src/lib/sale-dm-letter/lp-search-index.ts`)**: 「DMの種類」の「検索に載せるときのリンクの名前」(`dm_scenarios.search_link_label`・2026-12-09)が入っている公開LPだけ(migration `20261209000000_dm_scenario_search_link_label` で、それまでの6つ=`ittou-apartment`・`ittou-mansion`・`kubun-mansion`・`ittou-apartment-compare`・`ittou-mansion-compare`・`kubun-mansion-compare` に同じ名前を入れた) `index,follow`・`<link rel="canonical">`(追跡用URL+`/lp/<公開名>`・広告の印なし)・ページ下の「ほかの物件のご相談」(公開中のほかの載せる LP へのリンク・名前=その欄・並び=DMの種類の並び順)を出す。ほかの公開LP・`/t/`・`/u/` は今までどおり `noindex,nofollow`。`/sitemap.xml`(名前の入った種類のうち公開の条件を満たすものだけ)と `/robots.txt`(何も禁止しない+Sitemap の行)はアプリが返す(`src/proxy.ts` の完全一致の公開パス)。**公開ホストの nginx(`/etc/nginx/sites-available/app.ligarejapan.com`)の 443 の server に `location = /robots.txt` と `location = /sitemap.xml` を足すこと**(`deploy/nginx/property-management.conf.example` の同名ブロックをそのまま写す。無いと「それ以外は 404」に当たる)。確認=`nginx -t` → `systemctl reload nginx` → `curl -s https://app.ligarejapan.com/robots.txt` と `curl -s https://app.ligarejapan.com/sitemap.xml` が中身を返す。社内用のホスト(tailnet)も同じ中身を返す(公開してよい URL だけ・検索の巡回は tailnet に届かない=出し分けない)。
 

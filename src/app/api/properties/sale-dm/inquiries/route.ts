@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
 import { handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
@@ -48,6 +49,8 @@ export async function GET(req: NextRequest) {
           notifyStatus: true, notifyLastError: true, autoReplyStatus: true,
           // 広告用の公開ページからの申込(設計 2026-10-20): draft は null・scenario と所在地・広告の印を持つ。
           source: true, propertyAddress: true, publicSlug: true, utmSource: true, utmMedium: true, utmCampaign: true,
+          // HP の査定フォームからの申込(2026-12-23): 送信元ページの題名(HP が付けた文字・個人情報ではない)。
+          sourcePage: true,
           // 営業よけ(公開ページ・2026-12-14): 要確認の印・理由(決まった値)・reCAPTCHA の点数・未確認の理由(決まった値)。個人情報ではない。
           spamSuspect: true, spamReason: true, recaptchaScore: true, recaptchaUnverified: true,
           // 広告の成約データ(2026-12-20): クリックIDは「どの広告のものがあるか」を出すためだけに読む(値は返さない)。段階の日時。
@@ -121,6 +124,7 @@ export async function GET(req: NextRequest) {
               scenarioName: null as string | null,
               adRoute: null as string | null,
               lpUrl: null as string | null,
+              sourcePage: null as string | null,
             }
           : {
               campaignId: null,
@@ -131,8 +135,10 @@ export async function GET(req: NextRequest) {
               adRoute: freeTextVisible && [r.utmSource, r.utmMedium, r.utmCampaign].some((v) => v)
                 ? [r.utmSource, r.utmMedium, r.utmCampaign].map((v) => v ?? "-").join(" / ")
                 : null,
-              // 申し込まれたLP(公開名は個人情報ではない=権限に関係なく返す)。
-              lpUrl: publicLpUrl(r.publicSlug, publicPageCfg.trackingBaseUrl),
+              // 申し込まれたLP(公開名は個人情報ではない=権限に関係なく返す)。HP の申込は LP が無い=null。
+              lpUrl: r.source === "public" ? publicLpUrl(r.publicSlug, publicPageCfg.trackingBaseUrl) : null,
+              // HP の申込の送信元ページの題名。外から届く文字なので、経路(utm)と同じく電話・メールを素で見られる人だけ(@codex #888 P1)。
+              sourcePage: r.source === "hp" && freeTextVisible ? (r.sourcePage ?? null) : null,
             },
       ]),
     );
@@ -145,10 +151,10 @@ export async function GET(req: NextRequest) {
         recaptchaUnverified: r.recaptchaUnverified ?? null,
       }]),
     );
-    // 段階(査定実施・媒介契約・成約)とクリックIDの種類(google | yahoo | chatgpt)。公開ページの申込だけ(段階を記録できるのもこれだけ)。
+    // 段階(査定実施・媒介契約・成約)とクリックIDの種類(google | yahoo | chatgpt)。広告から来た反響(公開ページ・HP)だけ(段階を記録できるのもこれだけ)。
     // クリックIDの値そのものは返さない。どちらも個人情報ではない。
     const adConversionById = new Map(
-      filtered.filter((r) => r.source === "public").map((r) => [r.id, {
+      filtered.filter((r) => isAdIntakeSource(r.source)).map((r) => [r.id, {
         stages: { appraisedAt: r.appraisedAt, mediationAt: r.mediationAt, closedAt: r.closedAt },
         clickIdKinds: lpClickIdKinds(r),
         // Google 広告用の CSV に出せるか(規則どおりの gclid があるか・CSV の出力と同じ条件)。
@@ -160,7 +166,7 @@ export async function GET(req: NextRequest) {
       adConversion: adConversionById.get(row.id) ?? null,
       review: reviewById.get(row.id) ?? null,
       followup: followups.get(row.id) ?? null,
-      ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null }),
+      ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null, sourcePage: null }),
     }));
     await writeAuditLog({
       userId: session.id,

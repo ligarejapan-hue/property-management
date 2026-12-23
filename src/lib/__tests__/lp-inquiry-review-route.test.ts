@@ -104,6 +104,12 @@ describe("POST .../inquiries/[id]/review", () => {
     expect(await res.json()).toEqual({ inquiry: { id: ID, spamSuspect: true, spamReason: "manual" } });
     expect(h.update).toHaveBeenCalledWith({ where: { id: ID }, data: { spamSuspect: true, spamReason: "manual" } });
   });
+  it("HP の査定フォームの申込(source=hp・2026-12-23)も切り替えられる(HP の判定の理由は残す)", async () => {
+    h.state.row = { source: "hp", spamSuspect: true, spamReason: "hp_no_js", draft: null };
+    const res = await call("normal");
+    expect(res.status).toBe(200);
+    expect(h.update).toHaveBeenCalledWith({ where: { id: ID }, data: { spamSuspect: false, spamReason: "hp_no_js" } });
+  });
   it("すでにその状態なら書き換えない(監査は changed=false)", async () => {
     const res = await call("suspect");
     expect(res.status).toBe(200);

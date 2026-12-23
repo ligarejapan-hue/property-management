@@ -180,6 +180,12 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // hasClickId=広告のクリックID(gclid / gbraid / wbraid / yclid / oppref)のどれかがあるか(有無だけ・2026-12-20)。
   lp_inquiry_bot_blocked: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid", "hasClickId"]),
   lp_inquiry_bot_suspect: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid", "hasClickId"]),
+  // HP(WordPress)の査定フォームの申込をサーバー間で受けた(2026-12-23)。result=accepted(新しく受けた)|duplicate(同じ申込の再送=増やさない)・
+  // externalId=HP の投稿ID(数字だけ・PII ではない)・suspect=要確認で受けたか・at=ISO時刻。入力値・鍵・署名は書かない。申込は targetId で辿る。
+  hp_inquiry_submit: new Set(["result", "externalId", "suspect", "at"]),
+  // HP からの要求を受けなかった(2026-12-23)。reason=signature(署名が合わない)|stale(時刻が古い・先すぎる)|invalid(形が違う)|
+  // conflict(同じ番号で中身が違う)・externalId=形の合う投稿IDだけ(無ければ null)・at=ISO時刻。本文・鍵・署名は書かない。
+  hp_inquiry_rejected: new Set(["reason", "externalId", "at"]),
   // 申込の段階(査定実施・媒介契約・成約)の記録・直し・取り消し(2026-12-20)。stage=列挙値・op=set|clear・at=段階の日時(ISO)・
   // changed=変わったか。入力値・連絡先は書かない。申込は targetId で辿る。
   sale_dm_inquiry_stage_update: new Set(["stage", "op", "at", "changed"]),
