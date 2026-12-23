@@ -5,7 +5,7 @@
  * ⚠個人情報は扱わない(決まった値だけ)。監査にもそのまま残してよい。
  */
 import { AD_CHANNELS, type AdChannel } from "./inquiry-ad-channel";
-import { AD_INTAKE_SOURCES, INQUIRY_SOURCES, type InquirySource } from "./inquiry-source";
+import { AD_INTAKE_SOURCES, INQUIRY_SOURCES, isAdIntakeSource, type InquirySource } from "./inquiry-source";
 
 export interface InquiryListFilter {
   channel: AdChannel | null;
@@ -31,8 +31,9 @@ export function inquiryListFilterWhere(f: InquiryListFilter): {
   const where: { adChannel?: AdChannel; source?: InquirySource | { in: InquirySource[] } } = {};
   if (f.channel !== null) {
     where.adChannel = f.channel;
-    // 広告の種類で絞るときは広告から来た反響だけ(出どころも指定されていればそちらを優先・dm を指定したら0件)。
-    where.source = f.origin ?? { in: [...AD_INTAKE_SOURCES] };
+    // 広告の種類で絞るときは広告から来た反響だけ。出どころも選ばれていたら、それと重ねる
+    // (手紙の QR を選んだら0件=既定の unknown の DM を「不明」に混ぜない・@codex #893 P2)。
+    where.source = f.origin === null ? { in: [...AD_INTAKE_SOURCES] } : isAdIntakeSource(f.origin) ? f.origin : { in: [] };
   } else if (f.origin !== null) {
     where.source = f.origin;
   }

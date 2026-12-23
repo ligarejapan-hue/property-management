@@ -192,6 +192,9 @@ describe("一覧の絞り込み", () => {
     expect(inquiryListFilterWhere({ channel: "unknown", origin: null })).toEqual({ adChannel: "unknown", source: { in: ["public", "hp"] } });
     expect(inquiryListFilterWhere({ channel: "google", origin: "hp" })).toEqual({ adChannel: "google", source: "hp" });
     expect(inquiryListFilterWhere({ channel: null, origin: "dm" })).toEqual({ source: "dm" });
+    // 手紙の QR と広告の種類を同時に選んだら0件(既定の unknown の DM を混ぜない・@codex #893 P2)。
+    expect(inquiryListFilterWhere({ channel: "unknown", origin: "dm" })).toEqual({ adChannel: "unknown", source: { in: [] } });
+    expect(inquiryListFilterWhere({ channel: "google", origin: "dm" })).toEqual({ adChannel: "google", source: { in: [] } });
     expect(inquiryListFilterWhere(EMPTY_INQUIRY_LIST_FILTER)).toEqual({});
   });
   it("窓口へ付ける query", () => {
