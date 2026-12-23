@@ -107,6 +107,18 @@ export function markAllNoticesRead(list: Notice[]): Notice[] {
   return list.map((n) => (n.read ? n : { ...n, read: true }));
 }
 
+/**
+ * 押した1件だけを既読にする(画面の動きの改善 P7 M44)。もう既読・見つからないときは同じ配列を返す
+ * (呼び出し側は書き直さない=ほかのタブへ余計な変更の合図を出さない)。
+ */
+export function markNoticeRead(list: Notice[], id: string): Notice[] {
+  const i = list.findIndex((n) => n.id === id);
+  if (i < 0 || list[i].read) return list;
+  const next = list.slice();
+  next[i] = { ...list[i], read: true };
+  return next;
+}
+
 export function unreadNoticeCount(list: Notice[]): number {
   return list.filter((n) => !n.read).length;
 }

@@ -159,6 +159,9 @@ describe("今回の部品に数字の時間を直接書かない", () => {
     // P7(M64): 通信が切れたら知らせる
     "src/lib/ui/network-status.ts",
     "src/components/layout/network-notice.tsx",
+    // P7(M44): ベルの通知を1件ずつ既読に
+    "src/components/notifications/header-bell.tsx",
+    "src/components/ui/notification-panel.tsx",
     // P3-2
     "src/lib/ui/range-select.ts",
     "src/components/properties/registry-bulk-fetch-button.tsx",
