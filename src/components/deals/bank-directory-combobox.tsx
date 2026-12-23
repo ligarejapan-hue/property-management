@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DirectoryChoice } from "@/lib/bank-directory/account-fields";
+import { HighlightText } from "@/components/ui/highlight-text";
+import { suggestBoldTerms } from "@/lib/ui/suggest-bold";
 
 /**
  * 金融機関・支店の名前の入力欄(候補つき・2026-11-17 発注者「一文字目で検索・支店はその銀行の中から」)。
@@ -13,7 +15,7 @@ type Result = { key: string; status: "ok" | "error"; data: DirectoryChoice[] };
 
 /** 候補の一覧(SSR テストのため切り出す)。 */
 export function DirectoryOptionList({
-  options, activeIndex, listId, onPick, showCode,
+  options, activeIndex, listId, onPick, showCode, terms = [],
 }: {
   options: DirectoryChoice[];
   activeIndex: number;
@@ -21,6 +23,8 @@ export function DirectoryOptionList({
   onPick: (c: DirectoryChoice) => void;
   /** 金融機関はコードも小さく出す(同じような名前を見分けるため)。 */
   showCode?: boolean;
+  /** 画面の動きの改善 P7(M25): 打った言葉と合っている部分を太字に。 */
+  terms?: readonly string[];
 }) {
   return (
     <ul id={listId} role="listbox"
@@ -31,7 +35,7 @@ export function DirectoryOptionList({
           className={`flex min-h-[40px] cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-sm ${
             i === activeIndex ? "bg-indigo-50 dark:bg-indigo-950/40" : "hover:bg-gray-50 dark:hover:bg-gray-800"
           }`}>
-          <span className="text-gray-900 dark:text-gray-100">{o.name}</span>
+          <span className="text-gray-900 dark:text-gray-100"><HighlightText look="bold" text={o.name} terms={terms} /></span>
           {showCode && <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">{o.code}</span>}
         </li>
       ))}
@@ -164,7 +168,7 @@ export default function DirectoryCombobox({
       />
       {showList && (statusText !== null
         ? <DirectoryStatus text={statusText} listId={listId} />
-        : <DirectoryOptionList options={options} activeIndex={activeIndex} listId={listId} onPick={pick} showCode={showCode} />)}
+        : <DirectoryOptionList options={options} activeIndex={activeIndex} listId={listId} onPick={pick} showCode={showCode} terms={suggestBoldTerms(value)} />)}
     </div>
   );
 }
