@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { adChannelOf } from "@/lib/sale-dm-letter/inquiry-ad-channel";
 import { writeAuditLog } from "@/lib/audit";
 import { clientRateKey, createRateLimiter } from "@/lib/public-rate-limit";
 import { JSON_HEADERS } from "@/lib/sale-dm-letter/inquiry-http";
@@ -115,6 +116,8 @@ export async function POST(req: NextRequest) {
       result: recorded.kind === "recorded" ? "accepted" : "duplicate",
       externalId: v.externalId,
       suspect: v.review.spamSuspect,
+      // どの広告から来たか(決まった5つの値・2026-12-24)。受けた中身から決める(保存した値と同じ規則)。
+      adChannel: adChannelOf(v.ad),
       at: new Date().toISOString(),
     },
   });

@@ -7,6 +7,8 @@
  * To switch to real API: set NEXT_PUBLIC_USE_MOCK="" in .env and restart.
  */
 
+import type { AdChannel } from "@/lib/sale-dm-letter/inquiry-ad-channel";
+import { EMPTY_INQUIRY_LIST_FILTER, inquiryListFilterQuery, type InquiryListFilter } from "@/lib/sale-dm-letter/inquiry-list-filter";
 import {
   MOCK_PROPERTIES,
   MOCK_COMMENTS,
@@ -502,6 +504,21 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   review?: SaleDmInquiryReview | null;
   /** 広告の成約データ(2026-12-20・公開ページの申込だけ): 段階の日時とクリックIDの種類(値は来ない)。 */
   adConversion?: SaleDmInquiryAdConversion | null;
+  /** どの広告から来たか(2026-12-24・広告から来た反響だけ。手紙の QR の申込は null)。manual=手で直した。 */
+  adChannel?: { channel: AdChannel; manual: boolean } | null;
+}
+
+// 申込の「どの広告から来たか」を手で直す(2026-12-24)。売却DMの書き込み権限(サーバーで確かめる)。
+// channel=null で手で直した印を外し、クリックID・utm から決め直す。
+export async function updateSaleDmInquiryAdChannel(inquiryId: string, channel: AdChannel | null) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { inquiry: { id: inquiryId, adChannel: { channel: channel ?? ("unknown" as AdChannel), manual: channel !== null } } };
+  }
+  return apiFetch<{ inquiry: { id: string; adChannel: { channel: AdChannel; manual: boolean } } }>(
+    `/api/properties/sale-dm/inquiries/${inquiryId}/ad-channel`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel }) },
+  );
 }
 
 export interface SaleDmInquiryStages {
@@ -559,7 +576,7 @@ export async function markSaleDmInquiryReview(inquiryId: string, to: "normal" | 
 
 // 全キャンペーン横断の申込一覧。振り分け(状態)は画面側、カーソルは fetchSaleDmInquiries と同じ作法。
 // notifyRecipientCount は通知メールを受け取る利用者が居ない(=0)ときに画面が警告するための件数。
-export async function getAllSaleDmInquiries(cursor?: string | null) {
+export async function getAllSaleDmInquiries(cursor?: string | null, filter: InquiryListFilter = EMPTY_INQUIRY_LIST_FILTER) {
   if (USE_MOCK) {
     await mockDelay();
     return {
@@ -570,7 +587,9 @@ export async function getAllSaleDmInquiries(cursor?: string | null) {
       notifyRecipientCount: 0,
     };
   }
-  const cursorQuery = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  // 絞り込み(どの広告から来たか・出どころ・2026-12-24)。カーソルは同じ絞り込みのまま続きを読む。
+  const qs = [cursor ? `cursor=${encodeURIComponent(cursor)}` : "", inquiryListFilterQuery(filter)].filter(Boolean).join("&");
+  const cursorQuery = qs ? `?${qs}` : "";
   return apiFetch<{
     inquiries: SaleDmInquiryAcrossCampaigns[];
     hasMore: boolean;

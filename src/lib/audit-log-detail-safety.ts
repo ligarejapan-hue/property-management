@@ -173,7 +173,8 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // 広告用の公開ページ(/lp/<公開名>)の査定申込(設計 2026-10-20)。slug=公開名(公開のもの・PII ではない)・at=ISO時刻・
   // result=throttled(全体上限)。入力文字(氏名・電話・所在地・要望)は載せない。DMの種類は targetId で辿る。
   // recaptcha=reCAPTCHA の結果の列挙値(ok | low | unverified・2026-12-14)。点数・券・Google の返事は書かない。
-  lp_public_inquiry_submit: new Set(["slug", "at", "result", "recaptcha"]),
+  // adChannel=どの広告から来たか(決まった5つの値・2026-12-24)。
+  lp_public_inquiry_submit: new Set(["slug", "at", "result", "recaptcha", "adChannel"]),
   // 広告用の公開ページの申込のボット記録(2026-11-24・lp-form-stamp.ts)。blocked=止めた(honeypot/too_fast・何も残さない)・
   // suspect=受け付けたが入力操作なし(no_js/bad_sig)。slug=公開名・reasons=理由の列挙値・utmSource/utmCampaign/utmContent=広告の印・
   // hasGclid=gclid の有無だけ(値は書かない)。IP・UA・入力値は書かない(CLAUDE.md §8・§19)。
@@ -182,18 +183,23 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   lp_inquiry_bot_suspect: new Set(["slug", "reasons", "utmSource", "utmCampaign", "utmContent", "hasGclid", "hasClickId"]),
   // HP(WordPress)の査定フォームの申込をサーバー間で受けた(2026-12-23)。result=accepted(新しく受けた)|duplicate(同じ申込の再送=増やさない)・
   // externalId=HP の投稿ID(数字だけ・PII ではない)・suspect=要確認で受けたか・at=ISO時刻。入力値・鍵・署名は書かない。申込は targetId で辿る。
-  hp_inquiry_submit: new Set(["result", "externalId", "suspect", "at"]),
+  // adChannel=どの広告から来たか(決まった5つの値・2026-12-24)。
+  hp_inquiry_submit: new Set(["result", "externalId", "suspect", "at", "adChannel"]),
   // HP からの要求を受けなかった(2026-12-23)。reason=signature(署名が合わない)|stale(時刻が古い・先すぎる)|invalid(形が違う)|
   // conflict(同じ番号で中身が違う)・externalId=形の合う投稿IDだけ(無ければ null)・at=ISO時刻。本文・鍵・署名は書かない。
   hp_inquiry_rejected: new Set(["reason", "externalId", "at"]),
   // 申込の段階(査定実施・媒介契約・成約)の記録・直し・取り消し(2026-12-20)。stage=列挙値・op=set|clear・at=段階の日時(ISO)・
   // changed=変わったか。入力値・連絡先は書かない。申込は targetId で辿る。
   sale_dm_inquiry_stage_update: new Set(["stage", "op", "at", "changed"]),
+  // 申込の「どの広告から来たか」を手で直した(2026-12-24)。before/after=決まった5つの値・manual=手で直した印を付けたか
+  // (false=外して自動で決め直した)・changed=変わったか。名前・電話・utm の生の値は書かない。申込は targetId で辿る。
+  sale_dm_inquiry_ad_channel_update: new Set(["before", "after", "manual", "changed"]),
   // 広告の成約データ(オフラインコンバージョン)の CSV 出力(2026-12-20)。count=行数・inquiryCount=申込の数・
   // from/to=条件の日付(YYYY-MM-DD)・format=google_ads_click。実行者は userId。クリックIDの値・申込の中身は書かない。
   sale_dm_conversion_csv_export: new Set(["count", "inquiryCount", "from", "to", "format"]),
   // 社内の申込一覧の閲覧(PII アクセスの痕跡)。count=表示件数・viewedAt=ISO時刻。対象キャンペーンは targetId。
-  sale_dm_inquiry_view: new Set(["count", "viewedAt"]),
+  // filterChannel / filterOrigin=絞り込みの決まった値(無ければ null・2026-12-24)。
+  sale_dm_inquiry_view: new Set(["count", "viewedAt", "filterChannel", "filterOrigin"]),
   // 申込の対応状況の変更。handleStatus=列挙値・updatedAt=ISO時刻(メモ本文は載せない)。
   sale_dm_inquiry_status_update: new Set(["handleStatus", "updatedAt"]),
   // 公開ページの申込の「通常に戻す/要確認にする」(営業よけ・2026-12-14)。to=normal|suspect・changed=変わったか・count=0|1。

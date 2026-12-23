@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
+import { isAdChannel } from "@/lib/sale-dm-letter/inquiry-ad-channel";
 import { handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
@@ -18,6 +19,7 @@ import { FOLLOWUP_VIEW_SELECT, followupViewsForList } from "@/lib/lead-followup/
 import { loadSaleDmPublicPageConfig } from "@/lib/sale-dm-letter/config-store";
 import { publicLpUrl } from "@/lib/sale-dm-letter/lp-public";
 import { hasCsvEligibleGclid, lpClickIdKinds } from "@/lib/sale-dm-letter/lp-click-ids";
+import { parseInquiryListFilter, inquiryListFilterWhere } from "@/lib/sale-dm-letter/inquiry-list-filter";
 
 const PAGE_SIZE = 100;
 
@@ -34,10 +36,14 @@ export async function GET(req: NextRequest) {
     const searchParams = new URL(req.url).searchParams;
     // 不正なカーソルは先頭ページ扱い(利用者の操作でエラーにしない)。
     const cursor = decodeInquiryCursor(searchParams.get("cursor"));
-    const scopeWhere =
-      session.role === "field_staff"
+    // 絞り込み(どの広告から来たか・出どころ・2026-12-24)。知らない値は絞らない。件数(counts)も同じ範囲で数える。
+    const listFilter = parseInquiryListFilter(searchParams);
+    const scopeWhere = {
+      ...(session.role === "field_staff"
         ? { draft: { property: { OR: [{ createdBy: session.id }, { assignedTo: session.id }] } } }
-        : {};
+        : {}),
+      ...inquiryListFilterWhere(listFilter),
+    };
     const [rows, groups, notifyRecipientCount, publicPageCfg] = await Promise.all([
       prisma.dmInquiry.findMany({
         where: { ...scopeWhere, ...(cursor ? inquiryCursorWhere(cursor) : {}) },
@@ -56,6 +62,8 @@ export async function GET(req: NextRequest) {
           // 広告の成約データ(2026-12-20): クリックIDは「どの広告のものがあるか」を出すためだけに読む(値は返さない)。段階の日時。
           gclid: true, gbraid: true, wbraid: true, yclid: true, oppref: true,
           appraisedAt: true, mediationAt: true, closedAt: true,
+          // どの広告から来たか(2026-12-24): 決まった5つの値と手で直した印だけ(個人情報ではない)。
+          adChannel: true, adChannelManual: true,
           scenario: { select: { id: true, name: true } },
           // 追客メールの様子(何通目をいつ・止まった理由)。メールを見られる人にだけ返す(下)。
           leadFollowup: { select: FOLLOWUP_VIEW_SELECT },
@@ -161,9 +169,17 @@ export async function GET(req: NextRequest) {
         csvEligible: hasCsvEligibleGclid(r),
       }]),
     );
+    const adChannelById = new Map(
+      filtered.filter((r) => isAdIntakeSource(r.source)).map((r) => [r.id, {
+        channel: isAdChannel(r.adChannel) ? r.adChannel : ("unknown" as const),
+        manual: r.adChannelManual,
+      }]),
+    );
     const inquiries = maskedRows.map((row) => ({
       ...row,
       adConversion: adConversionById.get(row.id) ?? null,
+      // どの広告から来たか(広告から来た反響だけ・手紙の QR の申込は null=札を出さない)。
+      adChannel: adChannelById.get(row.id) ?? null,
       review: reviewById.get(row.id) ?? null,
       followup: followups.get(row.id) ?? null,
       ...(extraById.get(row.id) ?? { campaignId: null, campaignName: null, location: null, propertyTypeLabel: null, scenarioName: null, adRoute: null, lpUrl: null, sourcePage: null }),
@@ -172,7 +188,7 @@ export async function GET(req: NextRequest) {
       userId: session.id,
       action: "sale_dm_inquiry_view",
       targetTable: "dm_inquiries",
-      detail: { count: inquiries.length, viewedAt: new Date().toISOString() },
+      detail: { count: inquiries.length, viewedAt: new Date().toISOString(), filterChannel: listFilter.channel, filterOrigin: listFilter.origin },
     });
     return NextResponse.json(
       { inquiries, hasMore, nextCursor, counts, notifyRecipientCount },

@@ -30,27 +30,38 @@ export function normalizeLpClickId(raw: string | null | undefined): string | nul
 /** sessionStorage の鍵(タブを閉じると消える)。 */
 export const LP_CLICK_ID_STORAGE_KEY = "lp_click_ids";
 
+/** タブの中に一緒に覚える utm の鍵(フォームの隠し欄の名前 = URL の query の鍵・2026-12-24 発注者承認)。 */
+export const LP_UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+/** utm の値の長さの上限(受け口の readAdParams の AD_PARAM_MAX と同じ=文字数)。 */
+export const LP_UTM_MAX = 200;
+
 /**
  * 公開ページに置く固定文字列のスクリプト(外部由来の文字は埋め込まない)。
- *  1. URL に規則どおりのクリックIDが1つでもあれば、それだけを覚え直す(新しい広告のクリックが勝つ=前の印は捨てる)。
- *     無ければタブの中に覚えている印をそのまま使う。
+ *  1. URL に広告の印(規則どおりのクリックID か、空でない utm)が1つでもあれば、それだけを覚え直す
+ *     (新しい広告のクリックが勝つ=前の印は捨てる)。無ければタブの中に覚えている印をそのまま使う
+ *     (広告から来てページを移り、印の無い URL で申し込んでも、どこから来たかが残る・2026-12-24)。
  *  2. 申込フォーム(form[data-inquiry])に、その印の隠し欄が無ければ足す(URL にあった印はサーバーが隠し欄に書いている)。
  *  - sessionStorage が使えない(プライベートモード等)・古いブラウザは何もしない(URL にあればサーバーの隠し欄で届く)。
  *  - 覚えた値も同じ規則で読み直す(手で書き換えられても規則外は使わない。受け口でも同じ規則で確かめる)。
+ *    クリックID=許可リスト / utm=制御文字を除いて前後の空白を取り、200字まで。
+ *  - クッキー・長期保存(localStorage)はしない(タブを閉じると消える・発注者決定)。
  */
 export const LP_CLICK_ID_KEEP_SCRIPT = [
   "(function(){try{",
   "var S=window.sessionStorage;if(!S||!window.URLSearchParams)return;",
-  `var K=${JSON.stringify(LP_CLICK_ID_STORAGE_KEY)},N=${JSON.stringify(LP_CLICK_ID_KEYS)},R=${LP_CLICK_ID_RE.toString()};`,
+  `var K=${JSON.stringify(LP_CLICK_ID_STORAGE_KEY)},N=${JSON.stringify(LP_CLICK_ID_KEYS)},U=${JSON.stringify(LP_UTM_KEYS)},R=${LP_CLICK_ID_RE.toString()},M=${LP_UTM_MAX};`,
+  "function cid(v){if(typeof v!==\"string\")return\"\";v=v.trim();return R.test(v)?v:\"\"}",
+  "function utm(v){if(typeof v!==\"string\")return\"\";v=v.replace(/[\\u0000-\\u001f\\u007f]/g,\"\").trim();return Array.from(v).slice(0,M).join(\"\")}",
+  "var A=N.concat(U);function ok(k,v){return N.indexOf(k)>=0?cid(v):utm(v)}",
   "var q=new URLSearchParams(location.search),u={},hit=false,i,v;",
-  "for(i=0;i<N.length;i++){v=q.get(N[i]);if(typeof v===\"string\"){v=v.trim();if(R.test(v)){u[N[i]]=v;hit=true}}}",
+  "for(i=0;i<A.length;i++){v=ok(A[i],q.get(A[i]));if(v){u[A[i]]=v;hit=true}}",
   "var d={};",
   "if(hit){d=u;S.setItem(K,JSON.stringify(d))}else{try{var o=JSON.parse(S.getItem(K)||\"{}\");",
-  "if(o&&typeof o===\"object\"){for(i=0;i<N.length;i++){v=o[N[i]];if(typeof v===\"string\"&&R.test(v)){d[N[i]]=v}}}}catch(_){d={}}}",
+  "if(o&&typeof o===\"object\"){for(i=0;i<A.length;i++){v=ok(A[i],o[A[i]]);if(v){d[A[i]]=v}}}}catch(_){d={}}}",
   "var fs=document.querySelectorAll(\"form[data-inquiry]\");",
-  "for(var j=0;j<fs.length;j++){for(i=0;i<N.length;i++){if(!d[N[i]])continue;",
-  "if(fs[j].querySelector('input[name=\"'+N[i]+'\"]'))continue;",
-  "var h=document.createElement(\"input\");h.type=\"hidden\";h.name=N[i];h.value=d[N[i]];fs[j].appendChild(h)}}",
+  "for(var j=0;j<fs.length;j++){for(i=0;i<A.length;i++){if(!d[A[i]])continue;",
+  "if(fs[j].querySelector('input[name=\"'+A[i]+'\"]'))continue;",
+  "var h=document.createElement(\"input\");h.type=\"hidden\";h.name=A[i];h.value=d[A[i]];fs[j].appendChild(h)}}",
   "}catch(_){}})();",
 ].join("");
 

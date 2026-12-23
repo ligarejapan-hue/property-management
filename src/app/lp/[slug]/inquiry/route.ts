@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { writeAuditLog } from "@/lib/audit";
+import { adChannelOf } from "@/lib/sale-dm-letter/inquiry-ad-channel";
 import { clientRateKey, createRateLimiter } from "@/lib/public-rate-limit";
 import { isCrossSiteOrigin } from "@/lib/public-origin";
 import { parseInquiryForm, INQUIRY_ERROR_MESSAGES } from "@/lib/sale-dm-letter/inquiry-input";
@@ -188,7 +189,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     targetTable: "dm_scenarios",
     targetId: scenario.id,
     // reCAPTCHA の結果は決まった値だけ(ok | low | unverified)。点数・券・Google の返事は書かない。
-    detail: { slug, at: new Date().toISOString(), recaptcha: recaptcha.state },
+    detail: { slug, at: new Date().toISOString(), recaptcha: recaptcha.state, adChannel: adChannelOf(ad) },
   });
   // 入力操作の印が無い・署名が無い/不正 = 受け付けたうえで、ボット記録にだけ「入力操作なし」として残す。
   if (verdict.kind === "suspect") await writeBotAudit("lp_inquiry_bot_suspect", slug, verdict.reasons, ad);

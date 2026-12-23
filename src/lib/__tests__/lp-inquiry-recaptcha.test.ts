@@ -196,7 +196,7 @@ describe("受け口(/lp/<公開名>/inquiry)の判定", () => {
     expect(notify).toHaveBeenCalledWith("inq1");
     expect(autoReply).not.toHaveBeenCalled();
     const submit = audit.mock.calls.map((c) => c[0]).find((a) => a.action === "lp_public_inquiry_submit");
-    expect(submit.detail).toEqual({ slug: "souzoku", at: expect.any(String), recaptcha: "low" });
+    expect(submit.detail).toEqual({ slug: "souzoku", at: expect.any(String), recaptcha: "low", adChannel: expect.any(String) });
   });
   it("点数 0.5 ちょうど: 今までどおり(通常・受付メールあり・合図あり)", async () => {
     googleReplies({ success: true, action: "lp_inquiry", score: 0.5 });

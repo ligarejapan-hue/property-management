@@ -29,6 +29,8 @@ describe("recordPublicInquiry(広告用の公開ページの申込を記録)", (
       name: "山田", phone: "090-1234-5678", email: null, contactPref: null, contactTime: null, message: "相談したい",
       propertyAddress: "世田谷区経堂1-2-3",
       utmSource: "google", utmMedium: "cpc", utmCampaign: "aki", utmTerm: null, utmContent: null, gclid: "G1", gbraid: null, wbraid: null, yclid: null, oppref: null,
+      // どの広告から来たか(2026-12-24): gclid がある → google。
+      adChannel: "google",
       // 営業よけ(2026-12-14)の判定を渡さない呼び出し=要確認ではない・点数なし・未確認の印なし(自動返信の状態は既定のまま)。
       spamSuspect: false, spamReason: null, recaptchaScore: null, recaptchaUnverified: null,
     });

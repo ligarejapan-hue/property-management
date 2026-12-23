@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button";
 import { InquiryFollowupLine } from "@/components/lead-followup/followup-status";
 import { InquiryReviewLine } from "@/components/sale-dm/inquiry-review-line";
 import { InquiryStageLine } from "@/components/sale-dm/inquiry-stage-line";
+import { InquiryAdChannelLine } from "@/components/sale-dm/inquiry-ad-channel-line";
+import { AD_CHANNELS, AD_CHANNEL_LABELS } from "@/lib/sale-dm-letter/inquiry-ad-channel";
+import { EMPTY_INQUIRY_LIST_FILTER, parseInquiryListFilter, type InquiryListFilter } from "@/lib/sale-dm-letter/inquiry-list-filter";
 import { AUTO_REPLY_SENT_BY_HP, HP_SOURCE_LABEL, isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
 import {
   USE_MOCK,
@@ -37,7 +40,7 @@ function fixLinkFor(code: string | null | undefined): { href: string; label: str
 
 // 一覧の1行の形。campaign モード(SaleDmInquiry)・all モード(SaleDmInquiryAcrossCampaigns)の
 // どちらの応答もそのまま items に積めるよう、横断項目は任意にしておく。
-type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "sourcePage" | "review" | "adConversion">>;
+type InquiryRow = SaleDmInquiry & Partial<Pick<SaleDmInquiryAcrossCampaigns, "campaignId" | "campaignName" | "location" | "propertyTypeLabel" | "scenarioName" | "adRoute" | "lpUrl" | "sourcePage" | "review" | "adConversion" | "adChannel">>;
 
 function formatJst(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -109,13 +112,16 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
   const hasScrolledToFocus = useRef(false);
   // 先頭から読み直した後に古い「さらに読み込む」の応答が混ざらないよう、世代を数える。
   const generation = useRef(0);
+  // 絞り込み(全体の一覧だけ・どの広告から来たか・出どころ・2026-12-24)。変えたら先頭から読み直す(件数も同じ範囲)。
+  const [filter, setFilter] = useState<InquiryListFilter>(EMPTY_INQUIRY_LIST_FILTER);
+  const filtered = filter.channel !== null || filter.origin !== null;
 
   // 先頭ページを取得して置き換える(初回・reloadKey 変化・対応状況の変更後)。
   const load = useCallback(async () => {
     const gen = ++generation.current;
     try {
       if (mode === "all") {
-        const res = await getAllSaleDmInquiries();
+        const res = await getAllSaleDmInquiries(null, filter);
         if (gen !== generation.current) return;
         setItems(res.inquiries);
         setNextCursor(res.nextCursor);
@@ -138,7 +144,7 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
     }
     // campaign.id だけを見る(参照が毎回変わっても不要な再生成をしない)。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, campaign?.id]);
+  }, [mode, campaign?.id, filter]);
 
   useEffect(() => {
     void load();
@@ -150,7 +156,7 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
     setLoadingMore(true);
     try {
       if (mode === "all") {
-        const res = await getAllSaleDmInquiries(nextCursor);
+        const res = await getAllSaleDmInquiries(nextCursor, filter);
         if (gen !== generation.current) return;
         setItems((prev) => appendUnique(prev, res.inquiries));
         setNextCursor(res.nextCursor);
@@ -399,6 +405,15 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
           {mode === "all" && isAdIntakeSource(i.source) && i.review ? (
             <InquiryReviewLine inquiryId={i.id} review={i.review} onChanged={load} />
           ) : null}
+          {/* どの広告から来たか(公開ページ・HP の申込だけ・2026-12-24〜): 札と、選び直す欄。 */}
+          {mode === "all" && isAdIntakeSource(i.source) && i.adChannel ? (
+            <InquiryAdChannelLine
+              key={`${i.id}:${i.adChannel.channel}:${i.adChannel.manual ? 1 : 0}`}
+              inquiryId={i.id}
+              adChannel={i.adChannel}
+              onChanged={load}
+            />
+          ) : null}
           {/* 広告の成約データ(公開ページ・HP の申込だけ・2026-12-20〜): 査定実施・媒介契約・成約の日時を記録・直す・消す。 */}
           {mode === "all" && isAdIntakeSource(i.source) && i.adConversion ? (
             <InquiryStageLine
@@ -482,10 +497,48 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
         </p>
       )}
 
+      {mode === "all" ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-gray-600 dark:text-gray-300" data-inquiry-filter>
+          <label className="flex items-center gap-1">
+            出どころ
+            <select
+              className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-800"
+              value={filter.origin ?? ""}
+              onChange={(e) => { const v = e.target.value; setFilter((f) => parseInquiryListFilter({ get: (k) => (k === "origin" ? v : k === "channel" ? f.channel : null) })); }}
+            >
+              <option value="">すべて</option>
+              <option value="dm">手紙の QR</option>
+              <option value="public">広告ページ</option>
+              <option value="hp">{HP_SOURCE_LABEL}</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1">
+            どの広告から
+            <select
+              className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-800"
+              value={filter.channel ?? ""}
+              onChange={(e) => { const v = e.target.value; setFilter((f) => parseInquiryListFilter({ get: (k) => (k === "channel" ? v : k === "origin" ? f.origin : null) })); }}
+            >
+              <option value="">すべて</option>
+              {AD_CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {AD_CHANNEL_LABELS[c]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {filtered ? (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setFilter(EMPTY_INQUIRY_LIST_FILTER)}>
+              絞り込みを外す
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       <section>
         <div className="mb-1 flex flex-wrap items-center gap-2">
           <h3 className="text-xs font-semibold text-gray-700 dark:text-gray-200">
-            対応が必要{counts !== null ? ` ${counts.active}件` : ""}
+            対応が必要{counts !== null ? ` ${counts.active}件` : ""}{filtered ? "（絞り込み中）" : ""}
           </h3>
           {openCount > 0 && <span className="text-xs text-gray-500">表示中の未対応 {openCount}件</span>}
         </div>
