@@ -508,6 +508,46 @@ export interface SaleDmInquiryAcrossCampaigns extends SaleDmInquiry {
   adChannel?: { channel: AdChannel; manual: boolean } | null;
 }
 
+// 電話で受けた申込を手で登録する(2026-12-24)。売却DMの書き込み権限・連絡先を平文で見られる人(サーバーで確かめる)。
+// receivedAt=受けた日時(ISO・タイムゾーン付き・null なら今)。通知メール・受付メール・追客メールは送らない。
+export interface PhoneInquiryInput {
+  name: string;
+  phone: string;
+  email: string | null;
+  contactTime: string | null;
+  message: string | null;
+  propertyAddress: string | null;
+  adChannel: AdChannel;
+  receivedAt: string | null;
+}
+export async function createPhoneInquiry(input: PhoneInquiryInput) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { inquiry: { id: "mock-phone-inquiry" } };
+  }
+  return apiFetch<{ inquiry: { id: string } }>(`/api/properties/sale-dm/inquiries/phone`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** 一括査定サイトから物件として入った反響(読むだけの行・2026-12-24)。住所は市区町村+町名(丁目まで)に丸めたものだけ。 */
+export interface BulkAssessmentLead {
+  propertyId: string;
+  siteLabel: string;
+  createdAt: string;
+  location: string | null;
+  propertyTypeLabel: string | null;
+}
+export async function getBulkAssessmentLeads() {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { leads: [] as BulkAssessmentLead[], limit: 50 };
+  }
+  return apiFetch<{ leads: BulkAssessmentLead[]; limit: number }>(`/api/properties/sale-dm/inquiries/bulk-assessment`);
+}
+
 // 申込の「どの広告から来たか」を手で直す(2026-12-24)。売却DMの書き込み権限(サーバーで確かめる)。
 // channel=null で手で直した印を外し、クリックID・utm から決め直す。
 export async function updateSaleDmInquiryAdChannel(inquiryId: string, channel: AdChannel | null) {

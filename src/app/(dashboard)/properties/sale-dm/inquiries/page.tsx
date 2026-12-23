@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import SaleDmInquiryList from "@/components/sale-dm/inquiry-list";
 import { ConversionCsvPanel } from "@/components/sale-dm/conversion-csv-panel";
+import { BulkAssessmentLeads } from "@/components/sale-dm/bulk-assessment-leads";
 
 // 「査定の申込」画面(発注者判断 2026-09-18): キャンペーン作成者に限らず、売却DMを使える人は
 // 誰でも見て対応できる横断一覧。通知メールの本文からは `?focus=<inquiryId>` 付きで飛んで来る
@@ -27,9 +28,11 @@ function SaleDmInquiriesPageInner() {
     <div className="space-y-4">
       <PageHeader
         title="査定の申込"
-        description="公開LPから届いた査定のお申込みです。売却DMを使える人は誰でも対応できます。"
+        description="広告ページ・HP の査定フォーム・手紙の QR から届いた査定のお申込みと、電話で受けて登録した申込です。一括査定サイトからの反響も下に並びます。売却DMを使える人は誰でも対応できます。"
       />
       <SaleDmInquiryList mode="all" focusId={focusId} />
+      {/* 一括査定サイトから物件として入った反響(読むだけ・2026-12-24 案A)。 */}
+      <BulkAssessmentLeads />
       <ConversionCsvPanel />
     </div>
   );

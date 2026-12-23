@@ -9,9 +9,10 @@ import { InquiryFollowupLine } from "@/components/lead-followup/followup-status"
 import { InquiryReviewLine } from "@/components/sale-dm/inquiry-review-line";
 import { InquiryStageLine } from "@/components/sale-dm/inquiry-stage-line";
 import { InquiryAdChannelLine } from "@/components/sale-dm/inquiry-ad-channel-line";
+import { InquiryPhoneForm } from "@/components/sale-dm/inquiry-phone-form";
 import { AD_CHANNELS, AD_CHANNEL_LABELS } from "@/lib/sale-dm-letter/inquiry-ad-channel";
 import { EMPTY_INQUIRY_LIST_FILTER, parseInquiryListFilter, type InquiryListFilter } from "@/lib/sale-dm-letter/inquiry-list-filter";
-import { AUTO_REPLY_SENT_BY_HP, HP_SOURCE_LABEL, isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
+import { AUTO_REPLY_SENT_BY_HP, HP_SOURCE_LABEL, PHONE_SOURCE_LABEL, isAdIntakeSource, isSpamReviewSource } from "@/lib/sale-dm-letter/inquiry-source";
 import {
   USE_MOCK,
   fetchSaleDmInquiries,
@@ -309,6 +310,12 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
                     </>
                   ) : ""}
                 </span>
+              ) : i.source === "phone" ? (
+                // 電話で受けて手で登録した申込(2026-12-24): 宛先・物件・LP が無い。本人が話した所在地だけ。
+                <span className="text-xs text-gray-500" data-inquiry-source="phone">
+                  <span className="mr-1 inline-flex items-center rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-950/40 dark:text-teal-300">{PHONE_SOURCE_LABEL}</span>
+                  {i.propertyAddress ?? (i.freeTextHidden ? "所在地は表示する権限がありません" : "所在地の記入なし")}
+                </span>
               ) : (
                 <span className="text-xs text-gray-500">
                   {i.campaignName ?? "(削除されたキャンペーン)"}
@@ -402,7 +409,7 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
               読み直しで様子(状態・送った数)が変わったら作り直す(key)。 */}
           <InquiryFollowupLine key={`${i.id}:${i.followup?.state ?? "-"}:${i.followup?.sends.length ?? 0}`} inquiryId={i.id} initial={i.followup} />
           {/* 営業よけ(広告用の公開ページ・HP の査定フォームの申込だけ・2026-12-14〜): 要確認の理由・点数・未確認の印と切り替え。 */}
-          {mode === "all" && isAdIntakeSource(i.source) && i.review ? (
+          {mode === "all" && isSpamReviewSource(i.source) && i.review ? (
             <InquiryReviewLine inquiryId={i.id} review={i.review} onChanged={load} />
           ) : null}
           {/* どの広告から来たか(公開ページ・HP の申込だけ・2026-12-24〜): 札と、選び直す欄。 */}
@@ -510,6 +517,7 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
               <option value="dm">手紙の QR</option>
               <option value="public">広告ページ</option>
               <option value="hp">{HP_SOURCE_LABEL}</option>
+              <option value="phone">{PHONE_SOURCE_LABEL}</option>
             </select>
           </label>
           <label className="flex items-center gap-1">
@@ -532,6 +540,9 @@ export default function SaleDmInquiryList(props: SaleDmInquiryListProps) {
               絞り込みを外す
             </Button>
           ) : null}
+          {/* 電話で受けた申込を手で登録する(2026-12-24)。登録したら先頭から読み直す。 */}
+          <span className="ml-auto" />
+          <InquiryPhoneForm onCreated={load} />
         </div>
       ) : null}
 

@@ -189,7 +189,7 @@ describe("一覧の絞り込み", () => {
     expect(parseInquiryListFilter(get({}))).toEqual(EMPTY_INQUIRY_LIST_FILTER);
   });
   it("広告の種類で絞ったら広告から来た反響だけ(「不明」に手紙の QR を混ぜない)", () => {
-    expect(inquiryListFilterWhere({ channel: "unknown", origin: null })).toEqual({ adChannel: "unknown", source: { in: ["public", "hp"] } });
+    expect(inquiryListFilterWhere({ channel: "unknown", origin: null })).toEqual({ adChannel: "unknown", source: { in: ["public", "hp", "phone"] } });
     expect(inquiryListFilterWhere({ channel: "google", origin: "hp" })).toEqual({ adChannel: "google", source: "hp" });
     expect(inquiryListFilterWhere({ channel: null, origin: "dm" })).toEqual({ source: "dm" });
     // 手紙の QR と広告の種類を同時に選んだら0件(既定の unknown の DM を混ぜない・@codex #893 P2)。
