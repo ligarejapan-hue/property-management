@@ -2,7 +2,8 @@
 
 /**
  * 右上のベルの結線(通知 段階1)。見た目は `components/ui/notification-panel.tsx`。
- * 開くと件数の丸は消える(開いた時点の未確認は、閉じるまで背景色で残す)。
+ * 画面の動きの改善 P7(M44・2026-12-23): 開いただけでは既読にしない。押した通知だけを既読にして
+ * 件数を減らし、読んだものは薄く出す。開く画面が無い通知は、押しても一覧を閉じない(その場で薄くなる)。
  */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -35,13 +36,13 @@ const PANEL_LOOK: Record<Notice["kind"], Pick<NotificationPanelItem, "icon" | "t
   deal_schedule: { icon: "calendar", tone: "amber" },
 };
 
-export function toPanelItem(n: Notice, highlighted: boolean, now: Date): NotificationPanelItem {
+export function toPanelItem(n: Notice, now: Date): NotificationPanelItem {
   return {
     id: n.id,
     ...PANEL_LOOK[n.kind],
     message: n.message,
     meta: formatMeta(n, now),
-    unread: highlighted,
+    unread: !n.read,
     href: n.url,
   };
 }
@@ -51,10 +52,9 @@ function isSmartphone(): boolean {
 }
 
 export function HeaderBell() {
-  const { notices, markAllRead, permission, requestPermission, push, setDeviceScope } = useNotices();
+  const { notices, markAllRead, markRead, permission, requestPermission, push, setDeviceScope } = useNotices();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [requesting, setRequesting] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -79,13 +79,11 @@ export function HeaderBell() {
       setOpen(false);
       return;
     }
-    setHighlight(new Set(notices.filter((n) => !n.read).map((n) => n.id)));
-    if (unreadNoticeCount(notices) > 0) markAllRead();
     setOpen(true);
   };
 
   const now = new Date();
-  const items = notices.map((n) => toPanelItem(n, highlight.has(n.id), now));
+  const items = notices.map((n) => toPanelItem(n, now));
 
   return (
     <div ref={wrapRef} className="relative">
@@ -98,11 +96,10 @@ export function HeaderBell() {
           onDeviceScopeChange={(scope) => void setDeviceScope(scope)}
           deviceLabel={isSmartphone() ? "このスマホ" : "この PC"}
           requesting={requesting}
-          onMarkAllRead={() => {
-            markAllRead();
-            setHighlight(new Set());
-          }}
+          onMarkAllRead={markAllRead}
           onItemClick={(item) => {
+            markRead(item.id);
+            if (!item.href) return;
             setOpen(false);
             if (item.href && item.href !== window.location.pathname) router.push(item.href);
           }}

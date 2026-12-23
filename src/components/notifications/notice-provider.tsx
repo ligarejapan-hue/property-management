@@ -19,6 +19,7 @@ import {
   readSwitchMark,
   loadNotices,
   markAllNoticesRead,
+  markNoticeRead,
   readNoticeSnapshot,
   saveNotices,
   serverNoticeSnapshot,
@@ -85,6 +86,8 @@ interface NoticeContextValue {
   withdraw: (tag: string) => void;
   notices: Notice[];
   markAllRead: () => void;
+  /** 押した1件だけを既読にする(M44)。 */
+  markRead: (id: string) => void;
   permission: NotificationSupport;
   requestPermission: () => Promise<void>;
   push: PushState;
@@ -101,6 +104,7 @@ const NoticeContext = createContext<NoticeContextValue>({
   withdraw: noop,
   notices: [],
   markAllRead: noop,
+  markRead: noop,
   permission: "unsupported",
   requestPermission: async () => {},
   push: { status: "off" },
@@ -322,6 +326,17 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // 画面の動きの改善 P7(M44): 押した1件だけを既読にする。守りは「すべて確認済み」と同じ
+  // (後片付けを知らされたタブからは書き換えない・ほかのタブと順に書く)。
+  const markRead = useCallback((id: string) => {
+    withNoticeLock(() => {
+      if (switchedRef.current || readSwitchMark() !== switchMarkRef.current) return;
+      const list = loadNotices(Date.now());
+      const next = markNoticeRead(list, id);
+      if (next !== list) saveNotices(next);
+    });
+  }, []);
+
   // ⚠後片付け(ログアウト・ログイン画面)が起きていたら登録し直さない(解除のあとに配信を再開させない)。
   //   ref を読む関数は、ref を書き換える処理(上の useEffect・notify)より後ろで作る(react-hooks/immutability)。
   const isCancelled = useCallback(() => switchedRef.current || readSwitchMark() !== switchMarkRef.current, []);
@@ -362,8 +377,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   }, [isCancelled]);
 
   const value = useMemo(
-    () => ({ notify, toast, withdraw, notices, markAllRead, permission, requestPermission, push, setDeviceScope, extendPush }),
-    [notify, toast, withdraw, notices, markAllRead, permission, requestPermission, push, setDeviceScope, extendPush],
+    () => ({ notify, toast, withdraw, notices, markAllRead, markRead, permission, requestPermission, push, setDeviceScope, extendPush }),
+    [notify, toast, withdraw, notices, markAllRead, markRead, permission, requestPermission, push, setDeviceScope, extendPush],
   );
 
   return (

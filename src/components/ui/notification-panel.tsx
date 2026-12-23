@@ -150,7 +150,8 @@ export function NotificationPanel({
                   data-ui="raw"
                   type="button"
                   onClick={() => onItemClick(item)}
-                  className={`flex w-full gap-2.5 px-3.5 py-3 text-left text-sm leading-relaxed hover:bg-gray-50 dark:hover:bg-gray-800/60 ${
+                  data-read={item.unread ? "false" : "true"}
+                  className={`flex w-full gap-2.5 px-3.5 py-3 text-left text-sm leading-relaxed transition-colors hover:bg-gray-50 motion-reduce:transition-none dark:hover:bg-gray-800/60 ${
                     item.unread ? "bg-indigo-50/70 dark:bg-indigo-500/10" : ""
                   }`}
                 >
@@ -158,7 +159,10 @@ export function NotificationPanel({
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-gray-900 dark:text-gray-100">{item.message}</span>
+                    {/* 画面の動きの改善 P7(M44): 読んだ通知は文字を薄く */}
+                    <span className={`block ${item.unread ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>
+                      {item.message}
+                    </span>
                     <span className="mt-0.5 block text-[11px] text-gray-500 dark:text-gray-400">{item.meta}</span>
                   </span>
                   {item.unread && (
