@@ -9,6 +9,7 @@
  * - 一棟アパート・一棟マンションのページでは、区分の中古マンションの単価を当てはめないよう単価の表を出さない。
  */
 import { escapeHtml } from "./templates/index";
+import { jaChunks } from "./ja-line-break";
 
 export interface LpMarketRow { area: string; label: string; value: string; change: string }
 
@@ -48,13 +49,23 @@ function rowsHtml(): string {
   ).join("") + `</dl>`;
 }
 
+/**
+ * 段落の HTML。最後の文節(ja-line-break の切れ目)だけは途中で折らない(.mkt-tail=white-space:nowrap)。
+ * スマホ幅で「た。」のように文末の1文字だけが次の行に落ちるのを防ぐ(2026-12-24 375px で一棟の版の1段落目に出た)。
+ */
+function paraHtml(text: string): string {
+  const chunks = jaChunks(text);
+  const tail = chunks.pop() ?? "";
+  return chunks.map(escapeHtml).join("") + (tail ? `<span class="mkt-tail">${escapeHtml(tail)}</span>` : "");
+}
+
 /** 欄の中身(見出しを除く)。 */
 function bodyHtml(kind: LpMarketKind, pCls: string, noteCls: string): string {
   const lead = kind === "ittou" ? LP_MARKET.ittouLead : LP_MARKET.lead;
-  return `<p class="${pCls}">${escapeHtml(lead)}${escapeHtml(LP_MARKET.rate)}</p>` +
+  return `<p class="${pCls}">${paraHtml(lead + LP_MARKET.rate)}</p>` +
     (kind === "ittou" ? "" : rowsHtml()) +
-    `<p class="${pCls}">${escapeHtml(LP_MARKET.stance)}</p>` +
-    `<p class="${noteCls}">${escapeHtml(LP_MARKET.source)}</p>`;
+    `<p class="${pCls}">${paraHtml(LP_MARKET.stance)}</p>` +
+    `<p class="${noteCls}">${paraHtml(LP_MARKET.source)}</p>`;
 }
 
 /** 今までの見た目(renderLpPage)用。 */
@@ -66,6 +77,7 @@ export const LP_MARKET_CSS = [
   ".mkt dd{margin:0;text-align:right}",
   ".mkt dd b{display:block;font-size:18px;font-variant-numeric:tabular-nums}",
   ".mkt dd span{font-size:13px;color:#5d594f}",
+  ".mkt-tail{white-space:nowrap}",
 ].join("\n");
 
 export function lpMarketSectionHtml(kind: LpMarketKind, now: Date = new Date()): string {
@@ -83,6 +95,7 @@ export const LP_MARKET_DESIGN_CSS = [
   ".mkt dd b{display:block;font-size:19px;font-variant-numeric:tabular-nums}",
   ".mkt dd span{font-size:13px;opacity:.75}",
   ".mktnote{text-align:left}",
+  ".mkt-tail{white-space:nowrap}",
 ].join("\n");
 
 export function lpMarketDesignSectionHtml(kind: LpMarketKind, h2: (parts: string[]) => string, now: Date = new Date()): string {

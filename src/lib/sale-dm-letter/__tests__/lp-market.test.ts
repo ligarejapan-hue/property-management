@@ -40,6 +40,18 @@ describe("今の相場の動き", () => {
     expect(html).toContain("約3割");
   });
 
+  it("どの段落も最後の文節は途中で折らない(文末の1文字だけが次の行に落ちない)", () => {
+    for (const kind of ["default", "ittou"] as const) {
+      const html = lpMarketSectionHtml(kind, new Date("2026-12-24T00:00:00Z"));
+      const paras = html.match(/<p class="[^"]*">[\s\S]*?<\/p>/g) ?? [];
+      expect(paras.length).toBe(3);
+      for (const p of paras) expect(p).toMatch(/<span class="mkt-tail">[^<]{2,}<\/span><\/p>$/);
+      // 2026-12-24 375px で一棟の版の1段落目が「た。」だけ次の行に落ちた。
+      expect(html).toContain('<span class="mkt-tail">引き上げました。</span>');
+    }
+    expect(renderLpPage(input())).toContain(".mkt-tail{white-space:nowrap}");
+  });
+
   it("今までの見た目の LP: FAQ の前に入り、見出しに「一棟」があれば表を出さない", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
