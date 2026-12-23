@@ -10,7 +10,7 @@
  * - ⚠送れたあとも書き手は閉じない(画面が作り直されずに残り、また直すことがある・@codex #890 P2)。
  *   sent は保存した文を「最初の文」にするだけ=以後はそこから変えたときだけ控える。
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readDraft } from "@/lib/drafts/draft-store";
 import { parseLongTextDraft, restorableText, type LongTextDraft } from "@/lib/drafts/screens/long-text";
 import { useDraftAutosave } from "./use-draft";
@@ -43,6 +43,11 @@ export function useLongTextDraft(key: string | null, base: string) {
   const isEmpty = useCallback((d: LongTextDraft) => d.text === current.base || d.text.trim() === "", [current.base]);
   const data = useMemo<LongTextDraft>(() => ({ rev: 1, text: current.text }), [current.text]);
   const draft = useDraftAutosave(key, data, isEmpty, null);
+  // 今の欄の文(送っている最中にも打てる)。送れなかったときは、送ったときの文ではなくこれで控え直す(@codex #890 P2)。
+  const latest = useRef(data);
+  useEffect(() => {
+    latest.current = data;
+  }, [data]);
 
   const setText = useCallback((text: string) => setState((s) => ({ ...s, text })), []);
 
@@ -59,8 +64,8 @@ export function useLongTextDraft(key: string | null, base: string) {
     /** 戻したお知らせだけを閉じる(送れたあとなど)。 */
     hideRestored: () => setState((s) => ({ ...s, restoredAt: null })),
     beforeSend: () => draft.discard(),
-    /** 送れなかった: 欄に残っている文をすぐ控え直す(打ち直さずに離れても消えないように)。 */
-    afterFailed: () => draft.writeNow(data),
+    /** 送れなかった: 欄に残っている今の文をすぐ控え直す(打ち直さずに離れても消えないように)。 */
+    afterFailed: () => draft.writeNow(latest.current),
     /** 送れた: 保存した文を最初の文にする(書き手は閉じない=このあと直しても控える)。 */
     sent: (savedText: string) => setState((s) => ({ ...s, base: savedText, restoredAt: null })),
   };

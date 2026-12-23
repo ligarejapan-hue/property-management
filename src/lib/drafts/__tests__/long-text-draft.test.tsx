@@ -107,6 +107,13 @@ describe("3つの欄のつなぎ方(ソースの確かめ)", () => {
     expect(s).toContain("if (state.key !== key || state.propBase !== base) {");
   });
 
+  it("★送れなかったら、送ったときの文ではなく今の欄の文で控え直す(送っている最中に打った分を消さない・@codex #890 P2)", () => {
+    const s = code("src/hooks/use-long-text-draft.ts");
+    expect(s).toContain("afterFailed: () => draft.writeNow(latest.current),");
+    expect(s).toMatch(/useEffect\(\(\) => \{\s*latest\.current = data;\s*\}, \[data\]\);/);
+    expect(s).not.toContain("draft.writeNow(data)");
+  });
+
   it("経緯のメモ: サーバー描画の間は控えを使わない・送る前に捨て、失敗したら控え直す", () => {
     const s = code("src/components/properties/comment-tab.tsx");
     expect(s).toContain("useLongTextDraft(clientReady ? propertyCommentDraftKey(propertyId, parentId) : null, \"\")");
