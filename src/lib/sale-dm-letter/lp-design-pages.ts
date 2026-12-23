@@ -23,6 +23,7 @@ import { LP_CLICK_ID_KEEP_SCRIPT } from "./lp-click-ids";
 import { lpRecaptchaCreditHtml, lpRecaptchaFormAttr, lpRecaptchaHeadHtml, lpSalesNoticeHtml } from "./lp-recaptcha-shared";
 import { formatPhoneJp } from "../phone-format-jp";
 import { LP_BRAND } from "./lp-brand";
+import { LP_MARKET_DESIGN_CSS, lpMarketDesignSectionHtml } from "./lp-market";
 import { HONEYPOT_FIELD, INQUIRY_LIMITS } from "./inquiry-input";
 import { AD_HIDDEN_FIELDS, INQUIRY_SUBMIT_ALL_FORMS_SCRIPT, LP_CTA_LABEL, fieldError, googleTagScripts, ogMetaTags } from "./lp-page";
 import type { LpFormInput, LpPublicInput, LpRenderInput } from "./lp-render-input";
@@ -711,6 +712,11 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
       search.related.map((l) => `<li><a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a></li>`).join("") + `</ul></div></section>`
     : "";
   // 買取の版だけの CSS は後ろに足す(4区の案5の出力は変えない)。リンクの節の CSS も出すときだけ。
+  // 「今の相場の動き」(lp-market.ts・2026-12-24 発注者): FAQ の前に入れる(どの並びも最後が申込・その前が FAQ)。
+  // 一棟アパート・一棟マンションの版は区分の単価を当てはめないよう表を出さない。
+  const market = lpMarketDesignSectionHtml(design === "compare" && (variant === "apartment" || variant === "mansion") ? "ittou" : "default", h2);
+  const parts = kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx);
+  if (market) parts.splice(Math.max(0, parts.length - 2), 0, market);
   const css = LP_DESIGN_COMMON_CSS + "\n" + LP_DESIGN_EXTRA_CSS[design] + (kaitori ? "\n" + LP_COMPARE_KAITORI_CSS : "") +
     (related ? "\n" + LP_DESIGN_RELATED_CSS : "");
   const scripts = `<script>${MOTION_SCRIPT}</script>` +
@@ -720,7 +726,7 @@ export function renderLpDesignPage(design: LpDesignKey, input: LpRenderInput, va
     (ctx.form ? `<script>${INQUIRY_SUBMIT_ALL_FORMS_SCRIPT}</script>` : "");
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
     `<meta name="robots" content="${robots}"><meta name="referrer" content="strict-origin"><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}` +
-    `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>` +
+    `<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><style>${css}</style>${market ? `<style>${LP_MARKET_DESIGN_CSS}</style>` : ""}` +
     `<script>${RV_HEAD_SCRIPT}</script>${googleTag}${lpRecaptchaHeadHtml(ctx.form ? ctx.pub?.recaptchaSiteKey : null)}</head><body data-lp-design="${design}">` +
-    header + (kaitori ? compareKaitori(ctx, kaitori) : ORDER[design](ctx)).join("") + related + footer + bar + scripts + `</body></html>`;
+    header + parts.join("") + related + footer + bar + scripts + `</body></html>`;
 }

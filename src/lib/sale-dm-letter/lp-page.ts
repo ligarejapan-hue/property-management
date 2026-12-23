@@ -19,6 +19,7 @@ import {
   lpSalesNoticeHtml,
 } from "./lp-recaptcha-shared";
 import { escapeHtml } from "./templates/index";
+import { LP_MARKET_CSS, lpMarketSectionHtml } from "./lp-market";
 import { renderFigureHtml, type FigureOptions } from "./lp-figures";
 import { jaHeadingHtml, jaWrapHtml } from "./ja-line-break";
 import { LP_BRAND, type LpBrandImage } from "./lp-brand";
@@ -895,6 +896,9 @@ export function renderLpPage(input: LpRenderInput): string {
   const introHtml = paragraphs(input.intro, cta);
   // チェック札を実際に描いたかで判定する(元の段落で判定すると、実例の題を切り分けた後にできた札を見落とす=@codex #488 R4 P2)。
   const hasChecks = /data-check="1"/.test(introHtml + sections);
+  // 「今の相場の動き」(lp-market.ts・2026-12-24 発注者)。一棟のページ(見出しに「一棟」)は区分の単価を当てはめないよう表を出さない。
+  const isIttou = [input.headline, ...input.sections.map((s) => s.heading)].some((t) => t.includes("一棟"));
+  const market = lpMarketSectionHtml(isIttou ? "ittou" : "default");
   const faq = input.faq.length === 0 ? "" : `<section><h2>よくあるご質問</h2><div class="faq">${input.faq.map((f) =>
     `<details><summary><span class="q">Q</span><span class="qt">${jaWrapHtml(f.q)}</span></summary><div class="a"><b>A</b><p>${escapeHtml(f.a).replace(/\n/g, "<br />")}</p></div></details>`,
   ).join("")}</div></section>`;
@@ -940,11 +944,11 @@ export function renderLpPage(input: LpRenderInput): string {
     ? `<section class="lp-more" aria-label="ほかの物件のご相談"><h2>ほかの物件のご相談</h2><ul>` +
       search.related.map((l) => `<li><a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a></li>`).join("") + `</ul></section>`
     : "";
-  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}<style>${CSS}</style>${related ? `<style>${LP_RELATED_CSS}</style>` : ""}${googleTag}${lpRecaptchaHeadHtml(rcKey)}</head><body>${band}${header}<main>` +
+  return `<!doctype html><html lang="ja"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="${robots}" /><meta name="referrer" content="strict-origin" /><title>${escapeHtml(input.headline)}</title>${canonical}${ogMeta}<style>${CSS}</style>${related ? `<style>${LP_RELATED_CSS}</style>` : ""}${market ? `<style>${LP_MARKET_CSS}</style>` : ""}${googleTag}${lpRecaptchaHeadHtml(rcKey)}</head><body>${band}${header}<main>` +
     // 写真は枠(.hero-zoom)の中でゆっくり寄る(発注者承認 2026-10-29)。枠の外にははみ出さない。
     (input.hero ? `<div class="hero-zoom">${img(input.hero, "hero", "", true)}</div>` : "") +
     `<div class="wrap">${heroCopy}` +
-    introHtml + sections + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + lpRecaptchaCreditHtml(rcKey, "light") + unsub +
+    introHtml + sections + market + faq + (input.form ? formSection(input.form, telHref, input.company.phone, pub) : "") + related + company + lpRecaptchaCreditHtml(rcKey, "light") + unsub +
     `</div></main>${bar}<script data-lp-bar="1">${BAR_SCRIPT}</script>${script}${clickIdKeep}${submitGuard}${checklistScript}<script>${MOTION_SCRIPT}${sections.includes('<div class="cases">') ? CASES_SCRIPT : ""}</script></body></html>`;
 }
 

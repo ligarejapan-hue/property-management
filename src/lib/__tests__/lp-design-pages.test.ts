@@ -12,11 +12,15 @@ import {
 } from "@/lib/sale-dm-letter/lp-design-pages";
 import { LP_COMPARE_KAITORI_CSS, LP_DESIGN_COMMON_CSS, LP_DESIGN_EXTRA_CSS } from "@/lib/sale-dm-letter/lp-design-styles";
 import { INQUIRY_CLIENT_CHECK_SOURCE, LP_PAGE_HEADERS } from "@/lib/sale-dm-letter/lp-page";
+import { LP_MARKET_DESIGN_CSS } from "@/lib/sale-dm-letter/lp-market";
 import type { LpRenderInput } from "@/lib/sale-dm-letter/lp-render-input";
 import { parseInquiryForm } from "@/lib/sale-dm-letter/inquiry-input";
 
 // 2026-11-24 発注者「売却の代表LP 5つの見た目(比較テスト用)」(設計 docs/superpowers/specs/2026-11-24-lp-design-ab/README.md)
 
+// 2026-12-24: 「今の相場の動き」の欄(lp-market.ts・公表から4か月だけ出す)は見本の後に足したもの。
+// 見本どおりか・main の出力と同じかは、この欄とその CSS を取り除いて確かめる(欄そのものは lp-market.test.ts)。
+const noMarket = (h: string) => h.replace(/<section class="sec light market">[\s\S]*?<\/section>/, "").replace(`<style>${LP_MARKET_DESIGN_CSS}</style>`, "");
 const SPEC = join(process.cwd(), "docs/superpowers/specs/2026-11-24-lp-design-ab");
 const SAMPLE: Record<LpDesignKey, string> = {
   base: "design-0-base.html", form: "design-1-form.html", question: "design-2-question.html",
@@ -114,7 +118,7 @@ describe.each(LP_DESIGN_KEYS)("見た目 %s", (design) => {
   it("見本の文言をそのまま出し、足さない", () => {
     const sample = readFileSync(join(SPEC, SAMPLE[design]), "utf8");
     const want = texts(sample).filter((t) => !SAMPLE_ONLY.has(t) && !REMOVED[design].has(t));
-    const got = texts(html);
+    const got = texts(noMarket(html));
     const missing = [...new Set(want)].filter((t) => !got.includes(t));
     const added = [...new Set(got)].filter((t) => !want.includes(t) && !PROD_ONLY.has(t) && !ADDED_20261125[design].has(t));
     expect(missing).toEqual([]);
@@ -703,7 +707,7 @@ it("買取の版の文言・CSS は、もとの compare とほかの案には出
 // 2026-12-24: そのスクリプトが utm も覚えるようになった(スクリプトを前の版に戻した出力が前のハッシュ e028f1fd… と一致すると確かめてから更新)。
 it("もとの compare(/lp/baikyaku-compare)の出力は変えない(main の出力のハッシュ)", () => {
   const sha = (h: string) => createHash("sha256").update(h).digest("hex");
-  expect(sha(renderLpDesignPage("compare", input()))).toBe("579b27ef8c0195eda1e620c2aabde62474ab1b0fd7523d994988a44ffac06965");
+  expect(sha(noMarket(renderLpDesignPage("compare", input())))).toBe("579b27ef8c0195eda1e620c2aabde62474ab1b0fd7523d994988a44ffac06965");
 });
 
 describe("loadPublicLpPage と見た目の対応表", () => {
