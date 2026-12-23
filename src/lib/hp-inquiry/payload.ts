@@ -24,6 +24,17 @@ import type { LpInquiryReview } from "@/lib/sale-dm-letter/lp-recaptcha";
 /** 本文の上限(LP の申込と同じ 32KB)。 */
 export const HP_INQUIRY_MAX_BODY_BYTES = 32 * 1024;
 export const HP_SOURCE_PAGE_MAX = 200;
+
+/**
+ * 送信元ページの題名を、連絡先が紛れていない形のときだけ返す(@codex #888 P1)。HP のフォームの隠し欄は
+ * ブラウザが書き換えられる=署名があっても中身は信用できない文字。「@」を含む・区切り(空白 - . _ ( ) /)を除いて
+ * 数字が10桁以上続く(電話番号の形)ものは null(保存しない)。HP 側も 1.0.7 で本物のページの題名を送る。
+ */
+export function safeHpSourcePage(v: string): string | null {
+  if (v === "" || v.includes("@")) return null;
+  if (/[0-9]{10,}/.test(v.replace(/[\s\-._()/]/g, ""))) return null;
+  return v;
+}
 /** 投稿ID(数字だけ・20桁まで)。 */
 const EXTERNAL_ID_RE = /^[1-9][0-9]{0,19}$/;
 /** 受け付ける申込の時刻: 今から7日前まで(HP は24時間で送り直しを諦める)・10分先まで(時計のずれ)。 */
@@ -124,7 +135,7 @@ export function parseHpInquiryPayload(raw: unknown, nowMs: number): HpInquiryPar
     submittedAt: new Date(submittedMs),
     input: parsed.value,
     ad,
-    sourcePage: page === "" ? null : page,
+    sourcePage: safeHpSourcePage(page),
     review,
     autoReplySent,
   };

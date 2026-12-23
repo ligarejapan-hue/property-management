@@ -48,7 +48,13 @@ describe("public だけの判定が残っていない", () => {
   it("一覧の API: HP の申込に LP のリンクは付けない・送信元ページを返す", () => {
     const s = src("src/app/api/properties/sale-dm/inquiries/route.ts");
     expect(s).toContain('lpUrl: r.source === "public" ? publicLpUrl(');
-    expect(s).toContain('sourcePage: r.source === "hp" ? (r.sourcePage ?? null) : null');
+    // 送信元ページの題名は外から届く文字=電話・メールを素で見られる人だけ(@codex #888 P1)。
+    expect(s).toContain('sourcePage: r.source === "hp" && freeTextVisible ? (r.sourcePage ?? null) : null');
+  });
+  it("通知メール: 送信元ページの題名は件名・本文に入れない(最小の詳しさでも件名は出る・@codex #888 P1)", () => {
+    const s = src("src/lib/sale-dm-letter/inquiry-notify.ts");
+    expect(s).not.toContain("sourcePage");
+    expect(s).toMatch(/\? HP_SOURCE_LABEL \/\//);
   });
   it("追客メール・受付メールの重複確認は HP が送った受付メールも数える", () => {
     expect(src("src/lib/lead-followup/run.ts")).toContain("autoReplyStatus: { in: [...AUTO_REPLY_SENT_STATES] }");

@@ -45,8 +45,6 @@ async function loadFacts(inquiryId: string) {
       notifySentUserIds: true,
       // 広告用の公開ページからの申込(設計 2026-10-20): draft は無く、scenario(DMの種類)と所在地・広告の印を持つ。
       source: true,
-      // HP の査定フォームからの申込(2026-12-23): 送信元ページの題名。
-      sourcePage: true,
       propertyAddress: true,
       utmSource: true,
       utmMedium: true,
@@ -252,7 +250,7 @@ export async function notifyInquiry(inquiryId: string, opts: { now?: () => Date 
       campaignName: draft
         ? draft.campaign.name
         : isHp
-          ? `${HP_SOURCE_LABEL}(${row.sourcePage ?? "-"})`
+          ? HP_SOURCE_LABEL // 送信元ページの題名は外から届く文字=件名(最小の詳しさでも出る)に入れない(@codex #888 P1)
           : `広告ページ(${row.scenario?.name ?? "-"})`,
       dmVariantLabel: draft ? draft.variant.label : null,
       lpVariantLabel: draft?.lpVariant?.label ?? null,

@@ -6,7 +6,7 @@ import { lpSpamReasonLabel } from "@/lib/sale-dm-letter/lp-recaptcha-shared";
 const F: InquiryNotifyFacts = {
   inquiryId: "22222222-2222-4222-8222-222222222222",
   submittedAt: new Date("2026-12-23T05:05:00Z"),
-  campaignName: "HP 売却ページ(売却査定)",
+  campaignName: "HP 売却ページ",
   dmVariantLabel: null,
   lpVariantLabel: null,
   location: null,
@@ -26,9 +26,9 @@ const F: InquiryNotifyFacts = {
 describe("buildInquiryNotifyMail(HP の査定フォームからの申込)", () => {
   it("件名=【査定申込】HP 売却ページ(送信元ページ)・本文の頭で HP からも届いていることを書く", () => {
     const m = buildInquiryNotifyMail(F, { detail: "minimal", appBaseUrl: null });
-    expect(m.subject).toBe("【査定申込】HP 売却ページ(売却査定)");
+    expect(m.subject).toBe("【査定申込】HP 売却ページ");
     expect(m.text).toContain("HP の査定フォームから査定のお申込みが届きました(HP からも通知メールが届いています)。");
-    expect(m.text).toContain("出どころ: HP 売却ページ(売却査定)");
+    expect(m.text).toContain("出どころ: HP 売却ページ");
     expect(m.text).not.toContain("DM型:");
   });
   it("minimal: 所在地の中身・経路・連絡先は出さない", () => {

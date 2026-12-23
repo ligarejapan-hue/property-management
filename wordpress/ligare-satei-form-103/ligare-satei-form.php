@@ -538,6 +538,7 @@ JS;
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="ligare-satei__form"<?php echo '' !== $rc_sitekey ? ' data-rc-sitekey="' . esc_attr( $rc_sitekey ) . '"' : ''; ?>>
 					<input type="hidden" name="action" value="ligare_satei_submit">
 					<input type="hidden" name="source" value="<?php echo esc_attr( get_the_title() ); ?>">
+					<input type="hidden" name="source_id" value="<?php echo esc_attr( (string) (int) get_the_ID() ); ?>">
 					<input type="hidden" name="redirect" value="<?php echo esc_url( get_permalink() ); ?>">
 					<?php wp_nonce_field( self::NONCE, self::NONCE ); ?>
 					<?php $lg_t = time(); ?>
@@ -797,6 +798,16 @@ JS;
 		return $ad;
 	}
 
+	/* フォームを置いた公開ページの題名（番号が公開中の、このフォームのショートコードを含むページのときだけ。それ以外は空） */
+	private static function trusted_source_title() {
+		$pid  = isset( $_POST['source_id'] ) ? absint( wp_unslash( $_POST['source_id'] ) ) : 0;
+		$page = $pid ? get_post( $pid ) : null;
+		if ( ! $page || 'publish' !== $page->post_status || ! has_shortcode( (string) $page->post_content, 'ligare_satei_form' ) ) {
+			return '';
+		}
+		return trim( wp_strip_all_tags( (string) get_post_field( 'post_title', $pid, 'raw' ) ) );
+	}
+
 	/* reCAPTCHA を確認できなかった理由（日本語）→ 社内システムの決まった値 */
 	private static function unverified_code( $why ) {
 		$why = (string) $why;
@@ -866,7 +877,7 @@ JS;
 			'contactTime'     => self::pm_cut( get_post_meta( $post_id, 'time', true ), 60 ),
 			'message'         => self::pm_cut( get_post_meta( $post_id, 'message', true ), 1000 ),
 			'propertyAddress' => self::pm_cut( get_post_meta( $post_id, 'address', true ), 200 ),
-			'sourcePage'      => self::pm_cut( get_post_meta( $post_id, 'source', true ), 200 ),
+			'sourcePage'      => self::pm_cut( get_post_meta( $post_id, '_ligare_source_title', true ), 200 ),
 			'ad'              => (object) $out, // 空でも {}（[] にしない）
 			'review'          => array(
 				'suspect'             => ! empty( $review['suspect'] ),
@@ -1064,6 +1075,8 @@ JS;
 		$source  = sanitize_text_field( wp_unslash( $_POST['source'] ?? '' ) );
 		$consent = ! empty( $_POST['consent'] );
 		$ad      = self::read_ad_from_post();
+		// 社内システムへ送る送信元ページの題名は、ブラウザが書ける source ではなく、フォームのある公開ページの本当の題名にする
+		$source_title = self::trusted_source_title();
 
 		// 人の操作の確認（入力時に JS が入れる印と、フォーム表示から送信までの秒数）
 		$js_ok      = isset( $_POST['ligare_js'] ) && '1' === $_POST['ligare_js'];
@@ -1133,6 +1146,9 @@ JS;
 			}
 			if ( $ad ) {
 				update_post_meta( $post_id, '_ligare_ad', wp_slash( $ad ) );
+			}
+			if ( '' !== $source_title ) {
+				update_post_meta( $post_id, '_ligare_source_title', wp_slash( $source_title ) );
 			}
 			// 社内システムへ送るときの判定（受けた時点のものを固定で残す＝あとで「通常に戻す」を押しても送る中身は変わらない）
 			update_post_meta(

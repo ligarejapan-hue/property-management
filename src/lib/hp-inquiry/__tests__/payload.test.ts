@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseHpInquiryPayload, HP_SUBMITTED_AT_MAX_AGE_MS } from "../payload";
+import { parseHpInquiryPayload, safeHpSourcePage, HP_SUBMITTED_AT_MAX_AGE_MS } from "../payload";
 import { INQUIRY_LIMITS } from "@/lib/sale-dm-letter/inquiry-input";
 
 // 2026-12-23 発注者「HP の査定フォームの申込を社内システムへ」: 本文の検査(LP の申込と同じ上限)と要確認の受け取り。
@@ -59,6 +59,32 @@ describe("parseHpInquiryPayload: 受ける形", () => {
     expect(ok().fingerprint).toBe(ok().fingerprint);
     expect(ok({ message: "売却を考えています。" }).fingerprint).not.toBe(ok().fingerprint);
     expect(ok({ review: { suspect: true, reasons: ["no_js"], recaptchaScore: null, recaptchaUnverified: null } }).fingerprint).not.toBe(ok().fingerprint);
+  });
+});
+
+describe("parseHpInquiryPayload: 送信元ページ(ブラウザが書き換えられる隠し欄・@codex #888 P1)", () => {
+  it.each([
+    ["電話番号", "売却査定 090-1234-5678"],
+    ["区切りなしの電話番号", "09012345678"],
+    ["国番号つき", "+81 (90) 1234 5678"],
+    ["全角の電話番号(NFKC で半角に)", "０９０－１２３４－５６７８"],
+    ["メール", "mihon@example.com"],
+    ["全角の@", "mihon＠example.com"],
+  ])("%s は保存しない(null)・申込そのものは受ける", (_l, page) => {
+    expect(ok({ sourcePage: page }).sourcePage).toBeNull();
+  });
+  it("数字が9桁以下の題名はそのまま", () => {
+    expect(ok({ sourcePage: "2026年 4区の売却査定" }).sourcePage).toBe("2026年 4区の売却査定");
+  });
+});
+
+describe("safeHpSourcePage", () => {
+  it("空・@・10桁以上の数字は null", () => {
+    expect(safeHpSourcePage("")).toBeNull();
+    expect(safeHpSourcePage("a@b")).toBeNull();
+    expect(safeHpSourcePage("03.1234.5678")).toBeNull();
+    expect(safeHpSourcePage("03/1234/5678")).toBeNull();
+    expect(safeHpSourcePage("売却 123456789")).toBe("売却 123456789");
   });
 });
 

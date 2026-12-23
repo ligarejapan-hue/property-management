@@ -137,8 +137,8 @@ export async function GET(req: NextRequest) {
                 : null,
               // 申し込まれたLP(公開名は個人情報ではない=権限に関係なく返す)。HP の申込は LP が無い=null。
               lpUrl: r.source === "public" ? publicLpUrl(r.publicSlug, publicPageCfg.trackingBaseUrl) : null,
-              // HP の申込の送信元ページの題名(HP のページの名前=個人情報ではない)。
-              sourcePage: r.source === "hp" ? (r.sourcePage ?? null) : null,
+              // HP の申込の送信元ページの題名。外から届く文字なので、経路(utm)と同じく電話・メールを素で見られる人だけ(@codex #888 P1)。
+              sourcePage: r.source === "hp" && freeTextVisible ? (r.sourcePage ?? null) : null,
             },
       ]),
     );
