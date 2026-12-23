@@ -4,10 +4,22 @@ import { getApiSession, getUserPermissions, handleApiError, apiResponse } from "
 import { hasPermission } from "@/lib/permissions";
 import { isPropertyScopedRole } from "@/lib/property-access";
 import { containsVariants } from "@/lib/notation";
-import { isSimilarSearchable, pickSimilarProperties, similarSearchPrefix } from "@/lib/properties/similar-properties";
+import {
+  isSimilarSearchable,
+  pickSimilarProperties,
+  similarSearchPrefix,
+  SIMILAR_PROPERTY_LIMIT,
+  type SimilarPropertyCandidate,
+} from "@/lib/properties/similar-properties";
 
-/** DB から広めに取る候補の数(最終の判定は pickSimilarProperties)。貼り付けて物件化の住所の候補と同じ。 */
-const SIMILAR_CANDIDATE_FETCH_LIMIT = 300;
+/** DB から1回に取る候補の数(最終の判定は pickSimilarProperties)。 */
+export const SIMILAR_CANDIDATE_PAGE_SIZE = 300;
+/**
+ * 何回まで続けて取るか(同じ町名の物件が多いとき・@codex #897 P2)。1回目だけで打ち切ると、
+ * 新しく更新された別の番地の物件で埋まり、古い同じ住所の物件が知らせから漏れる。
+ * 打つたびの問い合わせなので上限を置く(300×20=6,000件)。
+ */
+export const SIMILAR_CANDIDATE_MAX_PAGES = 20;
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 
@@ -41,18 +53,26 @@ export async function POST(request: NextRequest) {
     const scope = isPropertyScopedRole(session.role)
       ? [{ OR: [{ createdBy: session.id }, { assignedTo: session.id }] }]
       : [];
-    const rows = await prisma.property.findMany({
-      where: {
-        isArchived: false,
-        // ケ・ヶの書き方の違いも拾う(物件一覧の候補と同じ containsVariants)。
-        AND: [...scope, { OR: containsVariants("address", prefix) }],
-      },
-      select: { id: true, address: true, lotNumber: true, buildingName: true, roomNo: true },
-      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      take: SIMILAR_CANDIDATE_FETCH_LIMIT,
-    });
+    const where = {
+      isArchived: false,
+      // ケ・ヶの書き方の違いも拾う(物件一覧の候補と同じ containsVariants)。
+      AND: [...scope, { OR: containsVariants("address", prefix) }],
+    };
+    // 似た物件が3件そろうか、候補が尽きるまで続けて取る(並びは更新の新しい順で固定)。
+    const matched: SimilarPropertyCandidate[] = [];
+    for (let page = 0; page < SIMILAR_CANDIDATE_MAX_PAGES && matched.length < SIMILAR_PROPERTY_LIMIT; page++) {
+      const rows = await prisma.property.findMany({
+        where,
+        select: { id: true, address: true, lotNumber: true, buildingName: true, roomNo: true },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        skip: page * SIMILAR_CANDIDATE_PAGE_SIZE,
+        take: SIMILAR_CANDIDATE_PAGE_SIZE,
+      });
+      matched.push(...pickSimilarProperties(draft, rows, SIMILAR_PROPERTY_LIMIT - matched.length));
+      if (rows.length < SIMILAR_CANDIDATE_PAGE_SIZE) break;
+    }
 
-    const data = pickSimilarProperties(draft, rows).map((r) => ({
+    const data = matched.map((r) => ({
       id: r.id,
       address: r.address,
       lotNumber: r.lotNumber,
