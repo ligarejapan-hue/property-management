@@ -13,6 +13,8 @@ import { Search, ArrowRight, HelpCircle, X, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SIDEBAR_GROUPS } from "./sidebar-model";
 import { searchQuickJump, type QuickJumpResult } from "@/lib/quick-jump/search";
+import { HighlightText } from "@/components/ui/highlight-text";
+import { suggestBoldTerms } from "@/lib/ui/suggest-bold";
 
 export const QUICK_JUMP_OPTION_ID = (i: number) => `pm-quick-jump-${i}`;
 
@@ -47,6 +49,8 @@ export function QuickJumpResults({
       </p>
     );
   }
+  // 画面の動きの改善 P7(M25): 画面の名前の中で、打った言葉と合っている部分を太字に。
+  const terms = suggestBoldTerms(query);
   return (
     <ul role="listbox" aria-label="探した結果" className="space-y-1">
       {results.map((r, i) => {
@@ -66,7 +70,7 @@ export function QuickJumpResults({
               >
                 {r.kind === "howto" ? "やりかた" : "画面"}
               </span>
-              <span className="font-medium text-gray-900 dark:text-gray-100">{r.title}</span>
+              <span className="font-medium text-gray-900 dark:text-gray-100"><HighlightText look="bold" text={r.title} terms={terms} /></span>
             </span>
             <span className="mt-0.5 block text-sm text-gray-600 dark:text-gray-400">{r.detail}</span>
             {r.kind === "howto" && (

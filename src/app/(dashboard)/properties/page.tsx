@@ -58,6 +58,7 @@ import { ownerColumnDisplay } from "@/lib/inquirer-name";
 import { LEAD_EXCLUSION_FILTER_OPTIONS, jstTodayDateOnly } from "@/lib/lead-exclusion";
 import { displayHalfWidth, searchVariants } from "@/lib/notation";
 import { HighlightText } from "@/components/ui/highlight-text";
+import { suggestBoldTerms, suggestNameBoldTerms } from "@/lib/ui/suggest-bold";
 import { dmExclusionCountsText, dmSecondLetterDemotedText } from "@/lib/dm-batch/exclusion-notice";
 import { confirmDmCsvTargetIfSelected, readListTotal } from "@/lib/dm-batch/selection-confirm";
 import { TABLE_CROSSHAIR } from "@/components/ui/table-crosshair";
@@ -1122,6 +1123,9 @@ function PropertiesPageInner() {
   const visibleProperties = properties;
   // 画面の動きの改善 P3-4(M55): 検索した言葉(管理IDでない語)を、出している住所・物件名・地番の中だけで色付けする。
   //   サーバーと同じ書き方の候補(幅・ケ)に、画面の半角の書き方も足す。所有者の欄はこの検索の対象ではないので色付けしない。
+  // 画面の動きの改善 P7(M25): 入力中の候補で、打った言葉と合っている部分を太字に(画面に出ている文字の中だけ)。
+  const suggestBold = suggestBoldTerms(searchInput);
+  const suggestNameBold = suggestNameBoldTerms(searchInput);
   const searchHighlight = searchText ? [...new Set(searchVariants(searchText).flatMap((v) => [v, displayHalfWidth(v)]))] : [];
   // 「除外申請中 N日」の基準(JST の今日)。描画ごとに1回だけ決めて全行で使う。
   const todayJst = jstTodayDateOnly(new Date());
@@ -1510,7 +1514,7 @@ function PropertiesPageInner() {
                     className={`flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-indigo-50 dark:hover:bg-gray-800 ${suggestResults[activeSuggest]?.id === item.id ? "bg-indigo-50 dark:bg-gray-800" : ""}`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="flex-1 font-medium text-gray-800 truncate dark:text-gray-100">{displayHalfWidth(item.address)}</span>
+                      <span className="flex-1 font-medium text-gray-800 truncate dark:text-gray-100"><HighlightText look="bold" text={displayHalfWidth(item.address)} terms={suggestBold} /></span>
                       <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${dmStatusStyles[item.dmStatus] ?? badgeIntentClass("neutral")}`}>
                         {DM_STATUS_LABELS[item.dmStatus] ?? item.dmStatus}
                       </span>
@@ -1529,18 +1533,18 @@ function PropertiesPageInner() {
                         data-pii-protected
                         data-pii-surface="owner"
                       >
-                        {o.name && <span>{o.name}</span>}
-                        {o.phone && <span>{o.phone}</span>}
+                        {o.name && <span><HighlightText look="bold" text={o.name} terms={suggestNameBold} /></span>}
+                        {o.phone && <span><HighlightText look="bold" text={o.phone} terms={suggestBold} /></span>}
                         {/* ⚠現住所があるときは「実際に届く住所」を先に出す。
                             登記上だけを出すと、現住所で検索して当たった人が
                             別人に見えてしまう。 */}
                         {o.currentAddress && (
-                          <span className="truncate">現住所: {displayHalfWidth(o.currentAddress)}</span>
+                          <span className="truncate">現住所: <HighlightText look="bold" text={displayHalfWidth(o.currentAddress)} terms={suggestBold} /></span>
                         )}
                         {o.address && (
                           <span className="truncate">
                             {o.currentAddress ? "登記上: " : ""}
-                            {displayHalfWidth(o.address)}
+                            <HighlightText look="bold" text={displayHalfWidth(o.address)} terms={suggestBold} />
                           </span>
                         )}
                       </div>

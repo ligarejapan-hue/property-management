@@ -21,6 +21,8 @@ import {
   suggestQueryStringForArea,
   type SuggestResult,
 } from "@/lib/building-link/combobox-model";
+import { HighlightText } from "@/components/ui/highlight-text";
+import { suggestBoldTerms } from "@/lib/ui/suggest-bold";
 
 export interface BuildingNameComboboxProps {
   id: string;
@@ -43,6 +45,7 @@ export function BuildingSuggestionList({
   onPick,
   listId,
   allowNew = true,
+  terms = [],
 }: {
   suggestions: BuildingSuggestion[];
   /** 名簿にあるマンション(棟の候補の下・「新しい棟」の上。設計 2026-10-18 §6.2)。 */
@@ -52,6 +55,8 @@ export function BuildingSuggestionList({
   listId: string;
   /** false=一番下の「新しい棟」の代わりに、選べない注記を出す(partial)。 */
   allowNew?: boolean;
+  /** 画面の動きの改善 P7(M25): 打った言葉と合っている部分を太字に。 */
+  terms?: readonly string[];
 }) {
   return (
     <ul
@@ -74,7 +79,7 @@ export function BuildingSuggestionList({
           }`}
         >
           <span className="flex flex-wrap items-center gap-1 text-gray-900 dark:text-gray-100">
-            {s.name}
+            <HighlightText look="bold" text={s.name} terms={terms} />
             {suggestionBadges(s).map((b) => (
               <span
                 key={b}
@@ -115,7 +120,7 @@ export function BuildingSuggestionList({
             }`}
           >
             <span className="flex flex-wrap items-center gap-1 text-gray-900 dark:text-gray-100">
-              {c.name}
+              <HighlightText look="bold" text={c.name} terms={terms} />
               {c.sameName && !c.sameArea && (
                 <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">丁目が違います</span>
               )}
@@ -304,7 +309,7 @@ export default function BuildingNameCombobox(props: BuildingNameComboboxProps) {
       />
       {open && shouldFetchSuggestions(value) && (
         state === "ready" || state === "partial" ? (
-          <BuildingSuggestionList suggestions={suggestions} catalog={catalog} activeIndex={activeIndex} onPick={pick} listId={listId} allowNew={allowNew} />
+          <BuildingSuggestionList suggestions={suggestions} catalog={catalog} activeIndex={activeIndex} onPick={pick} listId={listId} allowNew={allowNew} terms={suggestBoldTerms(value)} />
         ) : (
           <BuildingSuggestionStatus state={state} listId={listId} />
         )
