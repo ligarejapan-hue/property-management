@@ -90,12 +90,13 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
     onIssue(null);
     // 送る前に社内メモの控えを捨てる(返事の前に離れても、戻ったとき送った文を「続き」として出さない)
     memoDraft.beforeSend();
+    const sentMemo = form.memo;
     let stored = false;
     try {
       const r = await dealsApi.update(deal.id, { version: Math.max(deal.version, savedVersion), businessPlan: parsed.value });
       stored = true;
-      memoDraft.afterSent();
-      memoDraft.hideRestored();
+      // 保存した社内メモを、控えの最初の文にする(画面が残ったまま直しても、また控える・@codex #890 P2)
+      memoDraft.sent(sentMemo);
       setSavedVersion(r.version);
       setSaved(true);
       if (issue) {

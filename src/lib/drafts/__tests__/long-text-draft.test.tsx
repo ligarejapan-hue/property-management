@@ -99,6 +99,14 @@ describe("3つの欄のつなぎ方(ソースの確かめ)", () => {
     }
   });
 
+  it("★送れたあとも書き手を閉じない(画面が残ったまま直しても控える・@codex #890 P2)", () => {
+    const s = code("src/hooks/use-long-text-draft.ts");
+    expect(s).not.toContain("draft.close()");
+    expect(s).toContain("sent: (savedText: string) => setState((s) => ({ ...s, base: savedText, restoredAt: null })),");
+    // 読み直すのは呼び出し側の最初の文か鍵が変わったときだけ(保存した文に置き換えた base では読み直さない)
+    expect(s).toContain("if (state.key !== key || state.propBase !== base) {");
+  });
+
   it("経緯のメモ: サーバー描画の間は控えを使わない・送る前に捨て、失敗したら控え直す", () => {
     const s = code("src/components/properties/comment-tab.tsx");
     expect(s).toContain("useLongTextDraft(clientReady ? propertyCommentDraftKey(propertyId, parentId) : null, \"\")");
@@ -115,12 +123,14 @@ describe("3つの欄のつなぎ方(ソースの確かめ)", () => {
     expect(s).not.toContain("setText(d.text)");
   });
 
-  it("事業計画の社内メモ: 保存済みのメモが最初の文・送る前に捨て、保存できたら閉じ、できなかったら控え直す", () => {
+  it("事業計画の社内メモ: 保存済みのメモが最初の文・送る前に捨て、保存できたら保存した文を最初の文に、できなかったら控え直す", () => {
     const s = code("src/components/deals/business-plan-form.tsx");
     expect(s).toContain("useLongTextDraft(businessPlanMemoDraftKey(deal.id), savedMemo)");
     const save = s.slice(s.indexOf("const save = async"), s.indexOf("const calc ="));
     expect(save.indexOf("memoDraft.beforeSend();")).toBeLessThan(save.indexOf("await dealsApi.update("));
-    expect(save).toMatch(/stored = true;\s*memoDraft\.afterSent\(\);/);
+    expect(save).toContain("const sentMemo = form.memo;");
+    expect(save).toMatch(/stored = true;\s*memoDraft\.sent\(sentMemo\);/);
+    expect(save).not.toContain("afterSent");
     expect(save).toContain("if (!stored) memoDraft.afterFailed();");
   });
 });
