@@ -1079,6 +1079,26 @@ tr[data-pm-row-in] > td {
  * 対象外: 3つ切替など aria-pressed のボタン群・data-motion="off" の要素とその中(地図の丸ボタン・謄本の実況)。
  * 端末で「視差効果を減らす」を選んだ人には沈み・影の動きを出さない(色の変化だけ)。
  */
+/*
+ * 画面の動きの改善 M06: 件数の丸は、数が増えたときだけ一度弾む(count-bump.tsx が増えた回だけ丸を作り直す)。
+ * 動きを減らす設定の端末では動かさない。
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .pm-badge-pop {
+    animation: pm-badge-pop 360ms var(--ease-out-soft);
+  }
+}
+@keyframes pm-badge-pop {
+  0% {
+    scale: 1;
+  }
+  40% {
+    scale: 1.35;
+  }
+  100% {
+    scale: 1;
+  }
+}
 @layer base {
   :where(button):not(:where([aria-pressed], [data-motion="off"], [data-motion="off"] *)) {
     transition-property: color, background-color, border-color;

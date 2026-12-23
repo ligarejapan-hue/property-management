@@ -26,6 +26,7 @@ import {
 } from "@/lib/notifications/summary-state";
 import type { ToastIcon, ToastTone } from "@/components/ui/toast-stack";
 import { useNotices } from "./notice-provider";
+import { navBadgeCountsFrom, setNavBadgeCounts } from "@/lib/notifications/nav-badge-store";
 
 export const SUMMARY_VISIBLE_INTERVAL_MS = 60_000;
 export const SUMMARY_HIDDEN_INTERVAL_MS = 5 * 60_000;
@@ -111,6 +112,8 @@ export function SummaryPoller() {
         }
         if (!res.ok) return;
         const body = (await res.json()) as SummaryResponse;
+        // サイドバーの件数の丸(M06)。数だけ(個人情報は持たない)。前の人のタブなら書かない。
+        if (!stopped && !switched()) setNavBadgeCounts(navBadgeCountsFrom(body));
         withNoticeLock(() => {
           // 順番を待つ間に後片付けがあれば、書かない・出さない。
           if (stopped || switched()) return;
@@ -139,6 +142,8 @@ export function SummaryPoller() {
     timer = setTimeout(() => void tick(), 0);
     return () => {
       stopped = true;
+      // ログアウト・人が替わったら、前の人の数を残さない。
+      setNavBadgeCounts(null);
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };

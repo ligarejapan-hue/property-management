@@ -9,6 +9,7 @@ import { useRememberedOpen } from "@/hooks/use-remembered-open";
 import { applySidebarMini, readSidebarMini, subscribeSidebarMini } from "@/lib/ui/sidebar-mini";
 import { visibleSidebar, isNavItemActive, type NavGroup, type NavLeaf } from "./sidebar-model";
 import { useNavHash } from "./use-nav-hash";
+import { NavCountBadge } from "./nav-count-badge";
 import { DISPLAY_SETTINGS_HREF } from "./user-menu";
 
 interface SidebarProps {
@@ -178,11 +179,13 @@ export default function Sidebar({ userRole, currentPath, currentSearch = "" }: S
         key={item.href}
         href={item.href}
         title={mini ? label : undefined}
-        className={linkClasses(item.href)}
+        className={`${linkClasses(item.href)} relative`}
         onClick={() => handleNavClick(item.href)}
       >
         {icon}
         {text}
+        {/* 件数の丸(取引・謄本の名義の確認だけ・M06)。0 なら出さない。 */}
+        <NavCountBadge href={item.href} mini={mini} />
       </Link>
     );
   };
