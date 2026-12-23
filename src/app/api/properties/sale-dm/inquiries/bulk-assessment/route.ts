@@ -4,6 +4,10 @@ import { handleApiError } from "@/lib/api-helpers";
 import { requireSaleDmAccess } from "@/lib/sale-dm-letter/route-guard";
 import { coarsePropertyLocation, propertyTypeLabel } from "@/lib/sale-dm-letter/tags";
 import { BULK_ASSESSMENT_SITE_LABELS } from "@/lib/property-types";
+import { BULK_ASSESSMENT_ROUTE } from "@/lib/bulk-assessment-site";
+
+/** 導入ルートが一括査定で、サイトが空の物件の札(物件一覧の絞り込みの「不明」と同じ物件・@codex #895 P2)。 */
+export const BULK_ASSESSMENT_UNKNOWN_SITE_LABEL = "一括査定（サイト不明）";
 
 /** 一度に返す件数(新しい順)。それより前は物件一覧の「一括査定サイト」の絞り込みで見る。 */
 export const BULK_ASSESSMENT_LEADS_LIMIT = 50;
@@ -18,17 +22,22 @@ export const BULK_ASSESSMENT_LEADS_LIMIT = 50;
 export async function GET() {
   try {
     const { session } = await requireSaleDmAccess();
-    const scope =
-      session.role === "field_staff" ? { OR: [{ createdBy: session.id }, { assignedTo: session.id }] } : {};
+    // 一括査定の物件=サイトが入っている物件と、導入ルートが一括査定でサイトが空の物件(物件一覧の「不明」)。
+    const bulk = {
+      OR: [{ bulkAssessmentSite: { not: null } }, { introductionRoute: BULK_ASSESSMENT_ROUTE, bulkAssessmentSite: null }],
+    };
+    const and: object[] = [bulk];
+    if (session.role === "field_staff") and.push({ OR: [{ createdBy: session.id }, { assignedTo: session.id }] });
     const rows = await prisma.property.findMany({
-      where: { bulkAssessmentSite: { not: null }, isArchived: false, ...scope },
+      where: { isArchived: false, AND: and },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: BULK_ASSESSMENT_LEADS_LIMIT,
       select: { id: true, bulkAssessmentSite: true, createdAt: true, address: true, propertyType: true },
     });
     const leads = rows.map((r) => ({
       propertyId: r.id,
-      siteLabel: BULK_ASSESSMENT_SITE_LABELS[r.bulkAssessmentSite ?? ""] ?? "その他",
+      siteLabel:
+        r.bulkAssessmentSite === null ? BULK_ASSESSMENT_UNKNOWN_SITE_LABEL : (BULK_ASSESSMENT_SITE_LABELS[r.bulkAssessmentSite] ?? "その他"),
       createdAt: r.createdAt.toISOString(),
       location: coarsePropertyLocation(r.address),
       propertyTypeLabel: propertyTypeLabel(r.propertyType),

@@ -205,10 +205,12 @@ describe("POST /api/properties/sale-dm/inquiries/phone(電話で受けた申込�
 });
 
 describe("GET /api/properties/sale-dm/inquiries/bulk-assessment(一括査定サイトの反響・読むだけ)", () => {
-  it("一括査定サイトの物件だけ・アーカイブは除く・新しい順に50件・所在は丸めて返す", async () => {
+  const BULK = { OR: [{ bulkAssessmentSite: { not: null } }, { introductionRoute: "bulk_assessment", bulkAssessmentSite: null }] };
+  it("一括査定サイトの物件(サイト不明も含む)・アーカイブは除く・新しい順に50件・所在は丸めて返す", async () => {
     h.state.properties = [
       { id: "p1", bulkAssessmentSite: "home4u", createdAt: new Date("2026-12-20T00:00:00.000Z"), address: "東京都世田谷区経堂一丁目2番3号", propertyType: "house" },
       { id: "p2", bulkAssessmentSite: "zzz", createdAt: new Date("2026-12-19T00:00:00.000Z"), address: null, propertyType: null },
+      { id: "p3", bulkAssessmentSite: null, createdAt: new Date("2026-12-18T00:00:00.000Z"), address: null, propertyType: null },
     ];
     const res = await GET();
     expect(res.status).toBe(200);
@@ -217,8 +219,10 @@ describe("GET /api/properties/sale-dm/inquiries/bulk-assessment(一括査定サ�
     expect(body.leads[0]).toMatchObject({ propertyId: "p1", siteLabel: "HOME4U", createdAt: "2026-12-20T00:00:00.000Z" });
     expect(body.leads[0].location).not.toContain("2番3号");
     expect(body.leads[1]).toMatchObject({ propertyId: "p2", siteLabel: "その他", location: null });
+    // 導入ルートが一括査定でサイトが空(@codex #895 P2)。
+    expect(body.leads[2]).toMatchObject({ propertyId: "p3", siteLabel: "一括査定（サイト不明）" });
     const args = (h.findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown>; take: number; select: Record<string, unknown> }])[0];
-    expect(args.where).toEqual({ bulkAssessmentSite: { not: null }, isArchived: false });
+    expect(args.where).toEqual({ isArchived: false, AND: [BULK] });
     expect(args.take).toBe(50);
     // 所有者・備考など個人情報になり得るものは読まない。
     expect(Object.keys(args.select).sort()).toEqual(["address", "bulkAssessmentSite", "createdAt", "id", "propertyType"]);
@@ -228,11 +232,7 @@ describe("GET /api/properties/sale-dm/inquiries/bulk-assessment(一括査定サ�
     h.state.session = { id: "u2", role: "field_staff" };
     await GET();
     const args = (h.findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0];
-    expect(args.where).toEqual({
-      bulkAssessmentSite: { not: null },
-      isArchived: false,
-      OR: [{ createdBy: "u2" }, { assignedTo: "u2" }],
-    });
+    expect(args.where).toEqual({ isArchived: false, AND: [BULK, { OR: [{ createdBy: "u2" }, { assignedTo: "u2" }] }] });
   });
 
   it("ログインなしは 401", async () => {
