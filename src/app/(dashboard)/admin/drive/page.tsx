@@ -633,7 +633,7 @@ function FolderRow({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void search(); }}
-              placeholder="マンション名・所在地・部屋番号で探す(例: 東急ドエル 302)"
+              placeholder="マンション名・所在地・部屋番号で探す(例: 〇〇マンション 302)"
               aria-label="物件を探す"
               className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800"
             />
