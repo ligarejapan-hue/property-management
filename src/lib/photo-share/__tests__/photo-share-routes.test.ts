@@ -377,7 +377,13 @@ describe("共有リンクを作る・一覧", () => {
   });
 
   it("一覧: 期限切れ・無効のリンクの URL は出さない", async () => {
-    pm.propertyPhotoShare.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([shareRow({ expiresAt: new Date(Date.now() - 1) }), shareRow({ revokedAt: new Date() })]);
+    // 一覧は作った日時の新しい順に並べ直す。作った日時を書かないと2行の時刻が1ミリ秒ずれたときに順番が入れ替わって落ちる(CI で実際に落ちた)ので、はっきり書く。
+    // わざと古い順で渡す=並べ直しが効いていることも確かめる。
+    const now = Date.now();
+    pm.propertyPhotoShare.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      shareRow({ revokedAt: new Date(now), createdAt: new Date(now - 120_000) }),
+      shareRow({ expiresAt: new Date(now - 1), createdAt: new Date(now - 60_000) }),
+    ]);
     const body = await (await sharesGET(new Request("http://x"), pctx)).json();
     expect(body.shares.map((s: { state: string }) => s.state)).toEqual(["expired", "revoked"]);
     expect(body.shares.every((s: { url: string | null }) => s.url === null)).toBe(true);
