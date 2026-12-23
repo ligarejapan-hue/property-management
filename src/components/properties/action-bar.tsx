@@ -10,6 +10,13 @@ import {
 } from "lucide-react";
 import { executePropertyAction } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { useNotices } from "@/components/notifications/notice-provider";
+import {
+  DM_ROLLBACK_TITLE,
+  optimisticDmValue,
+  runDmOptimistic,
+  shownDmStatus,
+} from "@/lib/properties/dm-optimistic";
 
 /**
  * 物件の状態を変える操作(POST /api/properties/[id]/actions)の実行と結果の表示。
@@ -18,15 +25,44 @@ import { Button } from "@/components/ui/button";
  * 「その他 ▾」へ移したため、実行は ActionBar の外(メニュー)からも呼ぶ。結果の文言は
  * どこから押しても ActionBar の下に出す(同じ場所に出す=見落とさない)。
  */
-export function usePropertyAction(propertyId: string, onActionComplete: () => void) {
+export function usePropertyAction(
+  propertyId: string,
+  onActionComplete: () => void,
+  /**
+   * 画面を「読み込み中」にしない読み直し(取り直せたら true)。渡したときだけ、DM判断の3つのボタンを
+   * 先に画面へ反映する(画面の動きの改善 P7 M13)。取り直せなかったら onActionComplete で読み直す。
+   */
+  refreshQuietly?: () => Promise<boolean>,
+) {
   const [loading, setLoading] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 返事を待っている間に先に見せている DM判断(null=先に見せていない)。 */
+  const [optimisticDm, setOptimisticDm] = useState<string | null>(null);
+  const { toast } = useNotices();
 
   const run = async (actionKey: string) => {
     setLoading(actionKey);
     setMessage(null);
     setError(null);
+
+    // M13: DM判断だけは先に見せる。保存できなかったら必ず元に戻し、トーストで理由を知らせる。
+    const dmValue = refreshQuietly ? optimisticDmValue(actionKey) : null;
+    if (dmValue && refreshQuietly) {
+      try {
+        await runDmOptimistic(dmValue, {
+          execute: () => executePropertyAction(propertyId, actionKey) as Promise<{ message: string }>,
+          refreshQuietly,
+          refreshFully: onActionComplete,
+          setOptimistic: setOptimisticDm,
+          setMessage,
+          notifyRollback: (reason) => toast({ tone: "red", icon: "info", title: DM_ROLLBACK_TITLE, body: reason }),
+        });
+      } finally {
+        setLoading(null);
+      }
+      return;
+    }
 
     try {
       const json = await executePropertyAction(propertyId, actionKey) as { message: string };
@@ -39,7 +75,7 @@ export function usePropertyAction(propertyId: string, onActionComplete: () => vo
     }
   };
 
-  return { loading, message, error, run };
+  return { loading, message, error, run, optimisticDm };
 }
 
 export type PropertyActionState = ReturnType<typeof usePropertyAction>;
@@ -77,7 +113,9 @@ const DM_CHOICES = [
 const DM_ICONS = { send: Send, no_send: Ban, hold: Pause } as const;
 
 export default function ActionBar(props: ActionBarProps) {
-  const { loading, message, error, run: handleAction } = props.action;
+  const { loading, message, error, run: handleAction, optimisticDm } = props.action;
+  // 返事を待っている間は先に見せた値(M13)。保存できなかったら null に戻る=元の選択に戻る。
+  const dmStatus = shownDmStatus(props.dmStatus, optimisticDm);
 
   return (
     <div className="mb-4">
@@ -94,7 +132,7 @@ export default function ActionBar(props: ActionBarProps) {
           className="inline-flex overflow-hidden rounded-md border border-gray-300 dark:border-gray-600"
         >
           {DM_CHOICES.map((choice) => {
-            const selected = props.dmStatus === choice.value;
+            const selected = dmStatus === choice.value;
             const isLoading = loading === choice.key;
             const blockedNoOwner = choice.value === "send" && !props.hasOwners && !selected;
             const Icon = DM_ICONS[choice.value];

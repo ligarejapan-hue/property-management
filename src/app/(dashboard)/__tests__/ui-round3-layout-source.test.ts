@@ -57,7 +57,7 @@ describe("物件の画面: タブの上のボタン", () => {
   });
 
   it("「登記取得済にする」の結果は ActionBar と同じ実行口を通る(文言が ActionBar の下に出る)", () => {
-    expect(DETAIL).toMatch(/const propertyAction = usePropertyAction\(id, fetchProperty\);/);
+    expect(DETAIL).toMatch(/const propertyAction = usePropertyAction\(id, fetchProperty, refreshPropertyQuietly\);/);
     expect(items).toContain('propertyAction.run("mark_registry_obtained")');
     expect(DETAIL).toMatch(/<ActionBar[\s\S]*?action=\{propertyAction\}/);
   });

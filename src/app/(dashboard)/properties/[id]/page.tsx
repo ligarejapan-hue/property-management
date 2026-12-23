@@ -60,6 +60,7 @@ import dynamic from "next/dynamic";
 const RoomsTab = dynamic(() => import("@/components/properties/rooms-tab"), { ssr: false });
 import CandidateList from "@/components/properties/candidate-list";
 import ActionBar, { usePropertyAction } from "@/components/properties/action-bar";
+import { shownDmStatus } from "@/lib/properties/dm-optimistic";
 import { MenuButton, type MenuItem } from "@/components/ui/menu-button";
 import { Tabs, tabPanelProps, type TabItem } from "@/components/ui/tabs";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -930,7 +931,8 @@ export default function PropertyDetailPage({
 
   // 画面すっきり化 第3回(発注者決定 2026-10-16): 状態を変える操作の実行は1か所に置き、
   // ActionBar と「その他 ▾」の両方から使う(結果の文言は ActionBar の下に出る)。
-  const propertyAction = usePropertyAction(id, fetchProperty);
+  // M13: DM判断の3つのボタンは先に画面へ反映し、保存できたら「読み込み中」にせずに読み直す。
+  const propertyAction = usePropertyAction(id, fetchProperty, refreshPropertyQuietly);
   const { data: session } = useSession();
   const myUserId = session?.user?.id ?? null;
   // 「所在で謄本を検索」は「その他 ▾」から開く。start=開いた直後(確認から始める)/open=開いたまま。
@@ -1228,6 +1230,7 @@ export default function PropertyDetailPage({
             onOpenAttachments={() => setActiveTab("attachments")}
             editLockHeld={propertyNoLockWritesBlocked}
             canCreateDeal={canCreateDeal}
+            dmStatus={shownDmStatus(property.dmStatus, propertyAction.optimisticDm)}
           />
           </div>
         )}
@@ -1337,8 +1340,11 @@ function BasicTab({
   onOpenAttachments,
   editLockHeld,
   canCreateDeal = false,
+  dmStatus,
 }: {
   property: ApiProperty;
+  /** 画面に出す DM判断(返事を待っている間は先に見せた値・M13)。上のボタンと同じ値を出す。 */
+  dmStatus: string;
   onRefresh: () => void;
   /** 画面を「読み込み中」にしない取り直し(その場で保存する欄の行き違いの知らせを消さない・2026-12-01)。 */
   onRefreshQuietly?: () => void;
@@ -1569,9 +1575,9 @@ function BasicTab({
       )}
       <Field
         label="DM判断"
-        value={property.dmStatus}
-        badgeStyle={dmBadgeStyles[property.dmStatus]}
-        badgeLabel={DM_STATUS_LABELS[property.dmStatus]}
+        value={dmStatus}
+        badgeStyle={dmBadgeStyles[dmStatus]}
+        badgeLabel={DM_STATUS_LABELS[dmStatus]}
       />
       <CaseStatusField
         property={property}
