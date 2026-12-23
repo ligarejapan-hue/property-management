@@ -7,6 +7,10 @@ import { formatJaDateTime } from "@/lib/format-datetime";
 import { Button } from "@/components/ui/button";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { GrowTextarea } from "@/components/ui/grow-textarea";
+import { DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
+import { useClientReady } from "@/hooks/use-draft";
+import { useLongTextDraft } from "@/hooks/use-long-text-draft";
+import { propertyCommentDraftKey } from "@/lib/drafts/screens/long-text";
 import Link from "next/link";
 
 /**
@@ -72,6 +76,8 @@ export default function CommentTab({ propertyId }: { propertyId: string }) {
   }, [propertyId]);
 
   useEffect(() => {
+    // 前からある作り(開いたら読み込む)。M37 で同じファイルに控えの部品を足したら確かめに出るようになった=動きは変えない。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchCommentsData();
   }, [fetchCommentsData]);
 
@@ -132,7 +138,11 @@ function CommentForm({
   onCancel?: () => void;
   placeholder?: string;
 }) {
-  const [body, setBody] = useState("");
+  // 画面の動きの改善 P7(M37): 打っている途中で、このタブの中に控える(サーバー描画の間は控えを使わない)。
+  const clientReady = useClientReady();
+  const draft = useLongTextDraft(clientReady ? propertyCommentDraftKey(propertyId, parentId) : null, "");
+  const body = draft.text;
+  const setBody = draft.setText;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,12 +152,16 @@ function CommentForm({
 
     setSubmitting(true);
     setError(null);
+    // 送る前に控えを捨てる(返事の前に画面を離れても、戻ったとき同じ文をもう一度送らせない)
+    draft.beforeSend();
 
     try {
       await postComment(propertyId, body.trim(), parentId);
       setBody("");
+      draft.hideRestored();
       onPosted();
     } catch (err) {
+      draft.afterFailed();
       setError(err instanceof Error ? err.message : "投稿に失敗しました");
     } finally {
       setSubmitting(false);
@@ -156,6 +170,16 @@ function CommentForm({
 
   return (
     <form onSubmit={handleSubmit}>
+      {draft.restoredAt !== null && (
+        <div className="mb-2">
+          <DraftRestoredNotice savedAt={draft.restoredAt} onDiscard={draft.discardRestored} />
+        </div>
+      )}
+      {draft.tooLarge && (
+        <div className="mb-2">
+          <DraftTooLargeNotice kind="input" />
+        </div>
+      )}
       <div className="flex gap-2">
         <GrowTextarea
           value={body}

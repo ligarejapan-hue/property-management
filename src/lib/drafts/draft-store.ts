@@ -23,6 +23,10 @@ export const DRAFT_SCREENS = [
   "registry-pdf",
   "csv-import",
   "deal-document",
+  // 画面の動きの改善 P7(M37・2026-12-23 発注者決定=案1): 長い文章の欄。置き場・消し方は上と同じ(タブだけ・ログアウトで全消し)。
+  "property-comment",
+  "deal-request",
+  "business-plan-memo",
 ] as const;
 export type DraftScreen = (typeof DRAFT_SCREENS)[number];
 
