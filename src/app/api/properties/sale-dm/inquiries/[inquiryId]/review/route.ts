@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
+import { isSpamReviewSource } from "@/lib/sale-dm-letter/inquiry-source";
 import { ApiError, handleApiError, parseJsonBody } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmWriteAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
@@ -40,7 +40,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (!found || filterDraftsByFieldStaffScope([{ property: found.draft?.property ?? null }], session).length === 0) {
         throw new ApiError(404, "申込が見つかりません", "NOT_FOUND");
       }
-      if (!isAdIntakeSource(found.source)) {
+      // 電話で受けて手で登録した申込は対象外(外から届く申込だけ・2026-12-24)。
+      if (!isSpamReviewSource(found.source)) {
         throw new ApiError(409, "広告用のページ・HP の査定フォームからの申込だけ切り替えられます", "NOT_PUBLIC_INQUIRY");
       }
       const next = nextLpReviewData({ spamSuspect: found.spamSuspect, spamReason: found.spamReason }, body.to);

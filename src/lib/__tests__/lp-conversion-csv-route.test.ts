@@ -98,7 +98,7 @@ describe("GET .../inquiries/conversions-csv", () => {
       expect(arg.select).not.toHaveProperty(k);
     }
     // 広告から来た反響(広告用の公開ページ・HP の査定フォーム・2026-12-23)。要確認は除く。
-    expect(arg.where).toMatchObject({ source: { in: ["public", "hp"] }, spamSuspect: false, gclid: { not: null } });
+    expect(arg.where).toMatchObject({ source: { in: ["public", "hp", "phone"] }, spamSuspect: false, gclid: { not: null } });
   });
   it("監査は件数・条件・実行者だけ", async () => {
     await call("?from=2026-12-01&to=2026-12-31");

@@ -12,8 +12,8 @@ function src(rel: string): string {
 }
 
 describe("出どころの判定", () => {
-  it("広告から来た反響=public と hp だけ", () => {
-    expect([...AD_INTAKE_SOURCES]).toEqual(["public", "hp"]);
+  it("広告から来た反響=public と hp と phone(電話で受けて手で登録・2026-12-24)", () => {
+    expect([...AD_INTAKE_SOURCES]).toEqual(["public", "hp", "phone"]);
     expect(isAdIntakeSource("public")).toBe(true);
     expect(isAdIntakeSource("hp")).toBe(true);
     expect(isAdIntakeSource("dm")).toBe(false);
@@ -36,13 +36,14 @@ describe("public だけの判定が残っていない", () => {
     const s = src(rel).replace('lpUrl: r.source === "public" ? publicLpUrl(', "");
     expect(s).not.toMatch(/source\s*[!=]==\s*"public"/);
     expect(s).not.toMatch(/source:\s*"public"/);
-    expect(s).toMatch(/AD_INTAKE_SOURCES|isAdIntakeSource/);
+    // 要確認の切り替えは外から届く申込(public・hp)だけ=isSpamReviewSource(2026-12-24)。
+    expect(s).toMatch(/AD_INTAKE_SOURCES|isAdIntakeSource|isSpamReviewSource/);
   });
   it("一覧の画面: HP の札・要確認と段階の行は public と hp の両方", () => {
     const s = src("src/components/sale-dm/inquiry-list.tsx");
     expect(s).toContain('data-inquiry-source="hp"');
     expect(s).toContain("{HP_SOURCE_LABEL}");
-    expect(s).toMatch(/isAdIntakeSource\(i\.source\) && i\.review/);
+    expect(s).toMatch(/isSpamReviewSource\(i\.source\) && i\.review/);
     expect(s).toMatch(/isAdIntakeSource\(i\.source\) && i\.adConversion/);
   });
   it("一覧の API: HP の申込に LP のリンクは付けない・送信元ページを返す", () => {

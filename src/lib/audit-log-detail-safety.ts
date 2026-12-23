@@ -194,6 +194,9 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // 申込の「どの広告から来たか」を手で直した(2026-12-24)。before/after=決まった5つの値・manual=手で直した印を付けたか
   // (false=外して自動で決め直した)・changed=変わったか。名前・電話・utm の生の値は書かない。申込は targetId で辿る。
   sale_dm_inquiry_ad_channel_update: new Set(["before", "after", "manual", "changed"]),
+  // 電話で受けた申込を手で登録した(2026-12-24)。adChannel=決まった5つの値・receivedAt=受けた日時(ISO)・result=created。
+  // 名前・電話・メール・要望・所在地は書かない(申込は targetId で辿る)。
+  sale_dm_inquiry_phone_create: new Set(["adChannel", "receivedAt", "result"]),
   // 広告の成約データ(オフラインコンバージョン)の CSV 出力(2026-12-20)。count=行数・inquiryCount=申込の数・
   // from/to=条件の日付(YYYY-MM-DD)・format=google_ads_click。実行者は userId。クリックIDの値・申込の中身は書かない。
   sale_dm_conversion_csv_export: new Set(["count", "inquiryCount", "from", "to", "format"]),
