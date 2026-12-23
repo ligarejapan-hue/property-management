@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { isAdIntakeSource } from "@/lib/sale-dm-letter/inquiry-source";
 import { ApiError, handleApiError, parseJsonBody } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmWriteAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
@@ -53,8 +54,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!found || filterDraftsByFieldStaffScope([{ property: found.draft?.property ?? null }], session).length === 0) {
         throw new ApiError(404, "申込が見つかりません", "NOT_FOUND");
       }
-      if (found.source !== "public") {
-        throw new ApiError(409, "広告用のページからの申込だけ段階を記録できます", "NOT_PUBLIC_INQUIRY");
+      if (!isAdIntakeSource(found.source)) {
+        throw new ApiError(409, "広告用のページ・HP の査定フォームからの申込だけ段階を記録できます", "NOT_PUBLIC_INQUIRY");
       }
       if (at !== null) {
         const check = checkStageAt(at, found.submittedAt, now);

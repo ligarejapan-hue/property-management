@@ -1726,10 +1726,16 @@ model DmLpVariant {
 model DmInquiry {
   id                String    @id @default(uuid()) @db.Uuid
   /// 手紙の宛先(QRから開いたご案内ページの申込)。広告用の公開ページ(設計 2026-10-20)からの申込は無い(NULL)。
-  /// DB の CHECK 制約 dm_inquiries_origin_check で「draft_id か scenario_id のどちらかは必ずある」。
+  /// DB の CHECK 制約 dm_inquiries_origin_check で「draft_id か scenario_id のどちらかは必ずある」(HP の申込=source=hp かつ external_id ありは除く)。
   draftId           String?   @map("draft_id") @db.Uuid
-  /// 申込の出どころ: dm(手紙のQR) | public(広告用の公開ページ /lp/<公開名>)。
+  /// 申込の出どころ: dm(手紙のQR) | public(広告用の公開ページ /lp/<公開名>) | hp(HP の査定フォーム・サーバー間で受け取る・2026-12-23)。
   source            String    @default("dm")
+  /// HP の申込の番号(WordPress の投稿ID・数字だけ・source=hp のときだけ)。(source, external_id) の一意で、同じ申込は何回届いても1件。
+  externalId        String?   @map("external_id")
+  /// HP の申込の送信元ページの題名(source=hp のときだけ・200字まで)。
+  sourcePage        String?   @map("source_page")
+  /// HP の申込の中身の指紋(sha256 の16進・同じ番号で中身の違う要求を受けないため・source=hp のときだけ)。
+  requestFingerprint String?  @map("request_fingerprint")
   /// 公開ページの元になったDMの種類(source=public のときだけ)。
   scenarioId        String?   @map("scenario_id") @db.Uuid
   /// 申込時点の公開名(/lp/<public_slug>・あとで公開名を変えても申込の記録は残す)。
@@ -1778,12 +1784,12 @@ model DmInquiry {
   // 同じ宛先に二重送信しないための唯一の正本(P2修正)。user id のみ=個人情報を含まない・
   // 内部メタデータなので申込一覧のAPI/画面には出さない。
   notifySentUserIds String[]  @default([]) @map("notify_sent_user_ids") @db.Uuid
-  // 申込者への受付メール(自動返信)の状態。none | sending | sent | failed | skipped。
+  // 申込者への受付メール(自動返信)の状態。none | sending | sent | failed | skipped | sent_by_hp(HP が自分で送った=このアプリは送らない)。
   // 送るのは申込の直後の1回だけ(none → sending の取り合いに勝った1回)。送り直しはしない。
   autoReplyStatus   String    @default("none") @map("auto_reply_status")
   /// 営業よけ(公開ページ・2026-12-14): reCAPTCHA の点数が低い等で「要確認」。一覧で通常に戻す/要確認にするを切り替えられる。
   spamSuspect       Boolean   @default(false) @map("spam_suspect")
-  /// 要確認の理由(決まった値だけ: recaptcha_low | manual)。通常に戻しても消さない(戻した履歴が分かるように)。
+  /// 要確認の理由(決まった値だけ: recaptcha_low | manual | HP の判定 hp_honeypot | hp_too_fast | hp_no_js | hp_flagged)。通常に戻しても消さない(戻した履歴が分かるように)。
   spamReason        String?   @map("spam_reason")
   /// reCAPTCHA v3 の点数(0〜1)。確かめられたときだけ。
   recaptchaScore    Float?    @map("recaptcha_score")
@@ -1801,6 +1807,7 @@ model DmInquiry {
   @@index([handleStatus])
   // 受付メールの重複確認(直近24時間の申込だけを見る)と、一覧の新しい順の読み出しに使う。
   @@index([submittedAt])
+  @@unique([source, externalId])
   @@map("dm_inquiries")
 }
 

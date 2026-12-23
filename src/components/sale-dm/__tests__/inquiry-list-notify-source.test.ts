@@ -15,8 +15,10 @@ describe("査定の申込 画面", () => {
     expect(list).toContain("通知先が未設定です");
   });
   it("申込者への受付メール: 送った・送れなかったのときだけ札を出す(送り直しのボタンは無い)", () => {
-    expect(list).toMatch(/\(i\.autoReplyStatus === "sent" \|\| i\.autoReplyStatus === "failed"\) &&/);
+    expect(list).toMatch(/\(i\.autoReplyStatus === "sent" \|\| i\.autoReplyStatus === AUTO_REPLY_SENT_BY_HP \|\| i\.autoReplyStatus === "failed"\) &&/);
     expect(list).toContain("受付メール 送信済み");
+    // HP の査定フォームが自分で送った受付メール(2026-12-23)。
+    expect(list).toContain("受付メール HP から送信済み");
     expect(list).toContain("受付メールを送れませんでした");
     // none / sending / skipped / null(メールを見られない人)は条件に出てこない=何も出さない。
     expect(list).not.toMatch(/autoReplyStatus === "(none|sending|skipped)"/);

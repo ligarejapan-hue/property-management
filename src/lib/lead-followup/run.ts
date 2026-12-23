@@ -1,3 +1,4 @@
+import { AUTO_REPLY_SENT_STATES } from "@/lib/sale-dm-letter/inquiry-source";
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
 import { writeAuditLog } from "@/lib/audit";
@@ -368,7 +369,8 @@ async function discover(
 
   const inquiries = await prisma.dmInquiry.findMany({
     where: {
-      autoReplyStatus: "sent",
+      // 受付メールが届いた申込だけ(このアプリが送った sent と、HP の査定フォームが自分で送った sent_by_hp・2026-12-23 発注者)。
+      autoReplyStatus: { in: [...AUTO_REPLY_SENT_STATES] },
       handleStatus: { not: "done" },
       email: { not: null },
       leadFollowup: { is: null },

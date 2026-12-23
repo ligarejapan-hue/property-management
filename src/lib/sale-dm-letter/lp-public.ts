@@ -23,11 +23,17 @@ export type Normalized = { kind: "empty" } | { kind: "invalid" } | { kind: "ok";
 const EMPTY: Normalized = { kind: "empty" };
 const INVALID: Normalized = { kind: "invalid" };
 
-/** 空=empty(公開しない)・規則外=invalid・それ以外は小文字に揃えた公開名。 */
+/**
+ * 公開名に使えない名前(/lp/ の下の固定の道と重なるもの)。hp-inquiry = HP の査定フォームの申込の受け口
+ * (src/app/lp/hp-inquiry/route.ts・2026-12-23)。同じ名前の公開名は、固定の道が勝って開けなくなる。
+ */
+export const RESERVED_PUBLIC_SLUGS: ReadonlySet<string> = new Set(["hp-inquiry"]);
+
+/** 空=empty(公開しない)・規則外(予約された名前を含む)=invalid・それ以外は小文字に揃えた公開名。 */
 export function normalizePublicSlug(raw: string | null | undefined): Normalized {
   const s = (raw ?? "").trim().toLowerCase();
   if (s === "") return EMPTY;
-  return PUBLIC_SLUG_RE.test(s) ? { kind: "ok", value: s } : INVALID;
+  return PUBLIC_SLUG_RE.test(s) && !RESERVED_PUBLIC_SLUGS.has(s) ? { kind: "ok", value: s } : INVALID;
 }
 
 /** 正規化の結果から値だけ取り出す(empty/invalid は null)。保存前の検証を通った値を読む側で使う。 */

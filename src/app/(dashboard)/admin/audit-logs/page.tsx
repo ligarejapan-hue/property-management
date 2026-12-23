@@ -212,6 +212,8 @@ const ACTION_LABELS: Record<string, string> = {
   lp_public_inquiry_submit: "広告用ページ 査定申込(公開)",
   lp_inquiry_bot_blocked: "広告用ページ 申込のボットを止めた",
   lp_inquiry_bot_suspect: "広告用ページ 申込(入力操作なし)",
+  hp_inquiry_submit: "HP の査定フォームの申込を受けた",
+  hp_inquiry_rejected: "HP の査定フォームからの要求を受けなかった",
   sale_dm_inquiry_view: "売却DM 申込一覧の閲覧",
   sale_dm_inquiry_status_update: "売却DM 申込の対応状況変更",
   sale_dm_inquiry_review_mark: "広告ページの申込の要確認の切り替え",

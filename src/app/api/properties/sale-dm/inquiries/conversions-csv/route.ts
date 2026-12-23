@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { AD_INTAKE_SOURCES } from "@/lib/sale-dm-letter/inquiry-source";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { requireSaleDmAccess, filterDraftsByFieldStaffScope } from "@/lib/sale-dm-letter/route-guard";
@@ -29,7 +30,8 @@ export async function GET(req: NextRequest) {
       : { not: null };
     const rows = await prisma.dmInquiry.findMany({
       where: {
-        source: "public",
+        // 広告から来た反響(広告用の公開ページ・HP の査定フォーム)だけ。
+        source: { in: [...AD_INTAKE_SOURCES] },
         spamSuspect: false,
         gclid: { not: null },
         OR: [{ appraisedAt: stageInRange }, { mediationAt: stageInRange }, { closedAt: stageInRange }],

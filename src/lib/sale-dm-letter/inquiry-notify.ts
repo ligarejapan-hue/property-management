@@ -6,6 +6,7 @@ import { sendPlainMail, safeErrorCode } from "@/lib/mail/transport";
 import { checkSaleDmAccessFor } from "./route-guard";
 import { buildInquiryNotifyMail, type InquiryNotifyFacts } from "./inquiry-notify-mail";
 import { coarsePropertyLocation, propertyTypeLabel } from "./tags";
+import { HP_SOURCE_LABEL } from "./inquiry-source";
 
 export const NOTIFY_RETRY_DELAYS_MS = [30_000, 120_000, 600_000] as const;
 export const NOTIFY_STALE_CLAIM_MS = 15 * 60_000;
@@ -44,6 +45,8 @@ async function loadFacts(inquiryId: string) {
       notifySentUserIds: true,
       // 広告用の公開ページからの申込(設計 2026-10-20): draft は無く、scenario(DMの種類)と所在地・広告の印を持つ。
       source: true,
+      // HP の査定フォームからの申込(2026-12-23): 送信元ページの題名。
+      sourcePage: true,
       propertyAddress: true,
       utmSource: true,
       utmMedium: true,
@@ -238,13 +241,19 @@ export async function notifyInquiry(inquiryId: string, opts: { now?: () => Date 
     if (!row) return "skipped";
     for (const id of row.notifySentUserIds) succeeded.add(id);
 
-    // 宛先(draft)が無い=広告用の公開ページからの申込。出どころは「広告ページ(DMの種類名)」で、物件・DM型・LP型は無い。
+    // 宛先(draft)が無い=広告用の公開ページか HP の査定フォームからの申込。出どころは「広告ページ(DMの種類名)」か
+    // 「HP 売却ページ(送信元ページ)」で、物件・DM型・LP型は無い。
     const draft = row.draft;
     const isPublic = !draft;
+    const isHp = isPublic && row.source === "hp";
     const facts: InquiryNotifyFacts = {
       inquiryId: row.id,
       submittedAt: row.submittedAt,
-      campaignName: draft ? draft.campaign.name : `広告ページ(${row.scenario?.name ?? "-"})`,
+      campaignName: draft
+        ? draft.campaign.name
+        : isHp
+          ? `${HP_SOURCE_LABEL}(${row.sourcePage ?? "-"})`
+          : `広告ページ(${row.scenario?.name ?? "-"})`,
       dmVariantLabel: draft ? draft.variant.label : null,
       lpVariantLabel: draft?.lpVariant?.label ?? null,
       location: draft ? coarsePropertyLocation(draft.property.address) : null,
@@ -255,7 +264,7 @@ export async function notifyInquiry(inquiryId: string, opts: { now?: () => Date 
       contactPref: row.contactPref,
       contactTime: row.contactTime,
       message: row.message,
-      source: isPublic ? "public" : "dm",
+      source: isHp ? "hp" : isPublic ? "public" : "dm",
       propertyAddress: isPublic ? (row.propertyAddress ?? null) : null,
       ad: isPublic ? { utmSource: row.utmSource ?? null, utmMedium: row.utmMedium ?? null, utmCampaign: row.utmCampaign ?? null } : null,
       review: isPublic ? { spamSuspect: row.spamSuspect, spamReason: row.spamReason ?? null, recaptchaScore: row.recaptchaScore ?? null } : null,

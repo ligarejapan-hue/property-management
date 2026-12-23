@@ -16,8 +16,8 @@ export interface InquiryNotifyFacts {
   contactPref: string | null;
   contactTime: string | null;
   message: string | null;
-  /** 申込の出どころ(設計 2026-10-20)。省略=dm(手紙のQR)。public=広告用の公開ページ(宛先・物件・DM型・LP型が無い)。 */
-  source?: "dm" | "public";
+  /** 申込の出どころ(設計 2026-10-20)。省略=dm(手紙のQR)。public=広告用の公開ページ・hp=HP の査定フォーム(2026-12-23)(どちらも宛先・物件・DM型・LP型が無い)。 */
+  source?: "dm" | "public" | "hp";
   /** 広告用の公開ページで本人が入力した物件の所在地(任意)。PII=full のときだけ中身を出す。 */
   propertyAddress?: string | null;
   /** どの広告から来たか(utm)。full のときだけ出す。 */
@@ -45,7 +45,8 @@ export function buildInquiryNotifyMail(
   f: InquiryNotifyFacts,
   opts: { detail: "minimal" | "full"; appBaseUrl: string | null },
 ): { subject: string; text: string } {
-  const isPublic = f.source === "public";
+  // HP の申込も広告ページと同じ形(宛先・物件が無い=出どころと本人が書いた所在地だけ)。
+  const isPublic = f.source === "public" || f.source === "hp";
   const place = oneLine(f.location ?? "所在地不明");
   const kind = oneLine(f.propertyTypeLabel ?? "物件");
   // 広告ページからの申込は物件が無い=件名は出どころだけ(「所在地不明の物件」とは書かない)。
@@ -56,7 +57,9 @@ export function buildInquiryNotifyMail(
   const name = !full && NAME_CONTACT_LIKE_RE.test(f.name.normalize("NFKC")) ? HIDDEN_NAME_PLACEHOLDER : oneLine(f.name);
 
   const lines = [
-    isPublic ? "広告用のご案内ページから査定のお申込みが届きました。" : "公開LPから査定のお申込みが届きました。",
+    f.source === "hp"
+      ? "HP の査定フォームから査定のお申込みが届きました(HP からも通知メールが届いています)。"
+      : isPublic ? "広告用のご案内ページから査定のお申込みが届きました。" : "公開LPから査定のお申込みが届きました。",
     "",
     `受付日時: ${formatJst(f.submittedAt)}`,
   ];

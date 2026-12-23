@@ -150,6 +150,12 @@ describe("PATCH .../inquiries/[id]/stage", () => {
     expect((await call({ stage: "closed", at: "2026-12-05T00:00:00.000Z" })).status).toBe(404);
     expect(h.update).not.toHaveBeenCalled();
   });
+  it("HP の査定フォームの申込(source=hp・2026-12-23)も段階を記録できる", async () => {
+    h.state.row = { source: "hp", submittedAt: SUBMITTED, appraisedAt: null, mediationAt: null, closedAt: null, draft: null };
+    const res = await call({ stage: "appraised", at: "2026-12-05T10:00:00+09:00" });
+    expect(res.status).toBe(200);
+    expect(h.update).toHaveBeenCalledWith({ where: { id: ID }, data: { appraisedAt: new Date("2026-12-05T01:00:00.000Z") } });
+  });
   it("手紙の QR の申込は 409・無い申込/形の違う ID は 404", async () => {
     h.state.row = { source: "dm", submittedAt: SUBMITTED, appraisedAt: null, mediationAt: null, closedAt: null, draft: { property: { createdBy: "u1", assignedTo: null } } };
     expect((await call({ stage: "closed", at: "2026-12-05T00:00:00.000Z" })).status).toBe(409);

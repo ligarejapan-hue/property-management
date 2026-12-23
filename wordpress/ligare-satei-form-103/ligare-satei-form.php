@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ligare 無料査定フォーム
  * Description: 売却ページ用の簡易無料査定フォーム。ショートコード [ligare_satei_form] で設置。必須はお名前と電話番号のみ。送信内容はメール通知と管理画面「査定依頼」に保存。
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: Ligare Japan
  */
 
@@ -15,7 +15,7 @@ class Ligare_Satei_Form {
 	const CPT        = 'ligare_satei';
 	const NONCE      = 'ligare_satei_nonce';
 	const OPTION_KEY = 'ligare_satei_options';
-	const VERSION    = '1.0.6';
+	const VERSION    = '1.0.7';
 	const HONEYPOT   = 'ligare_hp_field';
 	// reCAPTCHA v3（キーは Contact Form 7 の設定から読む。値はここに書かない）
 	const RC_FIELD     = 'ligare_rc';
@@ -23,6 +23,21 @@ class Ligare_Satei_Form {
 	const RC_THRESHOLD = 0.5; // この点数未満を「要確認」にする
 	// ChatGPT 広告（OpenAI）の計測。ピクセルIDは設定画面で直せる（空なら何も出さない）
 	const OAI_PIXEL_DEFAULT = 'VNAfDDdehuNro1yEkeUiaf';
+	/*
+	 * 社内システム（app.ligarejapan.com の「査定の申込」）へ申込を送る（1.0.7）。
+	 * 鍵は wp-config.php の define( 'LIGARE_PM_INQUIRY_SECRET', '…' ); だけに書く（ここ・画面・ログには書かない）。
+	 * 鍵が無ければ何も送らない。送れなかった分は WP-Cron で5分ごとに送り直し、24時間で諦める。
+	 * 送り先は既定のまま（試すときだけ wp-config.php の LIGARE_PM_INQUIRY_URL で替えられる）。
+	 */
+	const PM_URL_DEFAULT = 'https://app.ligarejapan.com/lp/hp-inquiry';
+	const PM_CRON_HOOK   = 'ligare_satei_pm_retry';
+	const PM_SCHEDULE    = 'ligare_pm_5min';
+	const PM_GIVE_UP     = 86400; // 24時間
+	const PM_BATCH       = 20;    // 1回の送り直しで送る数
+	// 広告の印（LP と同じ10個）。クリックIDは英数字と . _ - だけ・英字1つ以上・256字まで。utm は制御文字を落として200字まで
+	const AD_KEYS       = array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'yclid', 'oppref' );
+	const CLICK_ID_KEYS = array( 'gclid', 'gbraid', 'wbraid', 'yclid', 'oppref' );
+	const CLICK_ID_RE   = '/^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/';
 
 	public function __construct() {
 		add_action( 'init', array( $this, 'register_cpt' ) );
@@ -40,6 +55,11 @@ class Ligare_Satei_Form {
 		add_filter( 'views_edit-' . self::CPT, array( $this, 'list_views' ) );
 		add_action( 'pre_get_posts', array( $this, 'filter_list' ) );
 		add_action( 'wp_head', array( $this, 'openai_pixel_head' ), 1 );
+		// 社内システムへの送信（1.0.7）
+		add_filter( 'cron_schedules', array( $this, 'pm_cron_schedules' ) );
+		add_action( 'init', array( $this, 'pm_ensure_cron' ) );
+		add_action( self::PM_CRON_HOOK, array( $this, 'pm_retry' ) );
+		add_action( 'admin_post_ligare_satei_pm_resend', array( $this, 'handle_pm_resend' ) );
 	}
 
 	/* ---------- 設定 ---------- */
@@ -150,6 +170,7 @@ class Ligare_Satei_Form {
 			'address' => '物件の所在地',
 			'contact' => '希望連絡方法',
 			'page'    => '送信元ページ',
+			'pm'      => '社内システム',
 			'date'    => '受付日時',
 		);
 	}
@@ -194,6 +215,9 @@ class Ligare_Satei_Form {
 				break;
 			case 'page':
 				echo esc_html( get_post_meta( $post_id, 'source', true ) );
+				break;
+			case 'pm':
+				$this->pm_column( $post_id );
 				break;
 		}
 	}
@@ -249,6 +273,15 @@ class Ligare_Satei_Form {
 			'ligare_satei_mark_' . $post->ID
 		);
 		$actions['ligare_satei_mark'] = '<a href="' . esc_url( $url ) . '">' . esc_html( 'normal' === $to ? '通常に戻す' : '要確認にする' ) . '</a>';
+		// 社内システムへまだ届いていない申込（1.0.7 以降に受けたものだけ）に「社内システムへ送り直す」
+		$pm_state = get_post_meta( $post->ID, '_ligare_pm_state', true );
+		if ( '' !== self::pm_secret() && in_array( $pm_state, array( 'pending', 'failed' ), true ) ) {
+			$resend = wp_nonce_url(
+				add_query_arg( array( 'action' => 'ligare_satei_pm_resend', 'post' => $post->ID ), admin_url( 'admin-post.php' ) ),
+				'ligare_satei_pm_resend_' . $post->ID
+			);
+			$actions['ligare_satei_pm_resend'] = '<a href="' . esc_url( $resend ) . '">' . esc_html( '社内システムへ送り直す' ) . '</a>';
+		}
 		return $actions;
 	}
 
@@ -512,6 +545,9 @@ JS;
 					<input type="hidden" name="ligare_ts" value="<?php echo esc_attr( hash_hmac( 'sha256', (string) $lg_t, self::bot_key() ) ); ?>">
 					<input type="hidden" name="ligare_js" value="">
 					<input type="hidden" name="ligare_gclid" value="">
+					<?php foreach ( self::AD_KEYS as $lg_k ) : ?>
+					<input type="hidden" name="<?php echo esc_attr( 'ligare_ad_' . $lg_k ); ?>" value="">
+					<?php endforeach; ?>
 					<?php if ( '' !== $rc_sitekey ) : ?>
 					<input type="hidden" name="<?php echo esc_attr( self::RC_FIELD ); ?>" value="">
 					<?php endif; ?>
@@ -553,7 +589,8 @@ JS;
 
 					<p class="ligare-satei__notice">営業・売り込みを目的としたお問い合わせは、お断りしております。</p>
 					<button type="submit" class="ligare-satei__submit">無料査定を申し込む</button>
-					<script>(function(f){if(!f){return;}var s=function(){var j=f.querySelector('input[name="ligare_js"]');if(j){j.value='1';}};['focusin','pointerdown','keydown','touchstart'].forEach(function(e){f.addEventListener(e,s,{once:true});});try{var m=location.search.match(/[?&]gclid=([^&]+)/);var g=m?decodeURIComponent(m[1]):sessionStorage.getItem('ligare_gclid');if(m){sessionStorage.setItem('ligare_gclid',g);}if(g){f.querySelector('input[name="ligare_gclid"]').value=g;}}catch(x){}})(document.currentScript&&document.currentScript.closest('form'));</script>
+					<?php /* この script には && を書かない（テーマによっては &#038;&#038; に変わって動かなくなるため） */ ?>
+					<script>(function(f){if(!f){return;}var s=function(){var j=f.querySelector('input[name="ligare_js"]');if(j){j.value='1';}};['focusin','pointerdown','keydown','touchstart'].forEach(function(e){f.addEventListener(e,s,{once:true});});try{var N=['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','gbraid','wbraid','yclid','oppref'],C={gclid:1,gbraid:1,wbraid:1,yclid:1,oppref:1},R=/^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/,K='ligare_ad',S=window.sessionStorage,d={},u={},hit=false,i,v,e,o;var ok=function(k,x){if(typeof x!=='string'){return '';}x=x.trim();if(C[k]){return R.test(x)?x:'';}x=x.replace(/[\u0000-\u001f\u007f]/g,'').trim();return Array.from(x).slice(0,200).join('');};var q=new URLSearchParams(location.search);for(i=0;i<N.length;i++){v=ok(N[i],q.get(N[i]));if(v){u[N[i]]=v;hit=true;}}if(hit){d=u;try{S.setItem(K,JSON.stringify(d));}catch(x){}}else{try{o=JSON.parse(S.getItem(K)||'{}');if(o){if(typeof o==='object'){for(i=0;i<N.length;i++){v=ok(N[i],o[N[i]]);if(v){d[N[i]]=v;}}}}}catch(x){}if(!d.gclid){try{v=ok('gclid',S.getItem('ligare_gclid'));if(v){d.gclid=v;}}catch(x){}}}for(i=0;i<N.length;i++){e=f.querySelector('input[name="ligare_ad_'+N[i]+'"]');if(e){if(d[N[i]]){e.value=d[N[i]];}}}e=f.querySelector('input[name="ligare_gclid"]');if(e){if(d.gclid){e.value=d.gclid;}}}catch(x){}})(document.currentScript?document.currentScript.closest('form'):null);</script>
 				</form>
 			<?php endif; ?>
 		</div>
@@ -711,6 +748,300 @@ JS;
 		exit;
 	}
 
+	/* ---------- 社内システムへの送信（1.0.7） ---------- */
+
+	private static function pm_secret() {
+		if ( ! defined( 'LIGARE_PM_INQUIRY_SECRET' ) ) {
+			return '';
+		}
+		$s = trim( (string) LIGARE_PM_INQUIRY_SECRET );
+		return strlen( $s ) >= 32 ? $s : '';
+	}
+
+	private static function pm_url() {
+		if ( defined( 'LIGARE_PM_INQUIRY_URL' ) ) {
+			$u = esc_url_raw( (string) LIGARE_PM_INQUIRY_URL, array( 'https', 'http' ) );
+			if ( '' !== $u ) {
+				return $u;
+			}
+		}
+		return self::PM_URL_DEFAULT;
+	}
+
+	/* 広告の印の値を検査する（LP と同じ規則）。合わないクリックIDは捨てる（切り詰めない） */
+	private static function clean_ad( $key, $v ) {
+		$v = is_string( $v ) ? trim( $v ) : '';
+		if ( '' === $v ) {
+			return '';
+		}
+		if ( in_array( $key, self::CLICK_ID_KEYS, true ) ) {
+			return preg_match( self::CLICK_ID_RE, $v ) ? $v : '';
+		}
+		$v = preg_replace( '/[\x00-\x1F\x7F]/u', '', $v );
+		return is_string( $v ) ? mb_substr( trim( $v ), 0, 200, 'UTF-8' ) : '';
+	}
+
+	private static function read_ad_from_post() {
+		$ad = array();
+		foreach ( self::AD_KEYS as $k ) {
+			$raw = isset( $_POST[ 'ligare_ad_' . $k ] ) ? sanitize_text_field( wp_unslash( $_POST[ 'ligare_ad_' . $k ] ) ) : '';
+			if ( 'gclid' === $k && '' === $raw ) {
+				// 更新前のキャッシュのフォーム（隠し欄 ligare_gclid だけ）から届く分
+				$raw = sanitize_text_field( wp_unslash( $_POST['ligare_gclid'] ?? '' ) );
+			}
+			$v = self::clean_ad( $k, $raw );
+			if ( '' !== $v ) {
+				$ad[ $k ] = $v;
+			}
+		}
+		return $ad;
+	}
+
+	/* reCAPTCHA を確認できなかった理由（日本語）→ 社内システムの決まった値 */
+	private static function unverified_code( $why ) {
+		$why = (string) $why;
+		if ( 'キーが読めない' === $why ) {
+			return 'no_key';
+		}
+		if ( '券なし' === $why ) {
+			return 'no_token';
+		}
+		if ( '通信エラー' === $why ) {
+			return 'network';
+		}
+		if ( 0 === strpos( $why, 'Googleの判定エラー' ) ) {
+			return 'google_error';
+		}
+		if ( '用途が違う券' === $why ) {
+			return 'wrong_action';
+		}
+		if ( '点数なし' === $why ) {
+			return 'no_score';
+		}
+		return null;
+	}
+
+	private static function pm_cut( $v, $max ) {
+		$v = trim( (string) $v );
+		return '' === $v ? null : mb_substr( $v, 0, $max, 'UTF-8' );
+	}
+
+	/* 送る中身（保存した申込から毎回同じ形で組み立てる。上限は社内システムの申込と同じ） */
+	private static function pm_body( $post_id ) {
+		$email = trim( (string) get_post_meta( $post_id, 'email', true ) );
+		if ( '' === $email || strlen( $email ) > 254 ) {
+			$email = null;
+		}
+		$contact = (string) get_post_meta( $post_id, 'contact', true );
+		$pref    = null;
+		if ( '電話' === $contact ) {
+			$pref = 'phone';
+		} elseif ( 'メール' === $contact ) {
+			$pref = null !== $email ? 'email' : null;
+		} elseif ( 'どちらでも' === $contact ) {
+			$pref = 'either';
+		}
+		$review = get_post_meta( $post_id, '_ligare_pm_review', true );
+		if ( ! is_array( $review ) ) {
+			$review = array( 'suspect' => false, 'reasons' => array(), 'recaptchaScore' => null, 'recaptchaUnverified' => null );
+		}
+		$ad  = get_post_meta( $post_id, '_ligare_ad', true );
+		$out = array();
+		foreach ( self::AD_KEYS as $k ) {
+			if ( is_array( $ad ) && isset( $ad[ $k ] ) ) {
+				$v = self::clean_ad( $k, $ad[ $k ] );
+				if ( '' !== $v ) {
+					$out[ $k ] = $v;
+				}
+			}
+		}
+		$data = array(
+			'v'               => 1,
+			'id'              => (string) (int) $post_id,
+			'submittedAt'     => get_post_time( 'Y-m-d\TH:i:s\Z', true, $post_id ),
+			'name'            => self::pm_cut( get_post_field( 'post_title', $post_id, 'raw' ), 50 ),
+			'phone'           => self::pm_cut( get_post_meta( $post_id, 'tel', true ), 40 ),
+			'email'           => $email,
+			'contactPref'     => $pref,
+			'contactTime'     => self::pm_cut( get_post_meta( $post_id, 'time', true ), 60 ),
+			'message'         => self::pm_cut( get_post_meta( $post_id, 'message', true ), 1000 ),
+			'propertyAddress' => self::pm_cut( get_post_meta( $post_id, 'address', true ), 200 ),
+			'sourcePage'      => self::pm_cut( get_post_meta( $post_id, 'source', true ), 200 ),
+			'ad'              => (object) $out, // 空でも {}（[] にしない）
+			'review'          => array(
+				'suspect'             => ! empty( $review['suspect'] ),
+				'reasons'             => array_values( array_filter( (array) ( $review['reasons'] ?? array() ), 'is_string' ) ),
+				'recaptchaScore'      => isset( $review['recaptchaScore'] ) && is_numeric( $review['recaptchaScore'] ) ? (float) $review['recaptchaScore'] : null,
+				'recaptchaUnverified' => isset( $review['recaptchaUnverified'] ) && is_string( $review['recaptchaUnverified'] ) ? $review['recaptchaUnverified'] : null,
+			),
+			'autoReplySent'   => '1' === get_post_meta( $post_id, '_ligare_auto_reply', true ),
+		);
+		return wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	}
+
+	/* 新しい申込を送る（送れなければ「送信待ち」に残し、5分ごとに送り直す） */
+	private static function pm_start( $post_id ) {
+		if ( '' === self::pm_secret() ) {
+			return;
+		}
+		update_post_meta( $post_id, '_ligare_pm_state', 'pending' );
+		update_post_meta( $post_id, '_ligare_pm_first', time() );
+		update_post_meta( $post_id, '_ligare_pm_tries', 0 );
+		delete_post_meta( $post_id, '_ligare_pm_reason' );
+		self::pm_send( $post_id );
+	}
+
+	private static function pm_fail( $post_id, $reason ) {
+		update_post_meta( $post_id, '_ligare_pm_state', 'failed' );
+		update_post_meta( $post_id, '_ligare_pm_reason', $reason );
+	}
+
+	/*
+	 * 1回送る。結果: sent（届いた・前に届いていた）/ failed（形が違う・中身が違う・24時間送れなかった）/ pending（あとで送り直す）。
+	 * 名前・電話・メール・鍵・署名はどこにも書き出さない（残すのは応答の番号と時刻だけ）。
+	 */
+	private static function pm_send( $post_id ) {
+		$secret = self::pm_secret();
+		if ( '' === $secret ) {
+			return 'pending';
+		}
+		$body = self::pm_body( $post_id );
+		if ( ! is_string( $body ) || '' === $body ) {
+			self::pm_fail( $post_id, 'body' );
+			return 'failed';
+		}
+		$ts  = (string) time();
+		$res = wp_remote_post(
+			self::pm_url(),
+			array(
+				'timeout'     => 3,
+				'redirection' => 0,
+				'sslverify'   => true,
+				'headers'     => array(
+					'Content-Type'       => 'application/json',
+					'X-Ligare-Timestamp' => $ts,
+					'X-Ligare-Signature' => 'v1=' . hash_hmac( 'sha256', 'v1.' . $ts . '.' . $body, $secret ),
+				),
+				'body'        => $body,
+				'data_format' => 'body',
+			)
+		);
+		$code = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
+		update_post_meta( $post_id, '_ligare_pm_tries', (int) get_post_meta( $post_id, '_ligare_pm_tries', true ) + 1 );
+		update_post_meta( $post_id, '_ligare_pm_last', $code . ' ' . current_time( 'Y-m-d H:i' ) );
+		if ( 200 === $code ) {
+			$r = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+			if ( is_array( $r ) && isset( $r['result'] ) && in_array( $r['result'], array( 'accepted', 'duplicate' ), true ) ) {
+				update_post_meta( $post_id, '_ligare_pm_state', 'sent' );
+				delete_post_meta( $post_id, '_ligare_pm_reason' );
+				return 'sent';
+			}
+		}
+		if ( 422 === $code ) {
+			self::pm_fail( $post_id, 'invalid' );
+			return 'failed';
+		}
+		if ( 409 === $code ) {
+			self::pm_fail( $post_id, 'conflict' );
+			return 'failed';
+		}
+		$first = (int) get_post_meta( $post_id, '_ligare_pm_first', true );
+		if ( $first > 0 && time() - $first >= self::PM_GIVE_UP ) {
+			self::pm_fail( $post_id, 'expired' );
+			return 'failed';
+		}
+		return 'pending';
+	}
+
+	public function pm_cron_schedules( $schedules ) {
+		$schedules[ self::PM_SCHEDULE ] = array(
+			'interval' => 300,
+			'display'  => '5分ごと（社内システムへの送り直し）',
+		);
+		return $schedules;
+	}
+
+	/* 鍵があるときだけ5分ごとの送り直しを置く（鍵を外したら止める） */
+	public function pm_ensure_cron() {
+		$next = wp_next_scheduled( self::PM_CRON_HOOK );
+		if ( '' === self::pm_secret() ) {
+			if ( $next ) {
+				wp_clear_scheduled_hook( self::PM_CRON_HOOK );
+			}
+			return;
+		}
+		if ( ! $next ) {
+			wp_schedule_event( time() + 300, self::PM_SCHEDULE, self::PM_CRON_HOOK );
+		}
+	}
+
+	public function pm_retry() {
+		if ( '' === self::pm_secret() ) {
+			return;
+		}
+		$ids = get_posts(
+			array(
+				'post_type'        => self::CPT,
+				'post_status'      => 'any',
+				'posts_per_page'   => self::PM_BATCH,
+				'orderby'          => 'date',
+				'order'            => 'ASC',
+				'fields'           => 'ids',
+				'meta_key'         => '_ligare_pm_state',
+				'meta_value'       => 'pending',
+				'no_found_rows'    => true,
+				'suppress_filters' => true,
+			)
+		);
+		foreach ( $ids as $id ) {
+			self::pm_send( (int) $id );
+		}
+	}
+
+	public static function pm_deactivate() {
+		wp_clear_scheduled_hook( self::PM_CRON_HOOK );
+	}
+
+	/* 一覧の「社内システム」列 */
+	private function pm_column( $post_id ) {
+		$state = (string) get_post_meta( $post_id, '_ligare_pm_state', true );
+		if ( '' === $state ) {
+			echo '' === self::pm_secret() ? '<small>' . esc_html( '未設定' ) . '</small>' : '<small>' . esc_html( '—' ) . '</small>';
+			return;
+		}
+		if ( 'sent' === $state ) {
+			echo esc_html( '送信済み' );
+			return;
+		}
+		if ( 'pending' === $state ) {
+			echo '<span style="color:#8a6100;">' . esc_html( '送信待ち' ) . '</span><br><small>' . esc_html( (int) get_post_meta( $post_id, '_ligare_pm_tries', true ) . '回試した' ) . '</small>';
+			return;
+		}
+		$labels = array(
+			'invalid'  => '形が合わない（お名前に数字や@がある など）',
+			'conflict' => '同じ番号で中身の違う申込が届いている',
+			'expired'  => '24時間送れなかった',
+			'body'     => '送る中身を作れなかった',
+		);
+		$why = (string) get_post_meta( $post_id, '_ligare_pm_reason', true );
+		echo '<strong style="color:#b32d2e;">' . esc_html( '送れません' ) . '</strong><br><small>' . esc_html( $labels[ $why ] ?? '' ) . '</small>';
+	}
+
+	/* 「社内システムへ送り直す」（その場で1回送る。届かなければまた5分ごとに24時間送り直す） */
+	public function handle_pm_resend() {
+		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
+		check_admin_referer( 'ligare_satei_pm_resend_' . $post_id );
+		$post  = get_post( $post_id );
+		$state = $post ? (string) get_post_meta( $post_id, '_ligare_pm_state', true ) : '';
+		if ( ! $post || self::CPT !== $post->post_type || ! current_user_can( 'edit_post', $post_id ) || '' === self::pm_secret() || ! in_array( $state, array( 'pending', 'failed' ), true ) ) {
+			wp_die( esc_html( 'この操作はできません。' ), '', array( 'response' => 403 ) );
+		}
+		self::pm_start( $post_id );
+		$back = wp_get_referer();
+		wp_safe_redirect( $back ? $back : admin_url( 'edit.php?post_type=' . self::CPT ) );
+		exit;
+	}
+
 	public function handle_submit() {
 		$redirect = isset( $_POST['redirect'] ) ? esc_url_raw( wp_unslash( $_POST['redirect'] ) ) : home_url( '/' );
 
@@ -732,6 +1063,7 @@ JS;
 		$message = sanitize_textarea_field( wp_unslash( $_POST['message'] ?? '' ) );
 		$source  = sanitize_text_field( wp_unslash( $_POST['source'] ?? '' ) );
 		$consent = ! empty( $_POST['consent'] );
+		$ad      = self::read_ad_from_post();
 
 		// 人の操作の確認（入力時に JS が入れる印と、フォーム表示から送信までの秒数）
 		$js_ok      = isset( $_POST['ligare_js'] ) && '1' === $_POST['ligare_js'];
@@ -739,19 +1071,24 @@ JS;
 		$lg_sig     = sanitize_text_field( wp_unslash( $_POST['ligare_ts'] ?? '' ) );
 		$time_ok    = $lg_t > 0 && hash_equals( hash_hmac( 'sha256', (string) $lg_t, self::bot_key() ), $lg_sig ) && ( time() - $lg_t ) >= 3;
 		$bot_reason = array();
+		$bot_codes  = array(); // 社内システムへ送る理由の決まった値（1.0.7）
 		if ( $suspect ) {
 			$bot_reason[] = '隠し欄に入力';
+			$bot_codes[]  = 'honeypot';
 		}
 		if ( ! $js_ok ) {
 			$bot_reason[] = '入力操作なし';
+			$bot_codes[]  = 'no_js';
 		}
 		if ( ! $time_ok ) {
 			$bot_reason[] = '送信が速すぎる';
+			$bot_codes[]  = 'too_fast';
 		}
 		// reCAPTCHA v3：点数が低いときだけ要確認に足す。確認できなかったときは通常のまま（印だけ残す）
 		$rc = $this->recaptcha_check();
 		if ( 'low' === $rc['state'] ) {
 			$bot_reason[] = 'reCAPTCHAの点数が低い（' . $rc['score'] . '）';
+			$bot_codes[]  = 'recaptcha_low';
 		}
 		if ( $bot_reason ) {
 			$suspect = true;
@@ -794,6 +1131,20 @@ JS;
 			if ( 'unverified' === $rc['state'] ) {
 				update_post_meta( $post_id, 'recaptcha_unverified', $rc['why'] );
 			}
+			if ( $ad ) {
+				update_post_meta( $post_id, '_ligare_ad', wp_slash( $ad ) );
+			}
+			// 社内システムへ送るときの判定（受けた時点のものを固定で残す＝あとで「通常に戻す」を押しても送る中身は変わらない）
+			update_post_meta(
+				$post_id,
+				'_ligare_pm_review',
+				array(
+					'suspect'             => (bool) $suspect,
+					'reasons'             => $bot_codes,
+					'recaptchaScore'      => isset( $rc['score'] ) ? (float) $rc['score'] : null,
+					'recaptchaUnverified' => 'unverified' === $rc['state'] ? self::unverified_code( $rc['why'] ) : null,
+				)
+			);
 		}
 
 		// メール通知
@@ -819,13 +1170,20 @@ JS;
 		wp_mail( $to, $subj, $body, $headers );
 
 		// 申込者への自動返信（メールがある場合・要確認のものには送らない）
+		$auto_sent = false;
 		if ( $email && ! $suspect ) {
-			wp_mail(
+			$auto_sent = (bool) wp_mail(
 				$email,
 				'【リガーレジャパン】無料査定のお申し込みを受け付けました',
 				"{$name} 様\n\n無料査定のお申し込みありがとうございます。\n担当者より1営業日以内にご連絡いたします。\n\nお急ぎの場合は {$o['phone']}（{$o['hours']}）までお電話ください。\n\n株式会社リガーレジャパン\n",
 				$headers
 			);
+		}
+
+		// 社内システムへ送る（鍵があるときだけ・3秒で打ち切り。送れなくても申込はここまでで済んでいる＝あとで送り直す）
+		if ( $post_id && ! is_wp_error( $post_id ) ) {
+			update_post_meta( $post_id, '_ligare_auto_reply', $auto_sent ? '1' : '0' );
+			self::pm_start( $post_id );
 		}
 
 		self::mark_sent();
@@ -836,3 +1194,4 @@ JS;
 }
 
 new Ligare_Satei_Form();
+register_deactivation_hook( __FILE__, array( 'Ligare_Satei_Form', 'pm_deactivate' ) );

@@ -97,7 +97,8 @@ describe("GET .../inquiries/conversions-csv", () => {
     for (const k of ["name", "phone", "email", "propertyAddress", "message", "handleNote", "contactTime", "contactPref"]) {
       expect(arg.select).not.toHaveProperty(k);
     }
-    expect(arg.where).toMatchObject({ source: "public", spamSuspect: false, gclid: { not: null } });
+    // 広告から来た反響(広告用の公開ページ・HP の査定フォーム・2026-12-23)。要確認は除く。
+    expect(arg.where).toMatchObject({ source: { in: ["public", "hp"] }, spamSuspect: false, gclid: { not: null } });
   });
   it("監査は件数・条件・実行者だけ", async () => {
     await call("?from=2026-12-01&to=2026-12-31");
