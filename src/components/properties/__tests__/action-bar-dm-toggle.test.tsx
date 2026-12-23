@@ -18,7 +18,7 @@ import ActionBar from "@/components/properties/action-bar";
  * ⇒ DMは**3状態の切替**にして現在値を選択として示し、他の操作は**動詞**にする。
  */
 // 画面すっきり化 第3回(2026-10-16): 実行は usePropertyAction へ切り出し、ActionBar は結果を受け取って描くだけ。
-const idleAction = { loading: null, message: null, error: null, run: async () => {} };
+const idleAction = { loading: null, message: null, error: null, run: async () => {}, optimisticDm: null as string | null };
 const base: {
   dmStatus: string;
   investigationConfirmedAt: string | null;
