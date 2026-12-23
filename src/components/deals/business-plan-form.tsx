@@ -15,6 +15,9 @@ import type { BusinessSectionKey } from "@/lib/deals/business-sections";
 import type { DealView } from "@/lib/deals/view";
 import type { IssueNotice } from "./funding-plan-form";
 import { useIssueCrosscheck } from "./use-issue-crosscheck";
+import { DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
+import { useLongTextDraft } from "@/hooks/use-long-text-draft";
+import { businessPlanMemoDraftKey } from "@/lib/drafts/screens/long-text";
 
 const PREVIEW_DELAY_MS = 600;
 const MAX_COMPARABLES = 10;
@@ -33,7 +36,11 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
   /** 同じ物件の売却の取引(仕入と売却は取引を分ける・2026-11-05)。売買価格を売却価格に入れられる。 */
   saleDeal?: { dealNo: string; price: number | null } | null;
 }) {
-  const [form, setForm] = useState<BusinessForm>(() => businessFormFromInputs(deal.businessPlan));
+  // 画面の動きの改善 P7(M37): 社内メモは、打っている途中でこのタブの中に控える(保存済みのメモから変えたときだけ)。
+  // ⚠この部品は取引を読み込んだあとにだけ描く(サーバー描画では出ない)=開いた時点で控えを読んでよい。
+  const [savedMemo] = useState(() => businessFormFromInputs(deal.businessPlan).memo);
+  const memoDraft = useLongTextDraft(businessPlanMemoDraftKey(deal.id), savedMemo);
+  const [form, setForm] = useState<BusinessForm>(() => ({ ...businessFormFromInputs(deal.businessPlan), memo: memoDraft.text }));
   const [preview, setPreview] = useState<{ html: string; calc: BusinessPlanCalc; sections: BusinessSectionKey[] } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,8 +88,14 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
     setSaving(issue ? "issue" : "save");
     setError(null);
     onIssue(null);
+    // 送る前に社内メモの控えを捨てる(返事の前に離れても、戻ったとき送った文を「続き」として出さない)
+    memoDraft.beforeSend();
+    let stored = false;
     try {
       const r = await dealsApi.update(deal.id, { version: Math.max(deal.version, savedVersion), businessPlan: parsed.value });
+      stored = true;
+      memoDraft.afterSent();
+      memoDraft.hideRestored();
       setSavedVersion(r.version);
       setSaved(true);
       if (issue) {
@@ -100,6 +113,7 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
       }
       await onSaved();
     } catch (e) {
+      if (!stored) memoDraft.afterFailed();
       setError(conflictText(e));
     } finally {
       setSaving(false);
@@ -248,7 +262,29 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
         )}
 
         <Group title="社内メモ" note={bank ? "社内用にだけ出します" : undefined}>
-          <textarea value={form.memo} onChange={(e) => set("memo", e.target.value)} maxLength={1000} rows={3} aria-label="社内メモ" className={inputCls} />
+          {memoDraft.restoredAt !== null && (
+            <div className="mb-2">
+              <DraftRestoredNotice
+                savedAt={memoDraft.restoredAt}
+                onDiscard={() => {
+                  memoDraft.discardRestored();
+                  set("memo", savedMemo);
+                }}
+              />
+            </div>
+          )}
+          {memoDraft.tooLarge && <DraftTooLargeNotice kind="input" />}
+          <textarea
+            value={form.memo}
+            onChange={(e) => {
+              memoDraft.setText(e.target.value);
+              set("memo", e.target.value);
+            }}
+            maxLength={1000}
+            rows={3}
+            aria-label="社内メモ"
+            className={inputCls}
+          />
         </Group>
 
         {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}

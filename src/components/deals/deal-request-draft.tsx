@@ -9,6 +9,9 @@ import { SelectBox, inputCls } from "@/components/deals/form-parts";
 import { dealsApi, errorText } from "@/lib/deals/client";
 import { REQUEST_BLANK_LABELS, type RequestBlank } from "@/lib/deals/request-drafts/templates";
 import type { RequestDraftResponse } from "@/lib/deals/request-drafts/store";
+import { DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
+import { useLongTextDraft } from "@/hooks/use-long-text-draft";
+import { dealRequestDraftKey } from "@/lib/drafts/screens/long-text";
 
 /** 「空の欄:決済場所(未入力)、売主住所(権限なし)」。空のまま送らないように文面の上に出す。 */
 export function RequestDraftBlanks({ blanks }: { blanks: RequestBlank[] }) {
@@ -22,13 +25,19 @@ export function RequestDraftBlanks({ blanks }: { blanks: RequestBlank[] }) {
 
 /**
  * 依頼文を作る小窓。文面はこの画面の中だけで直す(サーバーへ送らない・残さない)。
+ * 画面の動きの改善 P7(M37): 直した文面は、このタブの中にだけ控える(ひな形・宛先ごと・ログアウトで消える)。
  * コピーのボタンでも、文面を選んで手でコピーしても履歴に残す(HTTP の入口ではボタンのコピーが使えない)。
  */
 export function RequestDraftDialog({ dealId, itemId, itemLabel, onClose, onCopied }: {
   dealId: string; itemId: string; itemLabel: string; onClose: () => void; onCopied: () => void;
 }) {
   const [draft, setDraft] = useState<RequestDraftResponse | null>(null);
-  const [text, setText] = useState("");
+  const textDraft = useLongTextDraft(
+    draft ? dealRequestDraftKey(dealId, itemId, draft.templateId, draft.recipientId ?? null) : null,
+    draft?.text ?? "",
+  );
+  const text = textDraft.text;
+  const setText = textDraft.setText;
   const [query, setQuery] = useState<{ templateId?: string; recipientId?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,7 +46,7 @@ export function RequestDraftDialog({ dealId, itemId, itemLabel, onClose, onCopie
   useEffect(() => {
     let alive = true;
     dealsApi.requestDraft(dealId, itemId, query)
-      .then((d) => { if (alive) { setDraft(d); setText(d.text); setError(null); } })
+      .then((d) => { if (alive) { setDraft(d); setError(null); } })
       .catch((e) => { if (alive) setError(errorText(e)); });
     return () => { alive = false; };
   }, [dealId, itemId, query]);
@@ -95,6 +104,8 @@ export function RequestDraftDialog({ dealId, itemId, itemLabel, onClose, onCopie
                 onChange={(v) => { setNotice(null); setQuery({ templateId: draft.templateId, recipientId: v }); }}
               />
             )}
+            {textDraft.restoredAt !== null && <DraftRestoredNotice savedAt={textDraft.restoredAt} onDiscard={textDraft.discardRestored} />}
+            {textDraft.tooLarge && <DraftTooLargeNotice kind="input" />}
             <RequestDraftBlanks blanks={draft.blanks} />
             {/* 画面の動きの改善 P2-3(M38): 文面に合わせて伸ばし、右下に文字数。
                 文面はサーバーへ送らない=上限は無い(「n文字」だけ)。 */}
