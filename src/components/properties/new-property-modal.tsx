@@ -24,6 +24,7 @@ export interface PostCreateResult {
   buildingLink?: BuildingLinkOutcome | null;
 }
 import { AddressLookupControls } from "@/components/address/address-lookup-controls";
+import { SimilarPropertiesNotice } from "@/components/properties/similar-properties-notice";
 import { draftKey } from "@/lib/drafts/draft-store";
 import { isDefiniteSubmitFailure } from "@/lib/drafts/submit-outcome";
 import {
@@ -419,6 +420,12 @@ export default function NewPropertyModal({ onClose, typeFilter, onCreated, draft
                 disabled={submitting}
                 placeholder="例: 1番1"
                 className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-50 dark:disabled:bg-gray-800"
+              />
+              {/* 似た物件がすでにあれば知らせる(M65・2026-12-24)。知らせるだけで登録は止めない。 */}
+              <SimilarPropertiesNotice
+                address={address}
+                lotNumber={lotNumber}
+                roomNo={propertyType === "apartment_unit" ? roomNo : null}
               />
             </div>
 
