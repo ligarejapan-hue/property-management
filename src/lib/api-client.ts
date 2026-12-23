@@ -3776,6 +3776,33 @@ export async function createBuildingUnit(
   });
 }
 
+// ---------- Similar (物件の新規登録で「似た物件がすでにあります」・M65 2026-12-24) ----------
+
+export interface SimilarProperty {
+  id: string;
+  address: string | null;
+  lotNumber: string | null;
+  buildingName: string | null;
+  roomNo: string | null;
+}
+
+/** 打った住所が URL に残らないよう POST + body。signal で古い問い合わせを打ち切る。 */
+export async function fetchSimilarProperties(
+  input: { address: string; lotNumber: string | null; roomNo: string | null },
+  signal?: AbortSignal,
+) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { data: [] as SimilarProperty[] };
+  }
+  return apiFetch<{ data: SimilarProperty[] }>(`/api/properties/similar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
 // ---------- Suggest (autocomplete for property list) ----------
 
 export async function fetchPropertySuggestions(q: string) {
