@@ -49,7 +49,11 @@ describe("今の相場の動き", () => {
       // 2026-12-24 375px で一棟の版の1段落目が「た。」だけ次の行に落ちた。
       expect(html).toContain('<span class="mkt-tail">引き上げました。</span>');
     }
+    // 描く関数は今の日付で欄を出すか決める=4か月たっても落ちないよう日付を固定する(@codex #899 P2)。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
     expect(renderLpPage(input())).toContain(".mkt-tail{white-space:nowrap}");
+    expect(renderLpDesignPage("compare", input())).toContain(".mkt-tail{white-space:nowrap}");
   });
 
   it("今までの見た目の LP: FAQ の前に入り、見出しに「一棟」があれば表を出さない", () => {
