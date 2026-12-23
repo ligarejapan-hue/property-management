@@ -49,6 +49,25 @@ function roomKey(room: string | null | undefined): string {
   return (room ?? "").normalize("NFKC").replace(/[\s　]/g, "").replace(/号室?$/, "");
 }
 
+/**
+ * DB から候補を広めに取るための「町名まで」の文字(@codex #897 P2)。
+ * 郵便番号・都道府県を落とし、番地の始まり(数字、または漢数字+丁目・番地・番・号・条)の手前で切る。
+ * ⚠打った住所の頭をそのまま使うと、都道府県の有無・「一丁目」と「1-」の違いで、似ているはずの物件が
+ *   比べる前に落ちる。町名の漢字・かなには全角半角の別が無いので、ここで切れば比べ方のそろえ方と食い違わない。
+ * 2文字未満になったら null(広すぎるので探さない)。
+ */
+export function similarSearchPrefix(address: string | null | undefined): string | null {
+  const s = (address ?? "")
+    .normalize("NFKC")
+    .trim()
+    .replace(LEADING_POSTAL, "")
+    .replace(/[\s　]+/g, "")
+    .replace(PREFECTURE_PREFIX, "");
+  const cut = s.search(/[0-9]|[一二三四五六七八九十百千]+(丁目|番地|番|号|条)/);
+  const head = (cut === -1 ? s : s.slice(0, cut)).replace(/-+$/, ""); // ⚠「ー」(長音)は落とさない(「〇〇センター」が切れる)
+  return [...head].length >= 2 ? head : null;
+}
+
 /** 探すだけの長さがあるか(前後の空白を除いた文字数)。 */
 export function isSimilarSearchable(address: string | null | undefined): boolean {
   return [...(address ?? "").trim()].length >= SIMILAR_PROPERTY_MIN_CHARS;

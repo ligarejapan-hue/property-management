@@ -3,8 +3,8 @@ import prisma from "@/lib/prisma";
 import { getApiSession, getUserPermissions, handleApiError, apiResponse } from "@/lib/api-helpers";
 import { hasPermission } from "@/lib/permissions";
 import { isPropertyScopedRole } from "@/lib/property-access";
-import { addressSearchPrefix } from "@/lib/paste-import/normalize";
-import { isSimilarSearchable, pickSimilarProperties } from "@/lib/properties/similar-properties";
+import { containsVariants } from "@/lib/notation";
+import { isSimilarSearchable, pickSimilarProperties, similarSearchPrefix } from "@/lib/properties/similar-properties";
 
 /** DB から広めに取る候補の数(最終の判定は pickSimilarProperties)。貼り付けて物件化の住所の候補と同じ。 */
 const SIMILAR_CANDIDATE_FETCH_LIMIT = 300;
@@ -32,20 +32,20 @@ export async function POST(request: NextRequest) {
       lotNumber: str(body.lotNumber, 100) || null,
       roomNo: str(body.roomNo, 50) || null,
     };
-    if (!isSimilarSearchable(draft.address)) {
+    // 町名まで(都道府県・番地を除く)で広めに取る。取れなければ探さない(@codex #897 P2)。
+    const prefix = isSimilarSearchable(draft.address) ? similarSearchPrefix(draft.address) : null;
+    if (prefix === null) {
       return apiResponse({ data: [] });
     }
 
-    const prefix = addressSearchPrefix(draft.address);
     const scope = isPropertyScopedRole(session.role)
       ? [{ OR: [{ createdBy: session.id }, { assignedTo: session.id }] }]
       : [];
     const rows = await prisma.property.findMany({
       where: {
         isArchived: false,
-        // 幅の別が無い先頭の漢字・かなの部分で広めに取る(貼り付けて物件化と同じ)。
-        address: prefix === null ? { contains: draft.address.slice(0, 20) } : { contains: prefix },
-        AND: scope,
+        // ケ・ヶの書き方の違いも拾う(物件一覧の候補と同じ containsVariants)。
+        AND: [...scope, { OR: containsVariants("address", prefix) }],
       },
       select: { id: true, address: true, lotNumber: true, buildingName: true, roomNo: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],

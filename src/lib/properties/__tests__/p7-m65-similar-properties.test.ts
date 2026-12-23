@@ -19,7 +19,21 @@ const h = vi.hoisted(() => {
       this.status = s;
     }
   }
-  return { state, MockApiError, findMany: vi.fn(async () => state.rows) };
+  // ⚠DB の絞り込み(where の address の OR contains・アーカイブ)を本当に当てる(@codex #897 P2: 候補を取る時点で落ちる穴を見逃さない)。
+  type Where = { isArchived?: boolean; AND?: Array<{ OR?: Array<Record<string, unknown>> }> };
+  const matches = (r: Record<string, unknown>, cond: Record<string, unknown>): boolean =>
+    Object.entries(cond).every(([k, v]) => {
+      if (v && typeof v === "object" && "contains" in (v as object)) return String(r[k] ?? "").includes((v as { contains: string }).contains);
+      return r[k] === v;
+    });
+  const findMany = vi.fn(async (args: { where: Where }) =>
+    state.rows.filter(
+      (r) =>
+        (args.where.isArchived === undefined || (r.isArchived ?? false) === args.where.isArchived) &&
+        (args.where.AND ?? []).every((a) => (a.OR ?? []).some((c) => matches(r, c))),
+    ),
+  );
+  return { state, MockApiError, findMany };
 });
 
 vi.mock("@/lib/api-helpers", () => ({
@@ -40,7 +54,7 @@ vi.mock("@/lib/permissions", () => ({
 vi.mock("@/lib/prisma", () => ({ default: { property: { findMany: h.findMany } } }));
 
 import { POST } from "@/app/api/properties/similar/route";
-import { pickSimilarProperties, similarAddressKey, isSimilarSearchable } from "@/lib/properties/similar-properties";
+import { pickSimilarProperties, similarAddressKey, isSimilarSearchable, similarSearchPrefix } from "@/lib/properties/similar-properties";
 
 const code = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 
@@ -77,6 +91,16 @@ describe("似ているかの判定(純関数)", () => {
     expect(similarAddressKey("〒156-0052 東京都世田谷区経堂一丁目2番地3")).toBe(k);
     expect(similarAddressKey("東京都世田谷区経堂1-2-3 外2")).toBe(k);
     expect(similarAddressKey("東京都世田谷区経堂1-2-4")).not.toBe(k);
+  });
+
+  it("候補を取る文字は町名まで(郵便番号・都道府県・番地を落とす・@codex #897 P2)", () => {
+    expect(similarSearchPrefix("東京都世田谷区経堂1-2-3")).toBe("世田谷区経堂");
+    expect(similarSearchPrefix("世田谷区経堂一丁目2番3号")).toBe("世田谷区経堂");
+    expect(similarSearchPrefix("〒156-0052 東京都 世田谷区経堂１丁目")).toBe("世田谷区経堂");
+    expect(similarSearchPrefix("新宿区四谷三丁目1")).toBe("新宿区四谷");
+    expect(similarSearchPrefix("八王子市元本郷町一丁目")).toBe("八王子市元本郷町");
+    expect(similarSearchPrefix("〇〇町ニュータウンセンター1-2")).toBe("〇〇町ニュータウンセンター");
+    expect(similarSearchPrefix("1-2-3")).toBeNull();
   });
 
   it("6文字未満では探さない", () => {
@@ -120,7 +144,7 @@ describe("POST /api/properties/similar", () => {
     });
     const args = (h.findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown>; select: Record<string, unknown>; take: number }])[0];
     // アーカイブは出さない・先頭の漢字の部分で広めに取る・所有者は読まない。
-    expect(args.where).toEqual({ isArchived: false, address: { contains: "世田谷区経堂" }, AND: [] });
+    expect(args.where.isArchived).toBe(false);
     expect(Object.keys(args.select).sort()).toEqual(["address", "buildingName", "id", "lotNumber", "roomNo"]);
     expect(args.take).toBe(300);
   });
@@ -129,7 +153,28 @@ describe("POST /api/properties/similar", () => {
     h.state.session = { id: "u2", role: "field_staff" };
     await post({ address: "世田谷区経堂1-2-3" });
     const args = (h.findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0];
-    expect(args.where.AND).toEqual([{ OR: [{ createdBy: "u2" }, { assignedTo: "u2" }] }]);
+    expect((args.where.AND as unknown[])[0]).toEqual({ OR: [{ createdBy: "u2" }, { assignedTo: "u2" }] });
+  });
+
+  it("書き方が違っても DB の絞り込みで落とさない(都道府県の有無・丁目と「-」・全角・@codex #897 P2)", async () => {
+    h.state.rows = [
+      row("a", "世田谷区経堂１丁目２番３号"),
+      row("b", "東京都世田谷区経堂1-2-3"),
+      row("c", "東京都世田谷区経堂1-2-3", { isArchived: true }),
+      row("d", "東京都目黒区1-2-3"),
+    ];
+    expect((await (await post({ address: "東京都世田谷区経堂1-2-3" })).json()).data.map((x: { id: string }) => x.id)).toEqual(["a", "b"]);
+    expect((await (await post({ address: "世田谷区経堂一丁目2番3号" })).json()).data.map((x: { id: string }) => x.id)).toEqual(["a", "b"]);
+  });
+
+  it("現地担当には担当外の物件を出さない(DB の絞り込みを当てて確かめる)", async () => {
+    h.state.session = { id: "u2", role: "field_staff" };
+    h.state.rows = [
+      row("mine", "世田谷区経堂1-2-3", { createdBy: "u2", assignedTo: null }),
+      row("assigned", "世田谷区経堂1-2-3", { createdBy: "x", assignedTo: "u2" }),
+      row("other", "世田谷区経堂1-2-3", { createdBy: "x", assignedTo: "y" }),
+    ];
+    expect((await (await post({ address: "世田谷区経堂1-2-3" })).json()).data.map((x: { id: string }) => x.id)).toEqual(["mine", "assigned"]);
   });
 
   it("物件を見る権限が無い人・6文字未満は DB を見ずに空を返す", async () => {
