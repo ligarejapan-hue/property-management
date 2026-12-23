@@ -127,7 +127,9 @@ describe("POST /lp/[slug]/inquiry(広告用の公開ページの申込)", () => 
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "lp_public_inquiry_submit", targetTable: "dm_scenarios", targetId: "s1" }));
     const detail = (audit.mock.calls[0] as unknown as [{ detail: Record<string, unknown> }])[0].detail;
     // recaptcha=決まった値(ok | low | unverified)だけ(2026-12-14)。点数・券は書かない。
-    expect(Object.keys(detail).sort()).toEqual(["at", "recaptcha", "slug"]);
+    // adChannel=どの広告から来たか(決まった5つの値・2026-12-24)。utm_source=google+gclid → google。
+    expect(Object.keys(detail).sort()).toEqual(["adChannel", "at", "recaptcha", "slug"]);
+    expect(detail.adChannel).toBe("google");
     expect(detail.recaptcha).toBe("unverified");
   });
   it("JS 送信(accept: application/json)は JSON で返す(入力値は含めない)", async () => {

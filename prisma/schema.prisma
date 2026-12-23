@@ -1795,6 +1795,10 @@ model DmInquiry {
   recaptchaScore    Float?    @map("recaptcha_score")
   /// reCAPTCHA で確かめられなかった理由(決まった値だけ: no_key | no_token | bad_token | network | google_error | wrong_action | no_score)。
   recaptchaUnverified String? @map("recaptcha_unverified")
+  // どの広告から来たか(2026-12-24 発注者承認): google / yahoo / smartnews / chatgpt / unknown。
+  // 受け付けたときにクリックID・utm_source から決める(src/lib/sale-dm-letter/inquiry-ad-channel.ts)。手で直したら ad_channel_manual=true。
+  adChannel         String    @default("unknown") @map("ad_channel")
+  adChannelManual   Boolean   @default(false) @map("ad_channel_manual")
   createdAt         DateTime  @default(now()) @map("created_at")
 
   draft     DmRecipientDraft? @relation(fields: [draftId], references: [id], onDelete: Restrict)
@@ -1807,6 +1811,7 @@ model DmInquiry {
   @@index([handleStatus])
   // 受付メールの重複確認(直近24時間の申込だけを見る)と、一覧の新しい順の読み出しに使う。
   @@index([submittedAt])
+  @@index([adChannel])
   @@unique([source, externalId])
   @@map("dm_inquiries")
 }

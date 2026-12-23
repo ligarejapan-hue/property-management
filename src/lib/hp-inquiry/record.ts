@@ -9,6 +9,7 @@
  */
 import type { Prisma } from "@/generated/prisma";
 import { AUTO_REPLY_SENT_BY_HP } from "@/lib/sale-dm-letter/inquiry-source";
+import { adChannelOf } from "@/lib/sale-dm-letter/inquiry-ad-channel";
 import type { HpInquiryValue } from "./payload";
 
 export interface HpInquiryClientLike {
@@ -58,6 +59,8 @@ export async function recordHpInquiry(client: HpInquiryClientLike, v: HpInquiryV
         wbraid: v.ad.wbraid,
         yclid: v.ad.yclid,
         oppref: v.ad.oppref,
+        // どの広告から来たか(2026-12-24): クリックID・utm_source から決める。
+        adChannel: adChannelOf(v.ad),
         spamSuspect: v.review.spamSuspect,
         spamReason: v.review.spamReason,
         recaptchaScore: v.review.recaptchaScore,

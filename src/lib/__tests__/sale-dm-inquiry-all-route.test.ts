@@ -264,7 +264,10 @@ describe("GET /api/properties/sale-dm/inquiries(横断)", () => {
     const audit = (writeAuditLog as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(audit).toMatchObject({ userId: "u1", action: "sale_dm_inquiry_view", targetTable: "dm_inquiries" });
     expect(audit).not.toHaveProperty("targetId");
-    expect(Object.keys(audit.detail).sort()).toEqual(["count", "viewedAt"]);
+    // 絞り込み(2026-12-24)は決まった値だけ(絞っていなければ null)。
+    expect(Object.keys(audit.detail).sort()).toEqual(["count", "filterChannel", "filterOrigin", "viewedAt"]);
+    expect(audit.detail.filterChannel).toBeNull();
+    expect(audit.detail.filterOrigin).toBeNull();
     expect(audit.detail.count).toBe(1);
   });
 });

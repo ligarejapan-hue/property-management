@@ -8,6 +8,7 @@
 import type { InquiryInput } from "./inquiry-input";
 import type { AdParams } from "./lp-public";
 import type { LpInquiryReview } from "./lp-recaptcha";
+import { adChannelOf, type AdChannel } from "./inquiry-ad-channel";
 
 export interface PublicInquiryCreateData extends InquiryInput, AdParams, LpInquiryReview {
   source: "public";
@@ -16,6 +17,8 @@ export interface PublicInquiryCreateData extends InquiryInput, AdParams, LpInqui
   submittedAt: Date;
   /** 要確認の申込は自動返信を送らない=最初から skipped(追客メールも autoReplyStatus=sent の申込だけ=始まらない)。 */
   autoReplyStatus?: "skipped";
+  /** どの広告から来たか(2026-12-24): クリックID・utm_source から決める。 */
+  adChannel: AdChannel;
 }
 
 /** 営業よけの判定が無い呼び出し(今までどおり)=要確認ではない・点数なし・未確認の印なし。 */
@@ -73,6 +76,8 @@ export async function recordPublicInquiry(
         wbraid: ad.wbraid,
         yclid: ad.yclid,
         oppref: ad.oppref,
+        // どの広告から来たか(2026-12-24): クリックID・utm_source から決める。
+        adChannel: adChannelOf(ad),
         spamSuspect: review.spamSuspect,
         spamReason: review.spamReason,
         recaptchaScore: review.recaptchaScore,
