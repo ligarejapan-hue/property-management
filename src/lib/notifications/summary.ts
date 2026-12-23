@@ -33,6 +33,8 @@ import { isTimedNextAction, jstDateToDbDate, jstToday, nextActionDeadline, nextA
 import { DRIVE_CONNECTION_ID } from "@/lib/drive/connection";
 import { driveAlertParts } from "@/lib/drive/failure-alert";
 import { addYmdDays, jstMorningSendAt, scheduleNoticeSlot } from "@/lib/deals/schedule";
+import { propertyVisibilityScopeWhere } from "@/lib/property-list-query";
+import { findMissingRegistryOwnerReviewPerm } from "@/lib/registry-owner-check/permissions";
 
 type PermissionList = Parameters<typeof hasPermission>[0];
 
@@ -80,12 +82,24 @@ export interface DealScheduleSummary {
   reminders: Array<{ key: string }>;
 }
 
+/** お客様から届いて、まだ受領・差し戻しをしていない書類の数(サイドバーの「取引」の丸・M06 2026-12-24)。 */
+export interface DealDocReviewSummary {
+  submitted: number;
+}
+
+/** 謄本の名義の確認で、まだ判断していない食い違いの数(サイドバーの「謄本の名義の確認」の丸・M06)。 */
+export interface OwnerCheckSummary {
+  mismatch: number;
+}
+
 export interface NotificationSummary {
   nextActions: NextActionSummary | null;
   inquiries: InquirySummary | null;
   registryJobs: RegistryJobSummary | null;
   driveSync: DriveSyncSummary | null;
   dealSchedule: DealScheduleSummary | null;
+  dealDocReview: DealDocReviewSummary | null;
+  ownerCheck: OwnerCheckSummary | null;
 }
 
 export interface SummaryInput {
@@ -106,14 +120,16 @@ export const BAD_CURSOR_CODE: Record<CursorKind, string> = {
 };
 
 export async function buildNotificationSummary(input: SummaryInput): Promise<NotificationSummary> {
-  const [nextActions, inquiries, registryJobs, driveSync, dealSchedule] = await Promise.all([
+  const [nextActions, inquiries, registryJobs, driveSync, dealSchedule, dealDocReview, ownerCheck] = await Promise.all([
     nextActionSummary(input),
     inquirySummary(input),
     registryJobSummary(input),
     driveSyncSummary(input),
     dealScheduleSummary(input),
+    dealDocReviewSummary(input),
+    ownerCheckSummary(input),
   ]);
-  return { nextActions, inquiries, registryJobs, driveSync, dealSchedule };
+  return { nextActions, inquiries, registryJobs, driveSync, dealSchedule, dealDocReview, ownerCheck };
 }
 
 // ---------- 次回対応(N4) ----------
@@ -330,6 +346,35 @@ async function dealScheduleSummary({ session, permissions, now, keys }: SummaryI
     if (morning) reminders.push({ key: seenKey(keys, session.id, "deal_schedule", [r.id, dueDate, slot, today]) });
   }
   return { ...counts, reminders };
+}
+
+// ---------- 確認待ちの提出書類(M06・2026-12-24) ----------
+
+async function dealDocReviewSummary({ permissions }: SummaryInput): Promise<DealDocReviewSummary | null> {
+  // 取引の一覧と同じ権限(deal:read)。取引には担当の範囲の絞りが無い=全員同じ数。
+  if (!hasPermission(permissions, "deal", "read")) return null;
+  // ⚠止めたリンク・中止した取引の書類は数えない(確認の手が要らない)。期限切れのリンクで届いた分は数える。
+  const submitted = await prisma.dealDocRequest.count({
+    where: { status: "submitted", link: { revokedAt: null, deal: { status: { not: "cancelled" } } } },
+  });
+  return { submitted };
+}
+
+// ---------- 謄本の名義の確認の食い違い(M06・2026-12-24) ----------
+
+async function ownerCheckSummary({ session, permissions }: SummaryInput): Promise<OwnerCheckSummary | null> {
+  // 一覧(GET /api/registry-owner-checks)と同じ権限・同じ条件(現地担当は見られる物件だけ)。
+  if (findMissingRegistryOwnerReviewPerm(permissions, "view")) return null;
+  const scope = propertyVisibilityScopeWhere(session);
+  const mismatch = await prisma.registryOwnerCheck.count({
+    where: {
+      result: "mismatch",
+      decision: null,
+      stale: false,
+      property: { isArchived: false, ...(scope ? { AND: [scope] } : {}) },
+    },
+  });
+  return { mismatch };
 }
 
 // ---------- ドライブの見回りが続けて失敗している(第2段b の続き) ----------

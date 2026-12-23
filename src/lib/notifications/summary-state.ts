@@ -50,6 +50,9 @@ export interface SummaryResponse {
   /** 反映の前後で古いサーバーが返さないことがあるので任意。 */
   driveSync?: { alert: { key: string; failures: number } | null } | null;
   dealSchedule?: { today: number; tomorrow: number; overdue: number; reminders: Array<{ key: string }> } | null;
+  /** サイドバーの件数の丸(M06)。古いサーバーは返さないので任意。 */
+  dealDocReview?: { submitted: number } | null;
+  ownerCheck?: { mismatch: number } | null;
 }
 
 export interface SummaryNotice {

@@ -10,6 +10,7 @@
  */
 import { Bell, BellOff, CalendarClock, Check, Clock, FileCheck, Inbox, LockOpen, LogOut, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useCountBump } from "@/components/ui/count-bump";
 
 export type NotificationPermissionView = "unsupported" | "default" | "granted" | "denied";
 
@@ -38,6 +39,8 @@ export function BellButton({
   onClick: () => void;
 }) {
   const label = unreadCount > 0 ? `お知らせ(未確認 ${unreadCount} 件)` : "お知らせ";
+  // 増えたときだけ丸を作り直して一度弾ませる(M06)。
+  const bump = useCountBump(unreadCount);
   return (
     // data-ui=raw: アイコンだけのベル(丸い件数つきの小さな面)
     <button
@@ -56,7 +59,10 @@ export function BellButton({
     >
       <Bell className="h-5 w-5" />
       {unreadCount > 0 && (
-        <span className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-bold text-white ring-2 ring-white dark:bg-red-500 dark:ring-gray-900">
+        <span
+          key={bump}
+          className={`absolute top-0.5 right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-bold text-white ring-2 ring-white dark:bg-red-500 dark:ring-gray-900 ${bump > 0 ? "pm-badge-pop" : ""}`}
+        >
           {unreadCount > 9 ? "9+" : unreadCount}
         </span>
       )}
