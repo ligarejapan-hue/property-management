@@ -292,6 +292,10 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   property_dm_csv_export: new Set(["batchId", "retry", "exportedAt"]),
   // API トークンの作り直し。wasRevoked=無効にしていたものを作り直したか(はい/いいえ)。値・頭の文字は載せない。
   api_token_regenerate: new Set(["wasRevoked"]),
+  // 部屋を足した・間取り図を入れた(2026-12-25)。面積の有無・ページ数・面積の候補の数・差し替えか・
+  // iPhone のショートカット(API トークン)からか。どれも数かはい/いいえだけ(部屋名・ファイル名は載せない)。
+  room_create: new Set(["hasArea", "viaApiToken"]),
+  room_floorplan_upload: new Set(["pageCount", "areaCount", "replaced", "viaApiToken"]),
   // 物件住所宛DM CSV: excludedAgent=所有者が業者(名簿・国交省の一覧)と同じ名前で外した物件数(2026-11-09・件数のみ)。
   property_address_dm_csv_export: new Set(["excludedAgent", "excludedGaiji", "excludedPublic"]),
   dm_sent_confirm: new Set(["batchId", "sentOn"]),

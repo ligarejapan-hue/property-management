@@ -1,0 +1,87 @@
+/**
+ * iPhone のショートカットから間取り図を送る(2026-12-25 発注者)。純関数と上限。
+ *
+ * - 物件の一覧に出すのは「町名まで」+建物名+部屋番号(番地・号は出さない)。
+ * - ショートカットの「リストから選択」でそのまま選べるように、名前→物件の id の辞書(menu)も返す。
+ *   名前が重なったら後ろに (2)(3)… を付けて、どれも選べるようにする。
+ * - 登録の結果は、通知にそのまま出せる1行(message)も返す。
+ */
+import { coarsePropertyLocation } from "@/lib/sale-dm-letter/tags";
+import { areaStringFromCents, tatamiFromCents } from "./area";
+
+/**
+ * ショートカットから受け取る PDF の上限。
+ * ⚠入口の門番(proxy)は本文を 10MB までしか先読みしない(next.config.ts)。上乗せ分(1MB)を足しても
+ *   その内側に収まる 8MB にする=nginx・門番の設定を変えずに済む。PanoRoom の PDF はふつう 1MB もない。
+ */
+export const SHORTCUT_FLOORPLAN_MAX_BYTES = 8 * 1024 * 1024;
+/** 一覧に出す物件の数(最近更新した順)。 */
+export const SHORTCUT_PROPERTY_LIMIT = 50;
+
+export interface ShortcutPropertyRow {
+  id: string;
+  address: string | null;
+  buildingName: string | null;
+  roomNo: string | null;
+}
+
+export interface ShortcutPropertyItem {
+  id: string;
+  /** 選ぶときの名前(町名まで+建物名+部屋番号)。 */
+  title: string;
+  /** 町名まで(番地は出さない)。無ければ null。 */
+  town: string | null;
+}
+
+/** 選ぶときの名前。住所は町名まで。どれも無ければ「住所なしの物件」。 */
+export function shortcutPropertyTitle(row: ShortcutPropertyRow): string {
+  const town = coarsePropertyLocation(row.address);
+  const parts = [town, row.buildingName?.trim() || null, row.roomNo?.trim() || null].filter(
+    (v): v is string => typeof v === "string" && v.length > 0,
+  );
+  return parts.length > 0 ? parts.join(" ") : "住所なしの物件";
+}
+
+export function toShortcutPropertyItems(rows: ShortcutPropertyRow[]): ShortcutPropertyItem[] {
+  return rows.map((r) => ({ id: r.id, title: shortcutPropertyTitle(r), town: coarsePropertyLocation(r.address) }));
+}
+
+/** 名前 → 物件の id(名前が重なったら後ろに (2)(3)… を付ける)。並びは一覧と同じ。 */
+export function shortcutPropertyMenu(items: ShortcutPropertyItem[]): Record<string, string> {
+  const menu: Record<string, string> = {};
+  const seen = new Map<string, number>();
+  for (const it of items) {
+    const n = (seen.get(it.title) ?? 0) + 1;
+    seen.set(it.title, n);
+    let key = n === 1 ? it.title : `${it.title} (${n})`;
+    while (key in menu) key = `${key}′`;
+    menu[key] = it.id;
+  }
+  return menu;
+}
+
+/** 面積の表示(㎡ と 帖)。面積が無ければ両方 null。 */
+export function shortcutAreaFigures(cents: number | null): { areaSqm: string | null; tatami: string | null } {
+  if (cents === null) return { areaSqm: null, tatami: null };
+  return { areaSqm: areaStringFromCents(cents), tatami: tatamiFromCents(cents) };
+}
+
+/** 通知に出す1行。 */
+export function shortcutResultMessage(roomName: string, cents: number | null): string {
+  const { areaSqm, tatami } = shortcutAreaFigures(cents);
+  if (areaSqm === null) {
+    return `${roomName}を登録しました。面積は読み取れませんでした(物件の「間取り・3D」で入れてください)`;
+  }
+  return `${roomName} ${areaSqm}㎡(${tatami}帖)を登録しました`;
+}
+
+/**
+ * 物件の「間取り・3D」タブの URL。アプリの入口(メール設定の「アプリの URL」→ NEXTAUTH_URL)が
+ * https の絶対 URL のときだけ絶対 URL、無ければ道だけ。
+ */
+export function shortcutPropertyUrl(base: string | null | undefined, propertyId: string): string {
+  const path = `/properties/${encodeURIComponent(propertyId)}?tab=rooms`;
+  const b = (base ?? "").trim().replace(/\/+$/, "");
+  if (!/^https:\/\/[^/\s]+(\/[^\s]*)?$/.test(b)) return path;
+  return `${b}${path}`;
+}
