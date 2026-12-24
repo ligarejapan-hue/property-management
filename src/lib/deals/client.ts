@@ -138,6 +138,8 @@ export interface DealDetailResponse {
   relatedDeals: RelatedDeal[];
   /** この取引の土地・建物で選べるもの(空=選ぶ欄を出さない)。 */
   parcelOptions?: DealParcelOption[];
+  /** 物件の販売価格(円・物件を見られる人だけ)。事業計画書の売却価格が空のときの最初の値。 */
+  propertySalePrice?: number | null;
 }
 
 export const dealsApi = {

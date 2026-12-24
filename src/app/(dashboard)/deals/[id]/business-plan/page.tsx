@@ -16,9 +16,12 @@ export default function BusinessPlanPage({ params }: { params: Promise<{ id: str
   const [deal, setDeal] = useState<DealView | null>(null);
   // 同じ物件の売却の取引(売買価格を売却価格に入れられる・2026-11-05)。
   const [saleDeal, setSaleDeal] = useState<{ dealNo: string; price: number | null } | null>(null);
+  // 物件の販売価格(売却価格が空のときの最初の値・2026-12-25)。
+  const [propertySalePrice, setPropertySalePrice] = useState<number | null>(null);
   const apply = useCallback((r: DealDetailResponse) => {
     setDeal(r.deal);
     setSaleDeal((r.relatedDeals ?? []).find((d) => d.side === "sale" && d.status !== "cancelled") ?? null);
+    setPropertySalePrice(r.propertySalePrice ?? null);
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<IssueNotice | null>(null);
@@ -71,7 +74,7 @@ export default function BusinessPlanPage({ params }: { params: Promise<{ id: str
         </p>
       ) : (
         // 保存した入力が変わったときだけ作り直す(版の番号だけの変化では打ちかけを消さない)。
-        <BusinessPlanForm key={JSON.stringify(deal.businessPlan)} deal={deal} onSaved={reload} onIssue={setNotice} saleDeal={saleDeal} />
+        <BusinessPlanForm key={JSON.stringify(deal.businessPlan)} deal={deal} onSaved={reload} onIssue={setNotice} saleDeal={saleDeal} propertySalePrice={propertySalePrice} />
       )}
     </div>
   );

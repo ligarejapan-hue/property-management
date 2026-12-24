@@ -43,12 +43,20 @@ export const businessInputsSchema = z.object({
   // 改装・工事
   interiorCost: yen,
   demolitionCost: yen,
+  /** 残置物の処分(2026-12-25 ひな形に合わせて追加・空=0)。前に保存した入力に無くても読めるよう既定値を持つ。 */
+  disposalCost: yen.default(null),
+  /** 改修のその他(測量・設計など)。 */
+  renovationOtherCost: yen.default(null),
+  /** 改修の期間(月・0〜24)。月ごとの資金繰りで改修の費用を割る月数だけに使う(空・0=購入の月にまとめて入れる)。 */
+  renovationMonths: z.number().int().min(0).max(24).nullable().default(null),
   // 保有コスト
   /** 販売予定日。事業期間 = 取引の決済日 〜 この日。 */
   saleDate: isoDate.nullable(),
   loanAmount: yen,
   /** 借入金利(年・1/100 %)。 */
   loanRateBp: z.number().int().min(0).max(3000),
+  /** 借入の手数料(銀行の事務手数料など・手入力)。保有コストに入れる。 */
+  loanFee: yen.default(null),
   // 販売
   salePrice: yen,
   /** 空なら仕入と同じ家屋割合で按分。 */
@@ -75,8 +83,8 @@ export const REPAYMENT_LABELS: Record<BusinessInputs["repayment"], string> = { l
 export const DEFAULT_BUSINESS_INPUTS: BusinessInputs = {
   variant: "internal", stampShare: "full",
   purchaseBrokerage: null, outsourcingFee: null, registrationFee: null, acquisitionTax: null, settlementPaid: null, acquisitionOthers: [],
-  interiorCost: null, demolitionCost: null,
-  saleDate: null, loanAmount: null, loanRateBp: 200,
+  interiorCost: null, demolitionCost: null, disposalCost: null, renovationOtherCost: null, renovationMonths: null,
+  saleDate: null, loanAmount: null, loanRateBp: 200, loanFee: null,
   salePrice: null, saleBuildingTax: null, saleBrokerage: null, mortgageCancellation: null, surveyFee: null, saleOthers: [],
   ownFunds: null, loanMonths: null, repayment: "lump",
   ocAnnualExpenses: null, comparables: [], memo: null,

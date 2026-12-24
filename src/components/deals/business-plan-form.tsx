@@ -13,6 +13,7 @@ import { BUSINESS_VARIANTS, BUSINESS_VARIANT_LABELS, COMPARABLE_KIND_LABELS, REP
 import type { BusinessPlanCalc } from "@/lib/deals/calc/business-plan";
 import type { BusinessSectionKey } from "@/lib/deals/business-sections";
 import type { DealView } from "@/lib/deals/view";
+import { prefillSalePrice } from "@/lib/deals/business-prefill";
 import type { IssueNotice } from "./funding-plan-form";
 import { useIssueCrosscheck } from "./use-issue-crosscheck";
 import { DraftRestoredNotice, DraftTooLargeNotice } from "@/components/drafts/draft-notices";
@@ -26,21 +27,25 @@ const conflictText = (e: unknown) =>
     ? "ほかの人が先にこの取引を更新しました。画面を読み込み直してから、もう一度入力してください。"
     : errorText(e);
 type YenKey = keyof typeof BUSINESS_YEN_LABELS;
+const bpText = (bp: number | null) => (bp === null ? "—" : `${(bp / 100).toFixed(2)}%`);
 
 /**
  * 事業計画書(設計 §5・依頼書 4.2・買取再販だけ)。左で入力し、右に PDF と同じ HTML のプレビューを出す。
  * 社内用・銀行向けは同じ入力の中の切り替え(切り替えても入力は消えない)。出すセクションは取引の設定の表で決まる。
  */
-export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = null }: {
+export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = null, propertySalePrice = null }: {
   deal: DealView; onSaved: () => Promise<void>; onIssue: (n: IssueNotice | null) => void;
   /** 同じ物件の売却の取引(仕入と売却は取引を分ける・2026-11-05)。売買価格を売却価格に入れられる。 */
   saleDeal?: { dealNo: string; price: number | null } | null;
+  /** 物件の販売価格。保存した売却価格が空のとき、売却価格の欄の最初の値にする(2026-12-25)。 */
+  propertySalePrice?: number | null;
 }) {
   // 画面の動きの改善 P7(M37): 社内メモは、打っている途中でこのタブの中に控える(保存済みのメモから変えたときだけ)。
   // ⚠この部品は取引を読み込んだあとにだけ描く(サーバー描画では出ない)=開いた時点で控えを読んでよい。
   const [savedMemo] = useState(() => businessFormFromInputs(deal.businessPlan).memo);
   const memoDraft = useLongTextDraft(businessPlanMemoDraftKey(deal.id), savedMemo);
-  const [form, setForm] = useState<BusinessForm>(() => ({ ...businessFormFromInputs(deal.businessPlan), memo: memoDraft.text }));
+  const [initial] = useState(() => prefillSalePrice(businessFormFromInputs(deal.businessPlan), deal.businessPlan, propertySalePrice));
+  const [form, setForm] = useState<BusinessForm>(() => ({ ...initial.form, memo: memoDraft.text }));
   const [preview, setPreview] = useState<{ html: string; calc: BusinessPlanCalc; sections: BusinessSectionKey[] } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,7 +182,12 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
 
         {shown("renovation") && (
           <Group title="改装・工事">
-            <div className="grid gap-4 sm:grid-cols-2">{yen("interiorCost")}{yen("demolitionCost")}</div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {yen("interiorCost")}{yen("demolitionCost")}{yen("disposalCost")}{yen("renovationOtherCost")}
+              <Field label="改修の期間(か月)" hint="月ごとの資金繰りで、改修の費用を2か月目からこの月数で割ります(空・0は1か月目にまとめます)">
+                <input inputMode="numeric" value={form.renovationMonths} onChange={(e) => set("renovationMonths", e.target.value)} aria-label="改修の期間" className={inputCls} />
+              </Field>
+            </div>
           </Group>
         )}
 
@@ -193,6 +203,7 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
                 <Field label="借入金利(年%)">
                   <input inputMode="decimal" value={form.loanRate} onChange={(e) => set("loanRate", e.target.value)} aria-label="借入金利" className={inputCls} />
                 </Field>
+                {yen("loanFee", "銀行の手数料など")}
               </>
             )}
             {yen("loanAmount")}
@@ -206,7 +217,7 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
         <Group title={shown("sale") ? "販売" : "売却価格"}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              {yen("salePrice", "税込")}
+              {yen("salePrice", initial.prefilled && form.salePrice === initial.form.salePrice ? "税込・物件の販売価格を入れました(打ち直せます)" : "税込")}
               {saleDeal?.price != null && parseYen(form.salePrice) !== saleDeal.price && (
                 <Button variant="ghost" size="sm" onClick={() => set("salePrice", String(saleDeal.price))}>
                   売却の取引({saleDeal.dealNo})の売買価格 {yenText(saleDeal.price)}円 を入れる
@@ -230,6 +241,11 @@ export default function BusinessPlanForm({ deal, onSaved, onIssue, saleDeal = nu
           <p className="rounded-md bg-gray-50 px-3 py-2 text-sm dark:bg-gray-900">
             粗利 <b className="tabular-nums">{calc.profit.gross === null ? "—" : `${yenText(calc.profit.gross)}円`}</b>
             ・利益率 <b className="tabular-nums">{calc.profit.marginBp === null ? "—" : `${(calc.profit.marginBp / 100).toFixed(2)}%`}</b>
+            <br />
+            自己資金 <b className="tabular-nums">{yenText(calc.ownFundsReturn.ownFundsUsed)}円</b>
+            {calc.ownFundsReturn.manual ? "(入れた額)" : "(経費合計−借入額)"}
+            ・自己資金に対する利益の割合 <b className="tabular-nums">{bpText(calc.ownFundsReturn.returnBp)}</b>
+            ・年あたり <b className="tabular-nums">{bpText(calc.ownFundsReturn.annualReturnBp)}</b>
           </p>
         )}
 

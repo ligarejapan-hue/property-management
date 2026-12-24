@@ -5,6 +5,7 @@ import { businessInputsSchema, type BusinessInputs, type Comparable } from "./bu
 const YEN = [
   "purchaseBrokerage", "outsourcingFee", "registrationFee", "acquisitionTax", "settlementPaid", "interiorCost", "demolitionCost",
   "loanAmount", "salePrice", "saleBuildingTax", "saleBrokerage", "mortgageCancellation", "surveyFee", "ownFunds", "ocAnnualExpenses",
+  "disposalCost", "renovationOtherCost", "loanFee",
 ] as const;
 type YenKey = (typeof YEN)[number];
 
@@ -13,6 +14,7 @@ export const BUSINESS_YEN_LABELS: Record<YenKey, string> = {
   settlementPaid: "精算金", interiorCost: "内装費", demolitionCost: "解体費", loanAmount: "借入額", salePrice: "売却価格",
   saleBuildingTax: "販売の建物消費税", saleBrokerage: "仲介手数料(販売)", mortgageCancellation: "抵当権抹消", surveyFee: "測量",
   ownFunds: "自己資金", ocAnnualExpenses: "年間の運営費",
+  disposalCost: "残置物の処分", renovationOtherCost: "改修のその他(測量・設計など)", loanFee: "借入の手数料",
 };
 
 type OtherRow = { label: string; amount: string };
@@ -25,6 +27,8 @@ export type BusinessForm = Record<YenKey, string> & {
   saleDate: string;
   loanRate: string;
   loanMonths: string;
+  /** 改修の期間(月・0〜24)。 */
+  renovationMonths: string;
   acquisitionOthers: OtherRow[];
   saleOthers: OtherRow[];
   comparables: ComparableRow[];
@@ -38,6 +42,7 @@ export function businessFormFromInputs(i: BusinessInputs): BusinessForm {
     ...(Object.fromEntries(YEN.map((k) => [k, t(i[k])])) as Record<YenKey, string>),
     variant: i.variant, stampShare: i.stampShare, repayment: i.repayment,
     saleDate: i.saleDate ?? "", loanRate: bpToPercentText(i.loanRateBp), loanMonths: t(i.loanMonths),
+    renovationMonths: t(i.renovationMonths),
     acquisitionOthers: i.acquisitionOthers.map((o) => ({ label: o.label, amount: String(o.amount) })),
     saleOthers: i.saleOthers.map((o) => ({ label: o.label, amount: String(o.amount) })),
     comparables: i.comparables.map((c) => ({
@@ -66,6 +71,8 @@ export function businessInputsFromForm(f: BusinessForm): { value: BusinessInputs
   if (loanRateBp === null) bad.push("借入金利");
   const loanMonths = f.loanMonths.trim() === "" ? null : intText(f.loanMonths);
   if (f.loanMonths.trim() !== "" && loanMonths === null) bad.push("借入期間");
+  const renovationMonths = f.renovationMonths.trim() === "" ? null : intText(f.renovationMonths);
+  if (f.renovationMonths.trim() !== "" && renovationMonths === null) bad.push("改修の期間");
 
   const others = (rows: OtherRow[], name: string) =>
     rows.flatMap((o, i) => {
@@ -91,7 +98,7 @@ export function businessInputsFromForm(f: BusinessForm): { value: BusinessInputs
   const r = businessInputsSchema.safeParse({
     ...(Object.fromEntries(YEN.map((k) => [k, parseYen(f[k])])) as Record<YenKey, number | null>),
     variant: f.variant, stampShare: f.stampShare, repayment: f.repayment,
-    saleDate: f.saleDate.trim() === "" ? null : f.saleDate.trim(), loanRateBp, loanMonths,
+    saleDate: f.saleDate.trim() === "" ? null : f.saleDate.trim(), loanRateBp, loanMonths, renovationMonths,
     acquisitionOthers, saleOthers, comparables, memo: f.memo,
   });
   if (r.success) return { value: r.data, bad: [] };
@@ -103,6 +110,7 @@ function issueLabel(path: PropertyKey[]): string {
   if (a === "saleDate") return "販売予定日";
   if (a === "loanRateBp") return "借入金利(0〜30%)";
   if (a === "loanMonths") return "借入期間(1〜600か月)";
+  if (a === "renovationMonths") return "改修の期間(0〜24か月)";
   if (a === "memo") return "社内メモ(1000文字まで)";
   if (a === "comparables") return `販売価格の根拠${Number(b) + 1}行目(物件は100文字・メモは200文字まで)`;
   if (a === "acquisitionOthers" || a === "saleOthers") return "その他の費用(名前は50文字まで・金額は1兆円まで)";

@@ -1,6 +1,7 @@
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
-import { businessPlanCalc, type BusinessLine, type BusinessPlanCalc } from "../calc/business-plan";
+import { OWN_FUNDS_NOTE, businessPlanCalc, type BusinessLine, type BusinessPlanCalc } from "../calc/business-plan";
 import { computeDealCalc } from "../calc/deal-calc";
+import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS } from "../calc/business-cashflow";
 import { yen } from "../calc/format";
 import type { PropertyKindDef } from "../constants";
 import type { RateTableRow } from "../rate-tables";
@@ -22,6 +23,8 @@ export interface BusinessPlanDocInput {
   /** 作成日(日本時間の YYYY-MM-DD)。 */
   issuedOn: string;
   logo?: string | null;
+  /** 取引の担当者の名前(社内のユーザー名)。無ければ出さない。 */
+  assigneeName?: string | null;
 }
 
 const DASH = "—";
@@ -65,6 +68,7 @@ ${row("事業期間", c.holding.days === null ? DASH : `${c.holding.days}日`)}
 ${row(`借入金利息(年${(inputs.loanRateBp / 100).toFixed(2)}%)`, money(c.holding.interest))}
 ${row("固都税", money(c.holding.propertyTax))}
 ${c.holding.management ? row("管理費・修繕積立金など", money(c.holding.management)) : null}
+${c.holding.loanFee !== null ? row("借入の手数料", money(c.holding.loanFee)) : null}
 ${row("保有コストの合計", money(c.holding.total), true)}
 </table>`,
   sale: ({ calc: c }) => html`<h2>販売</h2><table>
@@ -82,8 +86,13 @@ ${row("利益率", percent(c.profit.marginBp), true)}
 ${row("損益分岐の販売価格", money(c.profit.breakEven))}
 ${row("坪単価(仕入)", money(c.profit.purchaseTsuboPrice))}
 ${row("坪単価(販売)", money(c.profit.saleTsuboPrice))}
+${row("自己資金(経費合計−借入額)", money(c.ownFundsReturn.derivedOwnFunds))}
+${c.ownFundsReturn.manual ? row("自己資金(入れた額)", money(c.ownFundsReturn.ownFundsUsed)) : null}
+${row("自己資金に対する利益の割合", percent(c.ownFundsReturn.returnBp))}
+${row("年あたりにした割合", percent(c.ownFundsReturn.annualReturnBp))}
 </table>
-<ul class="notes"><li>損益分岐の販売価格は、販売の費用を今の売却価格のときの額で計算しています。</li></ul>`,
+<ul class="notes"><li>損益分岐の販売価格は、販売の費用を今の売却価格のときの額で計算しています。</li>
+<li>${OWN_FUNDS_NOTE}</li></ul>`,
   financing: ({ calc: c }) => html`<h2>資金計画</h2><table>
 ${row("自己資金", money(c.financing.ownFunds))}
 ${row("借入額", money(c.financing.loanAmount))}
@@ -108,6 +117,30 @@ ${inputs.comparables.map((r) => html`<tr><td>${COMPARABLE_KIND_LABELS[r.kind]}</
 </table>` : html`<p>${DASH}</p>`}`,
 };
 
+const ymJa = (ym: string) => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7))}月`;
+
+/**
+ * 月ごとの資金繰り(ひな形の「月ごとの資金繰り」と同じ行)。A4 縦に入るよう、月を行・項目を列にした表で2ページ目に出す。
+ * 決済日・販売予定日が無ければ、表の代わりに短い案内を出す。
+ */
+function cashFlowHtml(c: BusinessPlanCalc): SafeHtml {
+  const cf = c.cashFlow;
+  if (!cf) return html`<h2>月ごとの資金繰り</h2><p class="remarks">${CASH_FLOW_MISSING_NOTE}</p>`;
+  const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  return html`<div style="break-before:page;page-break-before:always"></div>
+<h2>月ごとの資金繰り</h2>
+<table class="cashflow" style="font-size:8pt">
+<tr><th>月</th>${CASH_FLOW_ROWS.map((r) => html`<th class="num">${r.label}</th>`)}<th class="num">その月の出入り</th><th class="num">累計</th></tr>
+${cf.months.map((m, k) => html`<tr><th>${m.index}か月目(${ymJa(m.ym)})</th>${CASH_FLOW_ROWS.map((r) => html`<td class="num">${yen(cf.rows[r.key][k])}</td>`)}<td class="num">${yen(cf.net[k])}</td><td class="num">${yen(cf.cumulative[k])}</td></tr>`)}
+<tr class="total"><th>合計</th>${CASH_FLOW_ROWS.map((r) => html`<td class="num">${yen(total(cf.rows[r.key]))}</td>`)}<td class="num">${yen(total(cf.net))}</td><td class="num"></td></tr>
+</table>
+<ul class="notes">
+<li>単位は円。入金は+、出金は−です。購入は1か月目、改修の費用は${cf.renovationRange.start === cf.renovationRange.end ? `${cf.renovationRange.start}か月目` : `${cf.renovationRange.start}〜${cf.renovationRange.end}か月目に割って`}、持っている間の費用は全部の月に割って入れ、売却の入金・販売の費用・借入の返済は最後の月(${cf.monthCount}か月目)に入れています。割った端数は、割った最後の月に足しています。</li>
+<li>取得の費用には購入価格を含みます。</li>
+${cf.overflow ? html`<li>${CASH_FLOW_OVERFLOW_NOTE}</li>` : null}
+</ul>`;
+}
+
 /** 承認欄(社内用だけ)。押印のため空欄の枠。 */
 const approvals = () => html`<table class="approvals" style="width:auto;margin-left:auto">
 <tr><th>担当</th><th>上長</th><th>決裁者</th></tr>
@@ -123,12 +156,13 @@ export function renderBusinessPlanHtml(i: BusinessPlanDocInput): string {
     body: html`
 <h1>${title}</h1>
 <div class="meta">
-<div>取引番号 ${i.deal.dealNo}</div>
+<div>取引番号 ${i.deal.dealNo}${i.assigneeName ? html`<br>担当 ${i.assigneeName}` : null}</div>
 <div class="right">作成日 ${dateJa(i.issuedOn)}</div>
 </div>
 ${internal ? approvals() : null}
 ${i.sections.map((s) => SECTION_HTML[s](i))}
 ${internal && i.inputs.memo ? html`<h2>社内メモ</h2><p class="remarks">${i.inputs.memo}</p>` : null}
+${cashFlowHtml(i.calc)}
 ${companyBlock(i.company, i.logo)}`,
   });
 }
@@ -137,6 +171,8 @@ ${companyBlock(i.company, i.logo)}`,
 export function buildBusinessPlan(a: {
   deal: DealView; rateRows: RateTableRow[]; kinds: PropertyKindDef[]; matrix: SectionMatrix; inputs: BusinessInputs;
   company: CompanyProfile; today: string; logo: string | null;
+  /** 取引の担当者の名前(書類の頭に「担当」として出す)。 */
+  assigneeName?: string | null;
 }): { calc: BusinessPlanCalc; sections: BusinessSectionKey[]; html: string } {
   const sections = businessPlanSections(a.deal.propertyKind, a.kinds, a.deal.hasOc, a.inputs.variant, a.matrix);
   const calc = businessPlanCalc(a.deal, computeDealCalc(a.deal, a.rateRows, a.kinds, a.today), a.inputs, a.rateRows, sections);
@@ -145,6 +181,7 @@ export function buildBusinessPlan(a: {
     calc, sections,
     html: renderBusinessPlanHtml({
       deal: a.deal, inputs: a.inputs, calc, sections, kindLabel, company: a.company, issuedOn: a.today, logo: a.logo,
+      assigneeName: a.assigneeName ?? null,
     }),
   };
 }

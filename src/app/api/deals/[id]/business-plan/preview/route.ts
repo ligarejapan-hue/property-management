@@ -20,7 +20,8 @@ export async function POST(request: Request, ctx: Ctx) {
     await requireDeal("read");
     const id = z.string().uuid().parse((await ctx.params).id);
     const { businessPlan } = bodySchema.parse(await parseJsonBody(request));
-    const row = await prisma.deal.findUnique({ where: { id }, select: DEAL_DETAIL_SELECT });
+    // 担当者の名前は書類の頭の「担当」に出す(社内のユーザー名)。
+    const row = await prisma.deal.findUnique({ where: { id }, select: { ...DEAL_DETAIL_SELECT, assignee: { select: { name: true } } } });
     if (!row) throw new ApiError(404, "取引が見つかりません", "NOT_FOUND");
     if (row.businessType !== "resale") throw new ApiError(422, "事業計画書は買取再販の取引だけで使えます", "NOT_RESALE");
     const [rateRows, settings, company, branding] = await Promise.all([
@@ -28,7 +29,7 @@ export async function POST(request: Request, ctx: Ctx) {
     ]);
     const out = buildBusinessPlan({
       deal: toDealView(row), rateRows, kinds: settings.propertyKinds, matrix: settings.sectionMatrix, inputs: businessPlan,
-      company, today: jstDateString(new Date()), logo: branding.logo,
+      company, today: jstDateString(new Date()), logo: branding.logo, assigneeName: row.assignee?.name ?? null,
     });
     return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
