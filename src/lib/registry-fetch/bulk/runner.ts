@@ -221,11 +221,13 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     async cancel(jobId: string): Promise<void> {
       if (state?.jobId === jobId) stopFlag = true;
       await deps.cancel(jobId);
-      if (state?.jobId === jobId) {
-        await reload(generation, jobId).catch(() => undefined);
-        patch(generation, { notice: "中止しました（実行中の1件は最後まで進みます）。" });
-        deps.storage?.clear();
-      }
+      // ⚠待つ前の番号で確かめ直す(待つ間に別のジョブを始めていたら、そちらの表示・控えを触らない・@codex #906 P2)。
+      const gen = generation;
+      if (state?.jobId !== jobId) return;
+      await reload(gen, jobId).catch(() => undefined);
+      if (gen !== generation || state?.jobId !== jobId) return;
+      patch(gen, { notice: "中止しました（実行中の1件は最後まで進みます）。" });
+      deps.storage?.clear();
     },
     /** 別の人になった・ログアウトした: 止めて、持っている数も消す。 */
     stopIfNotUser(userId: string | null): void {

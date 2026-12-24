@@ -92,6 +92,22 @@ describe("進め役(runner)", () => {
     expect(s.store.v).toBeNull();
   });
 
+  it("中止を待つ間に別のジョブを始めたら、そちらに中止の一言を付けず控えも消さない(@codex #906 P2)", async () => {
+    const s = setup([]);
+    s.processNext.mockImplementation(() => new Promise(() => {})); // 回り続ける(終わらない)
+    s.runner.start("A", "U");
+    let releaseFetch: () => void = () => {};
+    s.fetchJob.mockImplementationOnce(() => new Promise((res) => (releaseFetch = () => res(prog("cancelled")))));
+    const pending = s.runner.cancel("A");
+    await flush(); // 中止の窓口が返り、表示の取り直しを待っている
+    s.runner.start("B", "U");
+    releaseFetch();
+    await pending;
+    expect(s.runner.getState()!.jobId).toBe("B");
+    expect(s.runner.getState()!.notice).toBeNull();
+    expect(s.store.v).toBe(JSON.stringify({ jobId: "B", userId: "U" }));
+  });
+
   it("⚠ログアウト・別の人がログイン(後片付けの合図が変わった)なら、次の1件を頼まない", async () => {
     let mark = "m1";
     const s = setup(["processed", "processed", "processed", "drained"], { mark: () => mark });
