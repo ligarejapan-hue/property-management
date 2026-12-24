@@ -76,7 +76,7 @@ export async function POST(
     //   保存されることがない(物件配下の書き込み規約=親 → 子)。担当者スコープも鍵の下でもう一度確かめる。
     const design = await prisma.$transaction(async (tx) => {
       await lockPropertyRecordForWrite(tx, id, session);
-      await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id });
+      await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id, db: tx });
       return createDesign(
         {
           propertyId: id,

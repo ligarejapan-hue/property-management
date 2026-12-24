@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getStorage } from "@/lib/storage";
-import { authorizeUploadAccess, isUploadKeyOwnedByProperty } from "@/lib/uploads-authorization";
+import { authorizeUploadAccess, isUploadKeyOwnedByProperty, type AuthorizeUploadAccessArgs } from "@/lib/uploads-authorization";
+import type { Prisma } from "@/generated/prisma";
 import type { SalesSheetDocument, SalesSheetElement } from "./document-schema";
 import type { ApiSession, PermissionEntry } from "@/lib/api-helpers";
 
@@ -129,7 +130,7 @@ export async function authorizeAndInlineDocumentImages(
  */
 export async function assertDocumentImagesAuthorized(
   doc: SalesSheetDocument,
-  ctx: { session: ApiSession; permissions: PermissionEntry[]; propertyId: string },
+  ctx: ImageAuthContext,
 ): Promise<void> {
   // 出力(authorizeAndInlineDocumentImages)と同じ /uploads 画像数上限を保存境界でも課す。
   // 無いと 51 枚以上の document が保存できてしまい export で必ず 422＝「保存できたのに出力不能」に
@@ -165,15 +166,26 @@ export async function assertDocumentImagesAuthorized(
  * 保存境界（assertDocumentImagesAuthorized＝NG は throw）と、サーバ生成の初期 document
  * の代表写真認可（NG は写真 drop）で共用する。key/URL は呼び出し側でログ・レスポンスに出さない。
  */
-export async function isImageKeyAuthorizedForProperty(
-  key: string,
-  ctx: { session: ApiSession; permissions: PermissionEntry[]; propertyId: string },
-): Promise<boolean> {
+export async function isImageKeyAuthorizedForProperty(key: string, ctx: ImageAuthContext): Promise<boolean> {
+  // 取引の中から呼ばれたら、その取引の接続で読む(読むのは表の行だけ=取引の接続でも同じに使える)。
+  const db = ctx.db as AuthorizeUploadAccessArgs["prisma"];
   const decision = await authorizeUploadAccess({
     key,
     session: ctx.session,
     permissions: ctx.permissions,
+    prisma: db,
   });
   if (decision !== "ok") return false;
-  return isUploadKeyOwnedByProperty(key, ctx.propertyId);
+  return isUploadKeyOwnedByProperty(key, ctx.propertyId, db);
+}
+
+/**
+ * 画像の確かめに要るもの。db=取引の中から呼ぶときのその取引(画面の動きの改善 M61・@codex #909 P2)。
+ * 物件行の鍵を持った取引の中で、別の接続を取りに行かない(接続が尽きると、鍵を持ったまま待ち続ける)。
+ */
+export interface ImageAuthContext {
+  session: ApiSession;
+  permissions: PermissionEntry[];
+  propertyId: string;
+  db?: Prisma.TransactionClient | NonNullable<AuthorizeUploadAccessArgs["prisma"]>;
 }

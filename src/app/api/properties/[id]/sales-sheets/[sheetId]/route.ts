@@ -84,7 +84,7 @@ export async function PUT(
     const result = await prisma.$transaction(async (tx) => {
       await lockPropertyRecordForWrite(tx, id, session);
       if (document !== undefined) {
-        await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id });
+        await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id, db: tx });
       }
       return updateDesign(
         id,
