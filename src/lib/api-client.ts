@@ -6323,3 +6323,61 @@ export function replaceRegistryOwnerCheck(
     body: JSON.stringify(body),
   });
 }
+
+// ---------- API トークン(設定 > API トークン・2026-12-25) ----------
+
+export interface ApiTokenData {
+  id: string;
+  name: string;
+  /** 見分けるための頭の数文字(例: pmt_AbCd)。これだけでは使えない。 */
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchApiTokens(): Promise<ApiTokenData[]> {
+  const r = await apiFetch<{ data: ApiTokenData[] }>("/api/me/api-tokens", { cache: "no-store" });
+  return r.data;
+}
+
+/** 発行する(今のパスワードが要る)。value は**この応答の1回だけ**(二度と取れない)。 */
+export async function createApiToken(
+  name: string,
+  currentPassword: string,
+): Promise<{ token: ApiTokenData; value: string }> {
+  const r = await apiFetch<{ data: { token: ApiTokenData; value: string } }>("/api/me/api-tokens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, currentPassword }),
+  });
+  return r.data;
+}
+
+export async function renameApiToken(id: string, name: string): Promise<ApiTokenData> {
+  const r = await apiFetch<{ data: ApiTokenData }>(`/api/me/api-tokens/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return r.data;
+}
+
+/** 作り直す(今のパスワードが要る・前の値はすぐ使えなくなる)。value は**この応答の1回だけ**。 */
+export async function regenerateApiToken(
+  id: string,
+  currentPassword: string,
+): Promise<{ token: ApiTokenData; value: string }> {
+  const r = await apiFetch<{ data: { token: ApiTokenData; value: string } }>(`/api/me/api-tokens/${id}/regenerate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword }),
+  });
+  return r.data;
+}
+
+export async function revokeApiToken(id: string): Promise<ApiTokenData> {
+  const r = await apiFetch<{ data: ApiTokenData }>(`/api/me/api-tokens/${id}`, { method: "DELETE" });
+  return r.data;
+}

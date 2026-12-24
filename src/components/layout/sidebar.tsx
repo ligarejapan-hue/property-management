@@ -10,7 +10,7 @@ import { applySidebarMini, readSidebarMini, subscribeSidebarMini } from "@/lib/u
 import { visibleSidebar, isNavItemActive, type NavGroup, type NavLeaf } from "./sidebar-model";
 import { useNavHash } from "./use-nav-hash";
 import { NavCountBadge } from "./nav-count-badge";
-import { DISPLAY_SETTINGS_HREF } from "./user-menu";
+import { API_TOKEN_SETTINGS_HREF, DISPLAY_SETTINGS_HREF } from "./user-menu";
 
 interface SidebarProps {
   userRole: string;
@@ -294,6 +294,13 @@ export default function Sidebar({ userRole, currentPath, currentSearch = "" }: S
             className="mt-2 inline-flex min-h-[36px] items-center text-sm text-side-text underline-offset-2 hover:underline"
           >
             表示の設定を開く
+          </Link>
+          <Link
+            href={API_TOKEN_SETTINGS_HREF}
+            onClick={() => setMobileOpen(false)}
+            className="mt-1 flex min-h-[36px] items-center text-sm text-side-text underline-offset-2 hover:underline"
+          >
+            API トークン(iPhone のショートカット)
           </Link>
         </div>
       </aside>

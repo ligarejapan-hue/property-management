@@ -11,6 +11,7 @@ import {
 } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { hasPermission } from "@/lib/permissions";
+import { revokeAllApiTokensOfUser } from "@/lib/api-token/revoke";
 
 const resetPasswordSchema = z.object({
   newPassword: z.string().min(8, "パスワードは8文字以上です").max(128),
@@ -45,14 +46,18 @@ export async function POST(
 
     const passwordHash = hashSync(data.newPassword, 10);
 
-    await prisma.user.update({
-      where: { id },
-      data: {
-        passwordHash,
-        mustChangePassword: true,
-        loginFailedCount: 0,
-        lockedUntil: null,
-      },
+    // パスワードを決め直したら、その人の API トークンも全部無効にする(同じ取引で・2026-12-25)。
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          loginFailedCount: 0,
+          lockedUntil: null,
+        },
+      });
+      await revokeAllApiTokensOfUser(tx, id);
     });
 
     await writeAuditLog({

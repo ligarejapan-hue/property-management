@@ -67,6 +67,10 @@ const ACTION_LABELS: Record<string, string> = {
   room_share_update: "公開リンクの住所の出し方を変更(間取り・3D)",
   room_share_stop: "公開リンクを停止(間取り・3D)",
   room_media_reorder: "部屋の写真・動画の並び順を変更(間取り・3D)",
+  api_token_create: "API トークンを発行",
+  api_token_rename: "API トークンの名前を変更",
+  api_token_regenerate: "API トークンを作り直し",
+  api_token_revoke: "API トークンを無効化",
   photo_delete: "写真削除",
   photo_thumbnail_backfill: "写真のサムネイル作成",
   permission_update: "権限変更",
@@ -377,6 +381,7 @@ const TARGET_TABLE_LABELS: Record<string, string> = {
   property_photo_shares: "写真の共有リンク",
   property_rooms: "部屋(間取り・3D)",
   property_room_shares: "公開リンク(間取り・3D)",
+  api_tokens: "API トークン",
   property_investigation_logs: "調査ログ",
   // B-5(@codex): action 側の日本語化に合わせ、実際に記録される対象テーブル名も
   // 日本語で収載する(未知の値は従来どおり生表示フォールバック)。
