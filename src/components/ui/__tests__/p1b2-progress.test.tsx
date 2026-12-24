@@ -85,7 +85,7 @@ describe("配線(表示だけ=処理の進め方は変えない)", () => {
     expect(page).toContain('progress?.status === "completed",');
     // 1件ずつ進める・課金済みの失敗で止まる仕組みはそのまま
     // (M62 で進め役を runner へ移した。1件ずつ頼む窓口は同じ)
-    expect(page).toContain("bulkRunner.start(jobId, userId)");
+    expect(page).toContain("bulkRunner.start(jobId, userId, p)");
     expect(read("src/lib/registry-fetch/bulk/runner-instance.ts")).toContain("processNext: processNextRegistryFetchItem,");
     expect(page).not.toContain('role="progressbar"');
   });

@@ -80,7 +80,7 @@ export default function RegistryBulkFetchProgressPage() {
         if (!mounted) return;
         setLocalProgress(p);
         // runnable なら進める(ほかのジョブを進めていたら、そちらはこのジョブに替わる=前と同じ)。
-        if (isRunnableStatus(p.status)) bulkRunner.start(jobId, userId);
+        if (isRunnableStatus(p.status)) bulkRunner.start(jobId, userId, p);
       } catch (err) {
         if (mounted) setLocalError(err instanceof Error ? err.message : "ジョブの読み込みに失敗しました");
       }
@@ -108,7 +108,7 @@ export default function RegistryBulkFetchProgressPage() {
       await resumeRegistryFetchJob(jobId);
       // ⚠待つ間に画面を離れた・別のジョブへ移った → 始めない(今進めている取得を替えない)。
       if (viewingRef.current !== jobId) return;
-      bulkRunner.start(jobId, userId);
+      bulkRunner.start(jobId, userId, progress ?? undefined);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "再開に失敗しました");
     }

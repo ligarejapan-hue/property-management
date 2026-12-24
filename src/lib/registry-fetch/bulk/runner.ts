@@ -169,7 +169,8 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     }
   };
 
-  const start = (jobId: string, userId: string): void => {
+  /** initial=始める前に取った進み具合(最初の1件を待つ間も、小窓に件数と「止める」を出す・@codex #906 P2)。 */
+  const start = (jobId: string, userId: string, initial?: RegistryFetchJobProgress): void => {
     if (state && state.jobId === jobId && state.userId === userId && loopActive) return;
     generation += 1;
     const gen = generation;
@@ -179,7 +180,7 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     state = {
       jobId,
       userId,
-      progress: sameJob ? (state?.progress ?? null) : null,
+      progress: initial?.jobId === jobId ? initial : sameJob ? (state?.progress ?? null) : null,
       running: false,
       notice: null,
       error: null,
@@ -279,8 +280,7 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
         // ⚠待っている間に人が替わった・ほかで始めた → 何もしない。
         if (state || token !== restoreToken || currentUser !== userId) return;
         if (isRunnableStatus(p.status)) {
-          start(jobId, userId);
-          patch(generation, { progress: p });
+          start(jobId, userId, p);
         } else {
           deps.storage?.clear();
         }

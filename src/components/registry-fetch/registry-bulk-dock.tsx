@@ -50,7 +50,7 @@ export function RegistryBulkDock() {
   const finished = c ? c.done + c.failed + c.skipped + c.chargedButFailed : 0;
   const total = c?.total ?? 0;
   const st = p?.status;
-  const canCancel = isRunnableStatus(st) || st === "paused";
+  const canCancel = state.running || isRunnableStatus(st) || st === "paused";
   const settled = !state.running && ((!isRunnableStatus(st) && st !== undefined) || state.error !== null);
 
   return (

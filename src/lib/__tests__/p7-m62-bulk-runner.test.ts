@@ -250,6 +250,15 @@ describe("進め役(runner)", () => {
     expect(s.processNext).toHaveBeenCalledTimes(2);
   });
 
+  it("始める前に取った進み具合を持って始める(最初の1件を待つ間も件数が出る・@codex #906 P2)", () => {
+    const s = setup([]);
+    s.processNext.mockImplementation(() => new Promise(() => {}));
+    s.runner.start("J", "U", prog("processing", 1, 5));
+    expect(s.runner.getState()!.progress?.counts.total).toBe(5);
+    expect(s.runner.getState()!.running).toBe(true);
+    expect(code("src/components/registry-fetch/registry-bulk-dock.tsx")).toContain("const canCancel = state.running || isRunnableStatus(st)");
+  });
+
   it("持つのは件数と状態だけ(物件名・住所・所有者名の欄が無い)", () => {
     const src = code("src/lib/registry-fetch/bulk/runner.ts");
     expect(src).not.toMatch(/address|ownerName|buildingName/);
@@ -265,12 +274,12 @@ describe("画面のつなぎ", () => {
   it("進み具合の画面は、離れても止めない(進め役に任せる)。再開は画面の「残りの取得を再開する」だけ", () => {
     const page = code("src/app/(dashboard)/properties/registry-fetch/[jobId]/page.tsx");
     // ⚠遅れて届いた古いジョブの値で、今進めているジョブを替えない(@codex #906 P2)
-    expect(page).toMatch(/const p = await bulkRunner\.refresh\(jobId, userId\);[\s\S]{0,120}if \(!mounted\) return;\s*setLocalProgress\(p\);\s*[\s\S]{0,80}if \(isRunnableStatus\(p\.status\)\) bulkRunner\.start\(jobId, userId\);/);
+    expect(page).toMatch(/const p = await bulkRunner\.refresh\(jobId, userId\);[\s\S]{0,120}if \(!mounted\) return;\s*setLocalProgress\(p\);\s*[\s\S]{0,80}if \(isRunnableStatus\(p\.status\)\) bulkRunner\.start\(jobId, userId, p\);/);
     // 見ているだけのジョブを止めたら、その画面の値も取り直す(@codex #906 P2)
     expect(page).toMatch(/await bulkRunner\.cancel\(jobId\);\s*\/\/[^\n]*\n\s*setLocalProgress\(await bulkRunner\.refresh\(jobId, userId \?\? ""\)\);/);
     expect(page).not.toContain("stopRef");
     // ⚠再開を待つ間に別のジョブへ移ったら始めない(@codex #906 P2)
-    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);\s*\/\/[^\n]*\n\s*if \(viewingRef\.current !== jobId\) return;\s*bulkRunner\.start\(jobId, userId\);/);
+    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);\s*\/\/[^\n]*\n\s*if \(viewingRef\.current !== jobId\) return;\s*bulkRunner\.start\(jobId, userId, progress \?\? undefined\);/);
     expect(page).toContain("このタブを開いている間は、ほかの画面へ移っても取得が続きます");
   });
   it("⚠小窓からは再開しない(再開の窓口を呼ばない)・止めるは中止の窓口", () => {
