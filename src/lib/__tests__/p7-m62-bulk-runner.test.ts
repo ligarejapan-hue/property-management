@@ -1,0 +1,193 @@
+import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createBulkRunner, isRunnableStatus, pausedMessage, type ProcessNextLike } from "../registry-fetch/bulk/runner";
+import type { RegistryFetchJobProgress } from "../api-client";
+
+// 画面の動きの改善 M62(2026-12-24): 謄本の一括取得を、ほかの画面へ移っても進め、右下の小窓に出す。
+
+const code = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+const prog = (status: RegistryFetchJobProgress["status"], done = 0, total = 3): RegistryFetchJobProgress => ({
+  jobId: "J",
+  status,
+  certificateType: "owner",
+  pausedReason: status === "paused" ? "charged_but_failed" : null,
+  activeItemId: null,
+  counts: { total, pending: total - done, processing: 0, done, failed: 0, skipped: 0, chargedButFailed: 0 } as RegistryFetchJobProgress["counts"],
+  items: [],
+});
+
+function setup(outcomes: ProcessNextLike["outcome"][], opts: { mark?: () => string | null } = {}) {
+  const queue = [...outcomes];
+  let status: RegistryFetchJobProgress["status"] = "processing";
+  let done = 0;
+  const processNext = vi.fn(async () => {
+    const outcome = queue.shift() ?? "drained";
+    if (outcome === "processed") done += 1;
+    if (outcome === "drained") status = "completed";
+    if (outcome === "paused") status = "paused";
+    if (outcome === "cancelled") status = "cancelled";
+    return { outcome, errorCode: outcome === "paused" ? "charged_but_failed" : null, retryAfterMs: 1 };
+  });
+  const fetchJob = vi.fn(async () => prog(status, done));
+  const cancel = vi.fn(async () => {
+    status = "cancelled";
+    return {};
+  });
+  const store = { v: null as string | null };
+  const storage = { get: () => store.v, set: (v: string) => (store.v = v), clear: () => (store.v = null) };
+  const runner = createBulkRunner({
+    processNext,
+    fetchJob,
+    cancel,
+    sleep: async () => {},
+    readMark: opts.mark ?? (() => "m1"),
+    storage,
+  });
+  return { runner, processNext, fetchJob, cancel, store, setStatus: (s: typeof status) => (status = s) };
+}
+
+describe("進め役(runner)", () => {
+  it("1件ずつ進め、最後にもう一度頼んで完了にする(前の画面の進め方と同じ)", async () => {
+    const s = setup(["processed", "processed", "drained"]);
+    s.runner.start("J", "U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(3);
+    const st = s.runner.getState()!;
+    expect(st.progress?.status).toBe("completed");
+    expect(st.running).toBe(false);
+    expect(st.notice).toBe("すべての項目の処理が終わりました。");
+    // 終わったジョブは控えを消す(読み直しで再開しない)
+    expect(s.store.v).toBeNull();
+  });
+
+  it("⚠課金済みの失敗で一時停止したら、そこで止まる(自分からは再開しない)", async () => {
+    const s = setup(["processed", "paused", "processed"]);
+    s.runner.start("J", "U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(2);
+    expect(s.runner.getState()!.notice).toBe(pausedMessage("charged_but_failed"));
+    expect(s.runner.getState()!.progress?.status).toBe("paused");
+  });
+
+  it("順番待ち・ほかで実行中は待ってから続ける", async () => {
+    const s = setup(["rate_limited", "busy", "processed", "drained"]);
+    s.runner.start("J", "U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(4);
+  });
+
+  it("止める=今の中止の窓口。ループは節目で止まる", async () => {
+    const s = setup(["processed", "processed", "processed", "processed"]);
+    s.runner.start("J", "U");
+    await s.runner.cancel("J");
+    await flush();
+    expect(s.cancel).toHaveBeenCalledWith("J");
+    expect(s.processNext.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(s.runner.getState()!.notice).toBe("中止しました（実行中の1件は最後まで進みます）。");
+    expect(s.store.v).toBeNull();
+  });
+
+  it("⚠ログアウト・別の人がログイン(後片付けの合図が変わった)なら、次の1件を頼まない", async () => {
+    let mark = "m1";
+    const s = setup(["processed", "processed", "processed", "drained"], { mark: () => mark });
+    s.runner.start("J", "U");
+    mark = "m2";
+    await flush();
+    expect(s.processNext.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it("⚠別の人のセッションになったら止めて、持っている数も消す", async () => {
+    const s = setup(["processed", "processed", "drained"]);
+    s.runner.start("J", "U");
+    s.runner.stopIfNotUser("OTHER");
+    await flush();
+    expect(s.runner.getState()).toBeNull();
+    expect(s.store.v).toBeNull();
+    expect(s.processNext.mock.calls.length).toBeLessThanOrEqual(1);
+    // 同じ人なら何もしない
+    s.runner.start("J", "U");
+    s.runner.stopIfNotUser("U");
+    expect(s.runner.getState()).not.toBeNull();
+  });
+
+  it("同じジョブで回っている間に start をもう一度呼んでも、二重に回さない", async () => {
+    const s = setup(["processed", "drained"]);
+    s.runner.start("J", "U");
+    s.runner.start("J", "U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(2);
+  });
+
+  it("同じタブで読み直したら、控えてあった同じ人の runnable なジョブを続きから進める", async () => {
+    const s = setup(["processed", "drained"]);
+    s.store.v = JSON.stringify({ jobId: "J", userId: "U" });
+    await s.runner.restore("U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(2);
+  });
+
+  it("控えが別の人・終わったジョブ・壊れた値なら進めず、控えを消す", async () => {
+    const a = setup([]);
+    a.store.v = JSON.stringify({ jobId: "J", userId: "OTHER" });
+    await a.runner.restore("U");
+    expect(a.processNext).not.toHaveBeenCalled();
+    expect(a.store.v).toBeNull();
+    const b = setup([]);
+    b.setStatus("paused");
+    b.store.v = JSON.stringify({ jobId: "J", userId: "U" });
+    await b.runner.restore("U");
+    expect(b.processNext).not.toHaveBeenCalled();
+    expect(b.store.v).toBeNull();
+    const c = setup([]);
+    c.store.v = "{oops";
+    await c.runner.restore("U");
+    expect(c.store.v).toBeNull();
+  });
+
+  it("ほかのジョブを進めている間に別のジョブを取り直しても、進めている取得を止めない", async () => {
+    let release: () => void = () => {};
+    const s = setup([]);
+    s.processNext.mockImplementationOnce(() => new Promise((res) => (release = () => res({ outcome: "drained", errorCode: null, retryAfterMs: 1 }))));
+    s.runner.start("J", "U");
+    const p = await s.runner.refresh("OLD", "U");
+    expect(p.jobId).toBe("J"); // 偽の窓口の値(取った値をそのまま返す)
+    expect(s.runner.getState()!.jobId).toBe("J");
+    expect(s.runner.getState()!.running).toBe(true);
+    release();
+    await flush();
+  });
+
+  it("持つのは件数と状態だけ(物件名・住所・所有者名の欄が無い)", () => {
+    const src = code("src/lib/registry-fetch/bulk/runner.ts");
+    expect(src).not.toMatch(/address|ownerName|buildingName/);
+    expect(isRunnableStatus("pending")).toBe(true);
+    expect(isRunnableStatus("paused")).toBe(false);
+  });
+});
+
+describe("画面のつなぎ", () => {
+  it("全画面の枠に小窓を置く", () => {
+    expect(code("src/app/(dashboard)/layout.tsx")).toContain("<RegistryBulkDock />");
+  });
+  it("進み具合の画面は、離れても止めない(進め役に任せる)。再開は画面の「残りの取得を再開する」だけ", () => {
+    const page = code("src/app/(dashboard)/properties/registry-fetch/[jobId]/page.tsx");
+    expect(page).not.toContain("stopRef");
+    expect(page).toContain("await resumeRegistryFetchJob(jobId);\n      bulkRunner.start(jobId, userId);");
+    expect(page).toContain("このタブを開いている間は、ほかの画面へ移っても取得が続きます");
+  });
+  it("⚠小窓からは再開しない(再開の窓口を呼ばない)・止めるは中止の窓口", () => {
+    const dock = code("src/components/registry-fetch/registry-bulk-dock.tsx");
+    expect(dock).not.toMatch(/resume/i);
+    expect(dock).toContain("bulkRunner.cancel(state.jobId)");
+    expect(dock).toContain("一時停止（マイページを確認してください）");
+    // 進み具合の画面を開いているときは出さない
+    expect(dock).toContain("if (pathname === pageHref) return null;");
+    // 別の人になったら止める・同じ人なら続きから
+    expect(dock).toMatch(/bulkRunner\.stopIfNotUser\(userId\);\s*if \(userId\) void bulkRunner\.restore\(userId\);/);
+  });
+});
