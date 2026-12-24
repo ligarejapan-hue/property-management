@@ -9,6 +9,7 @@ import { useScreenProtection } from "@/components/screen-protection/screen-prote
 import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useNotices } from "@/components/notifications/notice-provider";
+import { announceRestored, subscribePendingDeletes } from "@/lib/ui/deferred-delete";
 import {
   Loader2,
   Paperclip,
@@ -246,6 +247,8 @@ export default function AttachmentTab({
   // M56: 空の表示の「ファイルを入れる」は、添付を入れられる人(物件の編集)にだけ出す。サーバーも同じ権限で確かめる。
   const { permissions } = useScreenProtection();
   const { toast } = useNotices();
+  // M36: この画面の印(タブを移って戻ったあとに「元に戻す」が押されたら、今の画面を読み直す)。
+  const originRef = useRef({});
   const canAddAttachment = permissions !== null && hasPermission(permissions, "property", "write");
   const dropZoneId = useId();
   // ファイルを入れる枠は1つ(2026-10-28 発注者決定)。謄本もまとめてある PDF も画像もここから入れる。
@@ -339,6 +342,16 @@ export default function AttachmentTab({
   useEffect(() => {
     fetchAttachmentsData();
   }, [fetchAttachmentsData]);
+
+  // M36: 前の画面(タブを移る前)で消した添付を「元に戻す」で戻した → この画面を静かに読み直す(@codex #902 P2)。
+  useEffect(
+    () =>
+      subscribePendingDeletes((key, outcome, origin) => {
+        if (origin === originRef.current || !key.startsWith("attachment:") || outcome !== "undone") return;
+        void fetchAttachmentsData({ silent: true });
+      }),
+    [fetchAttachmentsData],
+  );
 
   // 合図（refreshToken）が変わったときだけ、一覧を**静かに**読み直す。
   // ⚠初回は上の useEffect が読み込むので走らせない（二重取得を避ける）。
@@ -585,6 +598,8 @@ export default function AttachmentTab({
   const undoDelete = async (id: string, wasRegistry: boolean) => {
     try {
       await restoreAttachment(propertyId, id);
+      // 押した画面がもう閉じていても、今開いている添付の一覧に知らせる。
+      announceRestored(`attachment:${id}`, originRef.current);
       await fetchAttachmentsData({ silent: true });
       if (wasRegistry) onRegistryMutated?.();
     } catch (err) {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deferDelete, isNotFoundError, isPendingDelete, subscribePendingDeletes, type DeferredDeleteHandlers } from "../ui/deferred-delete";
+import { announceRestored, deferDelete, isNotFoundError, isPendingDelete, subscribePendingDeletes, type DeferredDeleteHandlers } from "../ui/deferred-delete";
 
 // 画面の動きの改善 M36(2026-12-24): 消したあと5秒は、その場で取り消せる。
 
@@ -137,6 +137,14 @@ describe("消したあと5秒は取り消せる(deferDelete)", () => {
     off();
   });
 
+  it("すでに消えた物を戻したことも、今の画面に知らせられる(添付)", () => {
+    const seen: string[] = [];
+    const off = subscribePendingDeletes((k, o) => seen.push(`${k} ${o}`));
+    announceRestored("attachment:x", {});
+    expect(seen).toEqual(["attachment:x undone"]);
+    off();
+  });
+
   // 合図の順番を総当たり: 最初の合図で決まり、あとの合図では何も変わらない。
   const SIGNALS: Signal[] = ["undo", "close", "abandon", "pagehide"];
   const perms = (xs: Signal[]): Signal[][] =>
@@ -202,7 +210,9 @@ describe("画面のつなぎ", () => {
   it("添付は消したあと、今の戻す窓口で元に戻す", () => {
     const a = code("src/components/properties/attachment-tab.tsx");
     expect(a).toContain('undo: { label: "元に戻す", onUndo: () => void undoDelete(id, wasRegistry) }');
-    expect(a).toMatch(/await restoreAttachment\(propertyId, id\);\s*await fetchAttachmentsData\(\{ silent: true \}\);/);
+    expect(a).toMatch(/await restoreAttachment\(propertyId, id\);[\s\S]{0,80}announceRestored\(`attachment:\$\{id\}`, originRef\.current\);\s*await fetchAttachmentsData\(\{ silent: true \}\);/);
+    // タブを移って戻ったあとに押されても、今の画面が読み直す(@codex #902 P2)
+    expect(a).toMatch(/subscribePendingDeletes\(\(key, outcome, origin\) => \{\s*if \(origin === originRef\.current \|\| !key\.startsWith\("attachment:"\) \|\| outcome !== "undone"\) return;\s*void fetchAttachmentsData\(\{ silent: true \}\);/);
     const api = code("src/lib/api-client.ts");
     expect(api).toContain("/api/properties/${propertyId}/attachments/${attachmentId}/restore`, {\n    method: \"POST\",");
   });

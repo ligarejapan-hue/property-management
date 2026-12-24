@@ -72,6 +72,14 @@ export function subscribePendingDeletes(
   };
 }
 
+/**
+ * すでに消えた物(添付=ゴミ箱)を「元に戻す」で戻したと、今の画面に知らせる(@codex #902 P2)。
+ * タブを移って戻ったあとに押されても、今開いている一覧が読み直せるように。
+ */
+export function announceRestored(key: string, origin: unknown): void {
+  settle(key, "undone", origin);
+}
+
 function settle(key: string | undefined, outcome: PendingDeleteOutcome, origin: unknown) {
   if (key === undefined) return;
   // 消えた物の印は残す(消す前に始まった読み直しが、古い一覧で戻さないように)。
