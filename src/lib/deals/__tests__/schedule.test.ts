@@ -56,9 +56,10 @@ describe("ひな形から段取りを作る", () => {
     expect(keys(deal({ tradeSide: "buyer" }))).toContain("s_broker_check");
   });
   it("仲介・両手: 売主への案内は出る", () => expect(keys(deal({ tradeSide: "both" }))).toContain("s_seller_docs"));
-  it("買取再販: 融資と火災保険が出て、仲介の項目は出ない", () => {
+  it("買取再販: 融資が出て、仲介の項目と火災保険の手配(加入しない・2026-12-24 発注者)は出ない", () => {
     const k = keys(deal({ businessType: "resale", tradeSide: null }));
-    expect(k).toEqual(expect.arrayContaining(["s_loan", "s_insurance"]));
+    expect(k).toContain("s_loan");
+    expect(k).not.toContain("s_insurance");
     expect(k).not.toContain("s_broker_check");
     expect(k).not.toContain("s_seller_docs");
   });
@@ -92,7 +93,7 @@ describe("ひな形から段取りを作る", () => {
   });
   it("初期のひな形の担当はすべて取引の担当", () => {
     expect(DEFAULT_SCHEDULE_TEMPLATE.every((t) => t.assigneeRule === "assignee")).toBe(true);
-    expect(DEFAULT_SCHEDULE_TEMPLATE).toHaveLength(18);
+    expect(DEFAULT_SCHEDULE_TEMPLATE).toHaveLength(17);
   });
 });
 
@@ -156,9 +157,10 @@ describe("解約の3項目(ライフライン・火災保険・インターネ�
     expect(dueOf("2026-12-20")).toEqual(same("2026-12-11")); // 日の7日前=日→金
     expect(dueOf("2027-01-05")).toEqual(same("2026-12-29")); // 年またぎ(火→火)
   });
-  it("並びは火災保険の手配のあと・鍵・書類一式の前", () => {
+  it("並びは残金決済のご案内の送付のあと・鍵・書類一式の前(火災保険の手配は初めのひな形に無い)", () => {
     const ids = DEFAULT_SCHEDULE_TEMPLATE.map((t) => t.id);
-    expect(ids.slice(ids.indexOf("s_insurance") + 1, ids.indexOf("s_keys_docs"))).toEqual(["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"]);
+    expect(ids).not.toContain("s_insurance");
+    expect(ids.slice(ids.indexOf("s_final") + 1, ids.indexOf("s_keys_docs"))).toEqual(["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet"]);
   });
   it("作業名と範囲は仲介・再販で同じ1行(担当は取引の担当)", () => {
     const rows = DEFAULT_SCHEDULE_TEMPLATE.filter((t) => CANCEL.includes(t.id));
@@ -204,11 +206,16 @@ describe("保存済みのひな形に、初めの項目のうち足りないも�
   });
   it("自分で足した項目と並びは残し、初めの項目は前の初めの項目のすぐ後ろへ。前に無ければ先頭へ", () => {
     const mine = { id: "u_mine", label: "自分の項目", base: "settlement" as const, offsetDays: -2, tradeScope: "all" as const, condition: "all" as const, assigneeRule: "assignee" as const };
-    const cur = [D.find((t) => t.id === "s_final")!, mine, D.find((t) => t.id === "s_insurance")!, D.find((t) => t.id === "s_settle")!];
+    const cur = [D.find((t) => t.id === "s_final")!, mine, D.find((t) => t.id === "s_cancel_lifeline")!, D.find((t) => t.id === "s_settle")!];
     const ids = addMissingDefaultItems(cur).items.map((t) => t.id);
     expect(ids[0]).toBe("c_scrivener");
     expect(ids.indexOf("u_mine")).toBe(ids.indexOf("s_final") + 1);
-    expect(ids.slice(ids.indexOf("s_insurance") + 1, ids.indexOf("s_insurance") + 5)).toEqual(["s_cancel_lifeline", "s_cancel_insurance", "s_cancel_internet", "s_keys_docs"]);
+    expect(ids.slice(ids.indexOf("s_cancel_lifeline") + 1, ids.indexOf("s_cancel_lifeline") + 4)).toEqual(["s_cancel_insurance", "s_cancel_internet", "s_keys_docs"]);
+  });
+  it("火災保険の手配は初めの項目ではないので足さない・保存済みのひな形にあれば自分の項目として残す", () => {
+    const old = { id: "s_insurance", label: "火災保険の手配", base: "settlement" as const, offsetDays: -3, tradeScope: "resale" as const, condition: "all" as const, assigneeRule: "assignee" as const };
+    expect(addMissingDefaultItems(without("s_final")).added.map((t) => t.id)).not.toContain("s_insurance");
+    expect(addMissingDefaultItems([...D, old]).items.find((t) => t.id === "s_insurance")).toEqual(old);
   });
   it("一度消した初めの項目も戻る(足した名前に出る)", () => {
     expect(addMissingDefaultItems(without("s_loan")).added.map((t) => t.label)).toEqual(["融資実行の手配"]);
