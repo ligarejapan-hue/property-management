@@ -7,6 +7,7 @@
  * - 値は**発行・作り直しの直後に1回だけ**見せる(閉じると二度と出せない=サーバーも持っていない)。
  *   ショートカットに貼るために、コピーのボタンと、選んでコピーできる欄の両方を出す(iPhone でコピーが効かないとき用)。
  * - 作り直し・無効化の前に確認の窓を出す(使っているショートカットがすぐ動かなくなるため)。
+ * - 発行・作り直しは今のパスワードを入れてもらう(古いログインのままトークンを作らせない・@codex #911 P2)。
  */
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Pencil, Plus, RefreshCw, Ban } from "lucide-react";
@@ -26,6 +27,23 @@ import {
 } from "@/lib/api-client";
 
 type Confirming = { kind: "regenerate" | "revoke"; token: ApiTokenData } | null;
+
+/** パスワードの欄(発行・作り直しで使う)。保存しない=ブラウザに覚えさせない。 */
+function PasswordField({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
+  return (
+    <label className="block text-sm">
+      <span className="text-xs text-fg-3">今のパスワード(ログインのパスワード)</span>
+      <input
+        type="password"
+        autoComplete="current-password"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) onEnter(); }}
+        className="mt-0.5 w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+      />
+    </label>
+  );
+}
 
 export default function ApiTokenSettings() {
   const [tokens, setTokens] = useState<ApiTokenData[] | null>(null);
@@ -58,19 +76,13 @@ export default function ApiTokenSettings() {
   const activeCount = tokens?.filter((t) => !t.revokedAt).length ?? 0;
   const canCreate = tokens !== null && activeCount < MAX_ACTIVE_API_TOKENS_PER_USER;
 
-  const runConfirm = async () => {
+  const runRevoke = async () => {
     if (!confirming) return;
     setConfirmBusy(true);
     setError(null);
     try {
-      if (confirming.kind === "regenerate") {
-        const r = await regenerateApiToken(confirming.token.id);
-        setShown({ name: r.token.name, value: r.value });
-        setNotice(`「${r.token.name}」を作り直しました。前の値はもう使えません`);
-      } else {
-        const r = await revokeApiToken(confirming.token.id);
-        setNotice(`「${r.name}」を無効にしました。このトークンを使うショートカットは送れなくなります`);
-      }
+      const r = await revokeApiToken(confirming.token.id);
+      setNotice(`「${r.name}」を無効にしました。このトークンを使うショートカットは送れなくなります`);
       setConfirming(null);
       await reload();
     } catch (e) {
@@ -193,21 +205,31 @@ export default function ApiTokenSettings() {
         />
       )}
 
-      {confirming && (
+      {confirming?.kind === "revoke" && (
         <ConfirmDialog
-          title={confirming.kind === "regenerate" ? `「${confirming.token.name}」を作り直しますか` : `「${confirming.token.name}」を無効にしますか`}
-          message={
-            confirming.kind === "regenerate"
-              ? confirming.token.revokedAt
-                ? "新しい値を作って、また使えるようにします。ショートカットには新しい値を入れ直してください。"
-                : "新しい値を作ります。今の値はすぐに使えなくなるので、このトークンを使うショートカットには新しい値を入れ直してください。"
-              : "このトークンを使うショートカットは、すぐに送れなくなります。あとで「作り直す」を押すと、新しい値でまた使えます。"
-          }
-          confirmLabel={confirming.kind === "regenerate" ? "作り直す" : "無効にする"}
-          confirmVariant={confirming.kind === "regenerate" ? "primary" : "danger"}
+          title={`「${confirming.token.name}」を無効にしますか`}
+          message="このトークンを使うショートカットは、すぐに送れなくなります。あとで「作り直す」を押すと、新しい値でまた使えます。"
+          confirmLabel="無効にする"
           busy={confirmBusy}
           onCancel={() => setConfirming(null)}
-          onConfirm={runConfirm}
+          onConfirm={runRevoke}
+        />
+      )}
+      {confirming?.kind === "regenerate" && (
+        <RegenerateDialog
+          token={confirming.token}
+          onClose={() => setConfirming(null)}
+          onDone={(name, value) => {
+            setConfirming(null);
+            setShown({ name, value });
+            setNotice(`「${name}」を作り直しました。前の値はもう使えません`);
+            void reload();
+          }}
+          onGone={(message) => {
+            setConfirming(null);
+            setError(message);
+            void reload();
+          }}
         />
       )}
 
@@ -228,6 +250,7 @@ function TokenNameDialog({
   onRenamed: (name: string) => void;
 }) {
   const [name, setName] = useState(token?.name ?? "");
+  const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
@@ -240,6 +263,10 @@ function TokenNameDialog({
       onClose();
       return;
     }
+    if (!token && password === "") {
+      setError("今のパスワードを入れてください");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -247,7 +274,7 @@ function TokenNameDialog({
         const r = await renameApiToken(token.id, trimmed);
         onRenamed(r.name);
       } else {
-        const r = await createApiToken(trimmed);
+        const r = await createApiToken(trimmed, password);
         onCreated(r.token.name, r.value);
       }
     } catch (e) {
@@ -284,8 +311,75 @@ function TokenNameDialog({
           />
         </label>
         {!token && (
-          <p className="text-xs text-fg-3">発行すると、トークンの値を1回だけ表示します。閉じる前にショートカットへ貼ってください。</p>
+          <>
+            <PasswordField value={password} onChange={setPassword} onEnter={() => void submit()} />
+            <p className="text-xs text-fg-3">発行すると、トークンの値を1回だけ表示します。閉じる前にショートカットへ貼ってください。</p>
+          </>
         )}
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      </fieldset>
+    </ModalShell>
+  );
+}
+
+function RegenerateDialog({
+  token,
+  onClose,
+  onDone,
+  onGone,
+}: {
+  token: ApiTokenData;
+  onClose: () => void;
+  onDone: (name: string, value: string) => void;
+  onGone: (message: string) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    if (password === "") {
+      setError("今のパスワードを入れてください");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await regenerateApiToken(token.id, password);
+      onDone(r.token.name, r.value);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "作り直せませんでした";
+      // パスワード違い・上限・回数オーバーは窓の中で伝える(入れ直せる)。無いトークンは窓を閉じる。
+      if ((e as { status?: number }).status === 404) {
+        onGone(message);
+        return;
+      }
+      setError(message);
+      setBusy(false);
+    }
+  };
+  return (
+    <ModalShell
+      size="sm"
+      title={`「${token.name}」を作り直しますか`}
+      onClose={busy ? undefined : onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            キャンセル
+          </Button>
+          <Button onClick={submit} disabled={busy} loading={busy} loadingLabel="作り直す">
+            作り直す
+          </Button>
+        </>
+      }
+    >
+      <fieldset disabled={busy} className="m-0 min-w-0 space-y-3 border-0 p-0">
+        <p className="text-sm text-fg-2">
+          {token.revokedAt
+            ? "新しい値を作って、また使えるようにします。ショートカットには新しい値を入れ直してください。"
+            : "新しい値を作ります。今の値はすぐに使えなくなるので、このトークンを使うショートカットには新しい値を入れ直してください。"}
+        </p>
+        <PasswordField value={password} onChange={setPassword} onEnter={() => void submit()} />
         {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       </fieldset>
     </ModalShell>

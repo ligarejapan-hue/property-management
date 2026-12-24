@@ -6,10 +6,12 @@
  *   ほかの API はこれまでどおりログインの cookie だけ。
  * - 持ち主の権限で動く(トークンに別の権限は持たせない)。持ち主が止められた(isActive=false)ら使えない。
  */
+import { compare } from "bcryptjs";
 import type { Prisma } from "@/generated/prisma";
 import prisma from "@/lib/prisma";
 import { ApiError, type ApiSession } from "@/lib/api-helpers";
 import { clientRateKey, createRateLimiter } from "@/lib/public-rate-limit";
+import { takeSelfPasswordAttempt } from "@/lib/self-password-attempts";
 import {
   MAX_ACTIVE_API_TOKENS_PER_USER,
   apiTokenDisplayPrefix,
@@ -59,7 +61,40 @@ export function newApiTokenValue(): { value: string; tokenHash: string; tokenPre
 }
 
 /**
- * 持ち主の行を押さえてから、使えるトークンの数を確かめる(同時に2つ押されても上限を超えない)。
+ * 発行・作り直しの前に、持ち主の行を押さえて**今のパスワード**を確かめる(2026-12-25 @codex #911 P2)。
+ *
+ * ログインの続きはパスワードが変わってもすぐには切れない(数分おきに確かめる=auth.ts)。
+ * その間に古いログインでトークンを作られると、パスワードを変えても生き残る。
+ * → 行を押さえてから読んだ今のパスワードと照合する。パスワードの変更(と全トークンの無効化)が
+ *   先に終わっていれば、古いパスワードでは通らない。止められた人も通さない。
+ * 照合の前に1回分を数える(本人ごとに30分で5回まで・パスワード変更と同じ数え)。
+ */
+export async function lockOwnerAndVerifyPassword(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  currentPassword: string,
+): Promise<void> {
+  const rows = await tx.$queryRaw<{ is_active: boolean; password_hash: string }[]>`
+    SELECT is_active, password_hash FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+  const user = rows[0];
+  if (!user || !user.is_active) {
+    throw new ApiError(401, "ログインし直してください", "UNAUTHORIZED");
+  }
+  if (!takeSelfPasswordAttempt(userId)) {
+    throw new ApiError(
+      429,
+      "パスワードを試した回数が多いため、しばらく発行できません。30分ほどおいてからお試しください",
+      "TOO_MANY_ATTEMPTS",
+    );
+  }
+  if (!currentPassword || !(await compare(currentPassword, user.password_hash))) {
+    throw new ApiError(400, "今のパスワードが正しくありません", "INVALID_CURRENT_PASSWORD");
+  }
+}
+
+/**
+ * 使えるトークンの数を確かめる(同時に2つ押されても上限を超えない)。
+ * ⚠先に lockOwnerAndVerifyPassword で持ち主の行を押さえてから呼ぶ。
  * exceptId: 作り直しで、その行自身は数えない。
  */
 export async function assertActiveTokenRoom(
@@ -67,7 +102,6 @@ export async function assertActiveTokenRoom(
   userId: string,
   exceptId?: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
   const active = await tx.apiToken.count({
     where: { userId, revokedAt: null, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
   });

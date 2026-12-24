@@ -6342,12 +6342,15 @@ export async function fetchApiTokens(): Promise<ApiTokenData[]> {
   return r.data;
 }
 
-/** 発行する。value は**この応答の1回だけ**(二度と取れない)。 */
-export async function createApiToken(name: string): Promise<{ token: ApiTokenData; value: string }> {
+/** 発行する(今のパスワードが要る)。value は**この応答の1回だけ**(二度と取れない)。 */
+export async function createApiToken(
+  name: string,
+  currentPassword: string,
+): Promise<{ token: ApiTokenData; value: string }> {
   const r = await apiFetch<{ data: { token: ApiTokenData; value: string } }>("/api/me/api-tokens", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, currentPassword }),
   });
   return r.data;
 }
@@ -6361,10 +6364,15 @@ export async function renameApiToken(id: string, name: string): Promise<ApiToken
   return r.data;
 }
 
-/** 作り直す(前の値はすぐ使えなくなる)。value は**この応答の1回だけ**。 */
-export async function regenerateApiToken(id: string): Promise<{ token: ApiTokenData; value: string }> {
+/** 作り直す(今のパスワードが要る・前の値はすぐ使えなくなる)。value は**この応答の1回だけ**。 */
+export async function regenerateApiToken(
+  id: string,
+  currentPassword: string,
+): Promise<{ token: ApiTokenData; value: string }> {
   const r = await apiFetch<{ data: { token: ApiTokenData; value: string } }>(`/api/me/api-tokens/${id}/regenerate`, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword }),
   });
   return r.data;
 }

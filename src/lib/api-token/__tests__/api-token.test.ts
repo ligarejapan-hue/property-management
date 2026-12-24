@@ -5,13 +5,15 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { writeAuditLog, session, store, users } = vi.hoisted(() => ({
+const { writeAuditLog, session, store, users, attempts } = vi.hoisted(() => ({
   writeAuditLog: vi.fn(),
+  attempts: { allow: true },
   session: { current: { id: "00000000-0000-4000-8000-000000000001", email: "a@example.com", name: "甲", role: "office_staff" } },
   store: { rows: [] as Record<string, unknown>[], seq: 0 },
-  users: new Map<string, { id: string; email: string; name: string; role: string; isActive: boolean }>(),
+  users: new Map<string, { id: string; email: string; name: string; role: string; isActive: boolean; passwordHash: string }>(),
 }));
 vi.mock("@/lib/audit", () => ({ writeAuditLog }));
+vi.mock("@/lib/self-password-attempts", () => ({ takeSelfPasswordAttempt: () => attempts.allow }));
 vi.mock("@/lib/api-helpers", () => {
   class ApiError extends Error {
     status: number;
@@ -52,7 +54,7 @@ vi.mock("@/lib/prisma", () => {
     for (const [k, v] of Object.entries(select)) {
       if (k === "user") {
         const u = users.get(row.userId as string);
-        out.user = u ? { ...u } : null;
+        out.user = u ? { id: u.id, email: u.email, name: u.name, role: u.role, isActive: u.isActive } : null;
       } else if (v) out[k] = row[k];
     }
     return out;
@@ -90,11 +92,17 @@ vi.mock("@/lib/prisma", () => {
       return pick(r, select);
     }),
   };
-  const db: Record<string, unknown> = { apiToken, $queryRaw: vi.fn(async () => [{ id: "locked" }]) };
+  // 利用者の行を押さえる(SELECT is_active, password_hash … FOR UPDATE)。値の並びの1つ目が利用者の id。
+  const $queryRaw = vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    const u = users.get(values[0] as string);
+    return u ? [{ is_active: u.isActive, password_hash: u.passwordHash }] : [];
+  });
+  const db: Record<string, unknown> = { apiToken, $queryRaw };
   db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { default: db };
 });
 
+import { hashSync } from "bcryptjs";
 import {
   apiTokenDisplayPrefix,
   generateApiToken,
@@ -111,6 +119,9 @@ import { POST as regeneratePOST } from "@/app/api/me/api-tokens/[tokenId]/regene
 
 const ME = session.current.id;
 const OTHER = "00000000-0000-4000-8000-0000000000aa";
+/** テスト用のパスワード(本物ではない)。 */
+const PW = "test-pass-1234";
+const PW_HASH = hashSync(PW, 4);
 
 function jsonReq(method: string, body?: unknown): Request {
   return new Request("http://localhost/api/me/api-tokens", {
@@ -132,9 +143,10 @@ beforeEach(() => {
   store.rows = [];
   store.seq = 0;
   users.clear();
-  users.set(ME, { id: ME, email: "a@example.com", name: "甲", role: "office_staff", isActive: true });
-  users.set(OTHER, { id: OTHER, email: "b@example.com", name: "乙", role: "field_staff", isActive: true });
+  users.set(ME, { id: ME, email: "a@example.com", name: "甲", role: "office_staff", isActive: true, passwordHash: PW_HASH });
+  users.set(OTHER, { id: OTHER, email: "b@example.com", name: "乙", role: "field_staff", isActive: true, passwordHash: PW_HASH });
   writeAuditLog.mockClear();
+  attempts.allow = true;
 });
 
 describe("トークンの値(純関数)", () => {
@@ -186,7 +198,7 @@ describe("トークンの値(純関数)", () => {
 
 describe("設定画面の API(自分のトークン)", () => {
   it("発行すると値を1回だけ返し、DB には値そのものを置かない", async () => {
-    const res = await createPOST(jsonReq("POST", { name: "自分の iPhone" }) as never);
+    const res = await createPOST(jsonReq("POST", { name: "自分の iPhone", currentPassword: PW }) as never);
     expect(res.status).toBe(201);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
@@ -202,7 +214,7 @@ describe("設定画面の API(自分のトークン)", () => {
   });
 
   it("一覧には値も SHA-256 の値も出さない", async () => {
-    const created = await (await createPOST(jsonReq("POST", { name: "A" }) as never)).json();
+    const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
     const res = await listGET();
     const text = await res.text();
     expect(res.status).toBe(200);
@@ -219,25 +231,25 @@ describe("設定画面の API(自分のトークン)", () => {
   });
 
   it("名前が空・長すぎ・余計な項目は 422", async () => {
-    expect((await createPOST(jsonReq("POST", { name: "" }) as never)).status).toBe(422);
-    expect((await createPOST(jsonReq("POST", { name: "あ".repeat(41) }) as never)).status).toBe(422);
-    expect((await createPOST(jsonReq("POST", { name: "A", userId: OTHER }) as never)).status).toBe(422);
+    expect((await createPOST(jsonReq("POST", { name: "", currentPassword: PW }) as never)).status).toBe(422);
+    expect((await createPOST(jsonReq("POST", { name: "あ".repeat(41), currentPassword: PW }) as never)).status).toBe(422);
+    expect((await createPOST(jsonReq("POST", { name: "A", userId: OTHER, currentPassword: PW }) as never)).status).toBe(422);
     expect(store.rows).toHaveLength(0);
   });
 
   it(`使えるトークンは ${MAX_ACTIVE_API_TOKENS_PER_USER} 個まで(無効にしたものは数えない)`, async () => {
     for (let i = 0; i < MAX_ACTIVE_API_TOKENS_PER_USER; i++) {
-      expect((await createPOST(jsonReq("POST", { name: `T${i}` }) as never)).status).toBe(201);
+      expect((await createPOST(jsonReq("POST", { name: `T${i}`, currentPassword: PW }) as never)).status).toBe(201);
     }
-    const over = await createPOST(jsonReq("POST", { name: "over" }) as never);
+    const over = await createPOST(jsonReq("POST", { name: "over", currentPassword: PW }) as never);
     expect(over.status).toBe(409);
     expect((await over.json()).error.code).toBe("API_TOKEN_LIMIT");
     await revokeDELETE(jsonReq("DELETE") as never, ctx(store.rows[0].id as string));
-    expect((await createPOST(jsonReq("POST", { name: "again" }) as never)).status).toBe(201);
+    expect((await createPOST(jsonReq("POST", { name: "again", currentPassword: PW }) as never)).status).toBe(201);
   });
 
   it("名前を直せる(値は変わらない)。ほかの人のトークンは 404", async () => {
-    const created = await (await createPOST(jsonReq("POST", { name: "A" }) as never)).json();
+    const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
     const id = created.data.token.id as string;
     const hashBefore = store.rows[0].tokenHash;
     const res = await renamePATCH(jsonReq("PATCH", { name: "B" }) as never, ctx(id));
@@ -248,13 +260,13 @@ describe("設定画面の API(自分のトークン)", () => {
     store.rows.push({ id: "00000000-0000-4000-8000-0000000000f2", userId: OTHER, name: "他人", tokenHash: "y", tokenPrefix: "pmt_yyyy", lastUsedAt: null, revokedAt: null, createdAt: new Date(), updatedAt: new Date() });
     expect((await renamePATCH(jsonReq("PATCH", { name: "乗っ取り" }) as never, ctx("00000000-0000-4000-8000-0000000000f2"))).status).toBe(404);
     expect((await revokeDELETE(jsonReq("DELETE") as never, ctx("00000000-0000-4000-8000-0000000000f2"))).status).toBe(404);
-    expect((await regeneratePOST(jsonReq("POST") as never, ctx("00000000-0000-4000-8000-0000000000f2"))).status).toBe(404);
+    expect((await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx("00000000-0000-4000-8000-0000000000f2"))).status).toBe(404);
     expect(store.rows[1]).toMatchObject({ name: "他人", tokenHash: "y", revokedAt: null });
     expect((await renamePATCH(jsonReq("PATCH", { name: "x" }) as never, ctx("not-a-uuid"))).status).toBe(404);
   });
 
   it("無効にすると、その値では入れない。2回押しても無効にした日時は変えない", async () => {
-    const created = await (await createPOST(jsonReq("POST", { name: "A" }) as never)).json();
+    const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
     const id = created.data.token.id as string;
     await expect(resolveApiTokenSession(bearerHeaders(created.data.value))).resolves.toMatchObject({ id: ME });
     const r1 = await (await revokeDELETE(jsonReq("DELETE") as never, ctx(id))).json();
@@ -266,10 +278,10 @@ describe("設定画面の API(自分のトークン)", () => {
   });
 
   it("作り直すと前の値は使えなくなり、新しい値で入れる。無効にしたものもまた使える", async () => {
-    const created = await (await createPOST(jsonReq("POST", { name: "A" }) as never)).json();
+    const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
     const id = created.data.token.id as string;
     await revokeDELETE(jsonReq("DELETE") as never, ctx(id));
-    const res = await regeneratePOST(jsonReq("POST") as never, ctx(id));
+    const res = await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx(id));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
@@ -281,19 +293,73 @@ describe("設定画面の API(自分のトークン)", () => {
   });
 
   it("無効にしたものを作り直すときも上限を数える", async () => {
-    for (let i = 0; i < MAX_ACTIVE_API_TOKENS_PER_USER; i++) await createPOST(jsonReq("POST", { name: `T${i}` }) as never);
+    for (let i = 0; i < MAX_ACTIVE_API_TOKENS_PER_USER; i++) await createPOST(jsonReq("POST", { name: `T${i}`, currentPassword: PW }) as never);
     const first = store.rows[0].id as string;
     await revokeDELETE(jsonReq("DELETE") as never, ctx(first));
-    await createPOST(jsonReq("POST", { name: "fill" }) as never);
-    const res = await regeneratePOST(jsonReq("POST") as never, ctx(first));
+    await createPOST(jsonReq("POST", { name: "fill", currentPassword: PW }) as never);
+    const res = await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx(first));
     expect(res.status).toBe(409);
     expect(store.rows[0].revokedAt).not.toBeNull();
   });
 });
 
+describe("発行・作り直しは今のパスワードを確かめる(@codex #911 P2)", () => {
+  it("パスワードが違う・空なら作らない(400)", async () => {
+    const bad = await createPOST(jsonReq("POST", { name: "A", currentPassword: "wrong-pass" }) as never);
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error.code).toBe("INVALID_CURRENT_PASSWORD");
+    expect((await createPOST(jsonReq("POST", { name: "A", currentPassword: "" }) as never)).status).toBe(400);
+    expect((await createPOST(jsonReq("POST", { name: "A" }) as never)).status).toBe(422);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("⚠パスワードを変えたあとは、古いログイン(古いパスワード)のままでは作れない・作り直せない", async () => {
+    const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
+    const id = created.data.token.id as string;
+    // 別の画面でパスワードが変わり(同じ取引でトークンも無効に)、そのあとで古いログインが押した
+    users.get(ME)!.passwordHash = hashSync("new-pass-5678", 4);
+    store.rows[0].revokedAt = new Date();
+    expect((await createPOST(jsonReq("POST", { name: "B", currentPassword: PW }) as never)).status).toBe(400);
+    expect((await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx(id))).status).toBe(400);
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0].revokedAt).not.toBeNull();
+    await expect(resolveApiTokenSession(bearerHeaders(created.data.value))).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("持ち主の行を押さえてから照合する(押さえる前に読んだパスワードで決めない)", async () => {
+    const { default: db } = await import("@/lib/prisma");
+    const q = (db as unknown as { $queryRaw: ReturnType<typeof vi.fn> }).$queryRaw;
+    q.mockClear();
+    await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never);
+    const sql = (q.mock.calls[0][0] as TemplateStringsArray).join("?");
+    expect(sql).toContain("FOR UPDATE");
+    expect(sql).toContain("password_hash");
+    expect(sql).toContain("is_active");
+  });
+
+  it("止められた人は作れない(401)", async () => {
+    users.get(ME)!.isActive = false;
+    expect((await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).status).toBe(401);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("試した回数が多いと 429(パスワードの変更と同じ数え)", async () => {
+    attempts.allow = false;
+    const res = await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never);
+    expect(res.status).toBe(429);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("ほかの人のトークンを作り直そうとしても、パスワードを数える前に 404", async () => {
+    attempts.allow = false;
+    store.rows.push({ id: "00000000-0000-4000-8000-0000000000f3", userId: OTHER, name: "他人", tokenHash: "z", tokenPrefix: "pmt_zzzz", lastUsedAt: null, revokedAt: null, createdAt: new Date(), updatedAt: new Date() });
+    expect((await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx("00000000-0000-4000-8000-0000000000f3"))).status).toBe(404);
+  });
+});
+
 describe("トークンで入る(resolveApiTokenSession)", () => {
   async function issue(): Promise<string> {
-    return (await (await createPOST(jsonReq("POST", { name: "A" }) as never)).json()).data.value;
+    return (await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json()).data.value;
   }
 
   it("正しいトークンなら持ち主として入る(持ち主の権限で動く)", async () => {
