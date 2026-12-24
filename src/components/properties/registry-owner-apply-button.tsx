@@ -4,11 +4,13 @@
  * 「謄本から所有者を反映」ボタン。
  *
  * 添付済みの所有者事項を読み、登録される所有者を **必ず確認画面で見せてから** 登録する。
- * 出すのは「所有者が0件」かつ「所有者事項の謄本がある」物件だけ(判断は呼び出し側)。
+ * 部品を置くのは「所有者事項の謄本がある」物件(判断は呼び出し側)。ボタンそのものは
+ * 所有者が0件のときだけ出す(hasOwners)。⚠登録の直後に所有者が出てもこの部品は残し、
+ * ボタンだけを隠す=成功の窓を所有者の表示と同時に消さない(2026-12-24 実機確認)。
  *
  * ⚠読み取れなかったときは黙って登録しない。理由を出して手入力へ誘導する。
  */
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { FileUser } from "lucide-react";
 
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -19,6 +21,11 @@ import {
   applyRegistryOwners,
   type RegistryOwnerPreview,
 } from "@/lib/api-client";
+import {
+  needsFullRefreshOnClose,
+  shouldShowApplyTrigger,
+  type QuietRefreshResult,
+} from "@/components/properties/registry-owner-apply-state";
 
 export interface RegistryOwnerApplyButtonProps {
   propertyId: string;
@@ -29,7 +36,14 @@ export interface RegistryOwnerApplyButtonProps {
    * 下見の結果に住所があるときだけ確認画面で止める。
    */
   canWriteOwnerAddress: boolean;
-  /** 反映後に物件を読み直す。 */
+  /** この物件にもう所有者がいるか。いればボタンを出さない(登録直後に親が読み直すと true になる)。 */
+  hasOwners: boolean;
+  /**
+   * 登録に成功した**直後**に呼ぶ、画面を「読み込み中」にしない読み直し。取り直せたら true。
+   * ⚠成功の窓をどう閉じても(閉じるを押さずに消えても)一覧が新しくなるように、閉じるのを待たない。
+   */
+  onAppliedQuietly: () => Promise<boolean>;
+  /** 静かな読み直しが済んでいないときに、成功の窓を閉じてから行う読み直し(ページの fetchProperty)。 */
   onApplied: () => Promise<void> | void;
 }
 
@@ -38,6 +52,8 @@ type Phase = "idle" | "loading" | "confirm" | "applying" | "done";
 export default function RegistryOwnerApplyButton({
   propertyId,
   canWriteOwnerAddress,
+  hasOwners,
+  onAppliedQuietly,
   onApplied,
 }: RegistryOwnerApplyButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -45,18 +61,25 @@ export default function RegistryOwnerApplyButton({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   /** 実際に物件へ紐づいた人数(POST の応答)。⚠読み取った行数ではない。 */
   const [appliedCount, setAppliedCount] = useState(0);
+  /** 登録直後の静かな読み直しの結果。null=まだ・true=取り直せた・false=取り直せなかった。 */
+  const [quietRefresh, setQuietRefresh] = useState<QuietRefreshResult>(null);
+  // finish は窓の「閉じる」から呼ばれる。読み直しの結果は ref でも持ち、古い値で判断しない。
+  const quietRefreshRef = useRef<QuietRefreshResult>(null);
 
   const close = useCallback(() => {
     setPhase("idle");
     setPreview(null);
     setErrorMsg(null);
     setAppliedCount(0);
+    setQuietRefresh(null);
   }, []);
 
-  /** 成功の表示を閉じてから、画面を読み直す。 */
+  /** 成功の表示を閉じる。登録直後の読み直しが済んでいなければ、ここで読み直す。 */
   const finish = useCallback(async () => {
+    const result = quietRefreshRef.current;
+    quietRefreshRef.current = null;
     close();
-    await onApplied();
+    if (needsFullRefreshOnClose(result)) await onApplied();
   }, [close, onApplied]);
 
   const openPreview = useCallback(async () => {
@@ -89,12 +112,25 @@ export default function RegistryOwnerApplyButton({
       return;
     }
     // ⚠ここで**先に成功を見せてから**画面を読み直す。
-    //   読み直し(onApplied = ページの fetchProperty)は失敗しても内部で受け止めて
-    //   正常に返るため、ここで失敗を捕まえられない。先に閉じてしまうと、読み直しに
-    //   失敗したとき画面がエラー表示に切り替わり、利用者は**登録が成功したことを
+    //   画面を「読み込み中」にする読み直し(onApplied = ページの fetchProperty)は失敗しても
+    //   内部で受け止めて正常に返るため、ここで失敗を捕まえられない。先に閉じてしまうと、
+    //   読み直しに失敗したとき画面がエラー表示に切り替わり、利用者は**登録が成功したことを
     //   知るすべが無くなる**。
+    quietRefreshRef.current = null;
+    setQuietRefresh(null);
     setPhase("done");
-  }, [propertyId, preview]);
+    // ⚠読み直しは「閉じる」を待たない(2026-12-24 実機確認=閉じるを押さずに窓が消えると、
+    //   一覧が空・ボタンが残るままになった)。画面を「読み込み中」にしない読み直しなので、
+    //   成功の窓は出たまま。取り直せなかったときは、閉じたときにもう一度読み直す。
+    let ok = false;
+    try {
+      ok = await onAppliedQuietly();
+    } catch {
+      ok = false;
+    }
+    quietRefreshRef.current = ok;
+    setQuietRefresh(ok);
+  }, [propertyId, preview, onAppliedQuietly]);
 
   const owners = preview?.owners ?? [];
   // 住所のある所有者がいて、住所を書く権限が無い → server が 403 にするので、ここで止める
@@ -104,6 +140,7 @@ export default function RegistryOwnerApplyButton({
 
   return (
     <>
+      {shouldShowApplyTrigger(hasOwners) ? (
       <Button
         variant="secondary"
         size="sm"
@@ -117,8 +154,9 @@ export default function RegistryOwnerApplyButton({
         <FileUser className="h-3.5 w-3.5" />
         謄本から所有者を反映
       </Button>
+      ) : null}
 
-      {errorMsg && phase === "idle" ? (
+      {errorMsg && phase === "idle" && shouldShowApplyTrigger(hasOwners) ? (
         <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
           {errorMsg}
         </p>
@@ -139,9 +177,11 @@ export default function RegistryOwnerApplyButton({
               謄本には{owners.length}行ありましたが、同じ人はまとめて1人として登録しています。
             </p>
           ) : null}
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            閉じると物件の表示を読み直します。
-          </p>
+          {quietRefresh === false ? (
+            <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+              表示を読み直せませんでした。閉じると、もう一度読み直します。
+            </p>
+          ) : null}
         </ModalShell>
       ) : null}
 
