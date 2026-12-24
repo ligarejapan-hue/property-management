@@ -157,6 +157,7 @@ vi.mock("@/lib/prisma", () => ({ default: world.db }));
 import { getApiSession, getUserPermissions } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { canAccessPropertyRecord } from "@/lib/property-access";
+import { lockPropertyRecordForWrite } from "@/lib/property-record-guard";
 import * as fileRoute from "@/app/api/properties/[id]/rooms/files/[fileId]/route";
 import * as modelRoute from "@/app/api/properties/[id]/rooms/[roomId]/models/[fileId]/route";
 import * as models from "@/app/api/shortcut/models/route";
@@ -524,6 +525,40 @@ describe("POST /api/shortcut/models(3D を送る)", () => {
     expect(state.files.size).toBe(0);
     expect(state.store.size).toBe(0);
     expect(auditActions()).toEqual([]);
+  });
+});
+
+describe("POST /api/shortcut/models: 送っている間に物件が消された(@codex #917 P2)", () => {
+  it("物件ごと消されても、あとから置いた分を残さない", async () => {
+    const real = storage.upload.getMockImplementation()!;
+    // 1つ目を置いたところで物件が消される(行・部屋は物件と一緒に消え、それまでの分は物件の削除が消す)。
+    storage.upload.mockImplementationOnce(async (buf: Buffer, o: { key: string }) => {
+      state.files.clear();
+      state.rooms.clear();
+      vi.mocked(lockPropertyRecordForWrite).mockRejectedValue(Object.assign(new Error("物件が見つかりません"), { status: 404 }));
+      return real(buf, o);
+    });
+    const res = await models.POST(post(glb(20 * MB)).req);
+    expect(res.status).toBe(404);
+    // 2つ目・3つ目もいったん置かれたが、片付けで全部消えている
+    expect(storage.upload).toHaveBeenCalledTimes(3);
+    expect(state.store.size).toBe(0);
+    expect(auditActions()).toEqual([]);
+    vi.mocked(lockPropertyRecordForWrite).mockReset();
+  });
+
+  it("片付けの取引が失敗して行が残っているときは、置いた分を消さない(1日後の掃除に任せる)", async () => {
+    const real = storage.upload.getMockImplementation()!;
+    storage.upload.mockImplementationOnce(async (buf: Buffer, o: { key: string }) => {
+      vi.mocked(lockPropertyRecordForWrite).mockRejectedValue(new Error("db down"));
+      return real(buf, o);
+    });
+    const res = await models.POST(post(glb(20 * MB), { failAt: 9 * MB }).req);
+    expect(res.status).toBe(400);
+    expect(filesOf(R1).map((f) => f.kind)).toEqual(["model_upload"]);
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(state.store.size).toBe(1);
+    vi.mocked(lockPropertyRecordForWrite).mockReset();
   });
 });
 

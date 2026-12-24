@@ -327,14 +327,17 @@ async function discardShortcutModel(
       }
     });
   } catch (err) {
-    // 片付けの失敗は、元の失敗を隠さない(行が残っても、1日後の掃除で消える)。
+    // 片付けの失敗は、元の失敗を隠さない。
+    // ⚠ここで終わらない(@codex #917 P2): 送っている間に物件そのものが消されると、物件の行を押さえられず
+    //   ここへ来る。そのとき行はもう無い(物件と一緒に消えた)ので、下で「行が無い」を確かめて、置いた分を消す。
+    //   行が残っている(DB の一時的な失敗など)なら置いた分は消さない=1日後の掃除が行と一緒に消す。
     console.error("[property_rooms] shortcut model cleanup failed", { route: ROUTE, errorName: err instanceof Error ? err.name : "Unknown" });
-    return;
   }
+  // 行が残っているか(確かめられないときは「残っている」として、置いた分を消さない)。
   const still = await prisma.propertyRoomFile
     .findFirst({ where: { id: started.fileId }, select: { id: true } })
     .catch(() => ({ id: started.fileId }));
-  // 行が完成として残っているなら、置いた分は消さない。
+  // 行が残っている(完成した・片付けられなかった)なら、置いた分は消さない。
   if (still) return;
   await deleteStorageKeysBestEffort(
     storageKeysOfFiles([{ storageKey: started.storageKey, thumbKey: null, kind: ROOM_FILE_KIND.modelUpload, fileSize }]),
