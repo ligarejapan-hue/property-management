@@ -172,6 +172,8 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
   /** initial=始める前に取った進み具合(最初の1件を待つ間も、小窓に件数と「止める」を出す・@codex #906 P2)。 */
   const start = (jobId: string, userId: string, initial?: RegistryFetchJobProgress): void => {
     if (state && state.jobId === jobId && state.userId === userId && loopActive) return;
+    // ほかのジョブを始めた=待っている読み直しの続きは古い(@codex #906 P2)。
+    restoreToken += 1;
     generation += 1;
     const gen = generation;
     stopFlag = false;
@@ -252,6 +254,7 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     /** 終わったジョブの小窓を閉じる。 */
     dismiss(): void {
       if (!state || loopActive) return;
+      restoreToken += 1;
       generation += 1;
       state = null;
       deps.storage?.clear();

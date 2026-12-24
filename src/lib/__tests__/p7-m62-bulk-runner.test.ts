@@ -206,6 +206,25 @@ describe("進め役(runner)", () => {
     expect(dockStatusText("paused", false, null)).toBe("一時停止（マイページを確認してください）");
   });
 
+  it("読み直しの続きを待つ間に別のジョブを始めて終わり、小窓を閉じても、古い続きは始めない(@codex #906 P2)", async () => {
+    const s = setup(["drained"]);
+    s.store.v = JSON.stringify({ jobId: "A", userId: "U" });
+    s.runner.stopIfNotUser("U");
+    let release: () => void = () => {};
+    s.fetchJob.mockImplementationOnce(() => new Promise((res) => (release = () => res({ ...prog("processing"), jobId: "A" }))));
+    const pending = s.runner.restore("U");
+    s.runner.start("B", "U");
+    await flush();
+    s.runner.dismiss();
+    expect(s.runner.getState()).toBeNull();
+    const calls = s.processNext.mock.calls.length;
+    release();
+    await pending;
+    await flush();
+    expect(s.processNext.mock.calls.length).toBe(calls);
+    expect(s.runner.getState()).toBeNull();
+  });
+
   it("控えが別の人・終わったジョブ・壊れた値なら進めず、控えを消す", async () => {
     const a = setup([]);
     a.store.v = JSON.stringify({ jobId: "J", userId: "OTHER" });
