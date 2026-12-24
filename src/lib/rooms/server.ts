@@ -33,7 +33,18 @@ export async function requireRoomProperty(
   propertyId: string,
   intent: "read" | "write",
 ): Promise<{ session: ApiSession }> {
-  const session = await getApiSession();
+  return requireRoomPropertyFor(await getApiSession(), propertyId, intent);
+}
+
+/**
+ * 決まった利用者で、物件の部屋を扱う前の確認(権限・物件・担当)。
+ * iPhone のショートカット(API トークンで入る)からも使う=ログインの cookie と同じ確かめ。
+ */
+export async function requireRoomPropertyFor(
+  session: ApiSession,
+  propertyId: string,
+  intent: "read" | "write",
+): Promise<{ session: ApiSession }> {
   const permissions = await getUserPermissions(session.id);
   if (!hasPermission(permissions, "property", intent)) {
     throw new ApiError(403, intent === "read" ? "物件閲覧の権限がありません" : "物件編集の権限がありません", "FORBIDDEN");

@@ -42,6 +42,11 @@ const PUBLIC_EXACT_PATHS = [
   "/api/drive/sync-run",
   // 追客メールの送信(timer 用・x-lead-followup-run-secret で守る・未設定なら 503 で休眠)。
   "/api/lead-followup/run",
+  // iPhone のショートカットから間取り図を送る(2026-12-25)。ログインの cookie は無い=route 側で
+  // API トークン(Authorization: Bearer)を必ず確かめる(resolveApiTokenSession)。トークンが無ければ 401。
+  // ⚠受け取る PDF は 8MB まで=門番の先読み(10MB)の内側(src/lib/rooms/shortcut.ts)。
+  "/api/shortcut/properties",
+  "/api/shortcut/floorplans",
   // 通知 段階1: Service Worker とホーム画面追加の設定。ログイン画面(未ログイン)でも
   // 読む必要がある(共用 PC の通知の後片付け・iPhone のホーム画面追加)。中身は静的・PII なし。
   "/sw.js",

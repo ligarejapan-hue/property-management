@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import { ModalShell } from "@/components/ui/modal-shell";
+import { roomsMissingPages } from "@/lib/rooms/auto-pages";
 import { centsFromAreaString, centsFromTotalAreaString, displayArea, parseAreaInput, tatamiFromCents } from "@/lib/rooms/area";
 import {
   MAX_FLOORPLAN_PDF_BYTES,
@@ -984,6 +985,11 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
   const [order, setOrder] = useState<string[] | null>(null);
   const [bulk, setBulk] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** ページの画像を自動で作っている間の表示(iPhone のショートカットから送った間取り図など)。 */
+  const [autoPages, setAutoPages] = useState<string | null>(null);
+  /** この画面で一度試した間取り図(失敗しても、開いている間は作り直しを繰り返さない)。 */
+  const autoPagesTried = useRef(new Set<string>());
+  const autoPagesRunning = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -1010,6 +1016,34 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
       alive = false;
     };
   }, [propertyId]);
+
+  // ページの画像が足りない間取り図があれば、画面で作って送る(2026-12-25・iPhone のショートカットから送ったもの)。
+  // ⚠編集できる人だけ(閲覧だけの人は送れない=403)。同じ間取り図は1回だけ試す。1部屋ずつ順に作る(スマホで一度に作らない)。
+  useEffect(() => {
+    if (!canWrite || !data || autoPagesRunning.current) return;
+    const todo = roomsMissingPages(data.rooms, autoPagesTried.current);
+    if (todo.length === 0) return;
+    autoPagesRunning.current = true;
+    for (const r of todo) if (r.floorplan) autoPagesTried.current.add(r.floorplan.id);
+    void (async () => {
+      const failedRooms: string[] = [];
+      for (const [i, room] of todo.entries()) {
+        setAutoPages(`間取り図のページの画像を作っています(${i + 1} / ${todo.length}部屋)…`);
+        try {
+          const failed = await ensureFloorplanPages(propertyId, room);
+          if (failed.length > 0) failedRooms.push(room.name || "(名前なし)");
+        } catch {
+          failedRooms.push(room.name || "(名前なし)");
+        }
+      }
+      setAutoPages(null);
+      autoPagesRunning.current = false;
+      await load();
+      if (failedRooms.length > 0) {
+        setNotice(`${failedRooms.join("・")} の間取り図のページの画像を作れませんでした。その部屋の「編集」→「ページの画像を作り直す」を押してください。`);
+      }
+    })();
+  }, [canWrite, data, propertyId, load]);
 
   /** PDF をまとめて入れる=1ファイルにつき1部屋(部屋名はあとで入れる)。 */
   const bulkAdd = async (files: File[]) => {
@@ -1131,6 +1165,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
 
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
       {notice && <p className="whitespace-pre-line rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-800 dark:bg-gray-900 dark:text-gray-200">{notice}</p>}
+      {autoPages && <p role="status" className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">{autoPages}</p>}
 
       {rooms.length === 0 ? (
         <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">まだ部屋がありません。</p>

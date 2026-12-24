@@ -104,6 +104,13 @@ export default function ApiTokenSettings() {
         <p className="mt-2">
           なくしたときや、iPhone を替えたときは「作り直す」、使わなくなったら「無効にする」を押してください。
         </p>
+        <p className="mt-2">
+          ショートカットの作り方は{" "}
+          <a href="/docs/manual.html#iphone-shortcut" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline dark:text-indigo-400">
+            取り扱いマニュアル「iPhone のショートカットから間取り図を送る」
+          </a>
+          を見てください。送れるのは PDF だけ・8MB までです。
+        </p>
       </div>
 
       {notice && (

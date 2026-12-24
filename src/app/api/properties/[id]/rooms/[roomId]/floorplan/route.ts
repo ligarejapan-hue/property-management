@@ -13,17 +13,15 @@ import prisma from "@/lib/prisma";
 import { ApiError, apiResponse, handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { assertImportMultipartBodySize } from "@/lib/import-body-size";
-import { isPdfBuffer } from "@/lib/pdf-extract";
 import { lockPropertyRecordForWrite } from "@/lib/property-record-guard";
 import { getStorage } from "@/lib/storage";
-import { areaStringFromCents, extractAreaCandidates } from "@/lib/rooms/area";
+import { areaStringFromCents } from "@/lib/rooms/area";
 import {
-  MAX_FLOORPLAN_PAGES,
   MAX_FLOORPLAN_PDF_BYTES,
   ROOM_AREA_SOURCE,
   ROOM_FILE_KIND,
 } from "@/lib/rooms/constants";
-import { readFloorplanPdf } from "@/lib/rooms/pdf-read";
+import { readFloorplanUpload } from "@/lib/rooms/floorplan-intake";
 import {
   deleteStorageKeysBestEffort,
   isUuid,
@@ -36,7 +34,6 @@ import {
   FILE_KEYS_SELECT,
   type FileKeysRow,
 } from "@/lib/rooms/server";
-import { safeUploadFileName } from "@/lib/rooms/file-name";
 
 type Ctx = { params: Promise<{ id: string; roomId: string }> };
 const ROUTE = "PUT /api/properties/[id]/rooms/[roomId]/floorplan";
@@ -51,36 +48,9 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     if (!exists) throw roomNotFound();
 
     const form = await request.formData();
-    const file = form.get("file");
-    if (!(file instanceof Blob) || file.size === 0) {
-      throw new ApiError(422, "PDF のファイルを選んでください", "VALIDATION_ERROR");
-    }
-    if (file.size > MAX_FLOORPLAN_PDF_BYTES) {
-      throw new ApiError(422, `間取り図の PDF は ${MAX_FLOORPLAN_PDF_BYTES / 1024 / 1024}MB までです`, "VALIDATION_ERROR");
-    }
-    const buffer = Buffer.from(await file.arrayBuffer());
-    if (!isPdfBuffer(buffer)) {
-      throw new ApiError(422, "PDF ではありません。PanoRoom で書き出した PDF を選んでください", "VALIDATION_ERROR");
-    }
-
-    let read: { text: string; pageCount: number };
-    try {
-      read = await readFloorplanPdf(buffer);
-    } catch {
-      throw new ApiError(
-        422,
-        "PDF を読み取れませんでした(壊れているか、パスワードが付いています)",
-        "VALIDATION_ERROR",
-      );
-    }
-    if (read.pageCount < 1) {
-      throw new ApiError(422, "PDF のページを数えられませんでした", "VALIDATION_ERROR");
-    }
-    if (read.pageCount > MAX_FLOORPLAN_PAGES) {
-      throw new ApiError(422, `間取り図の PDF は ${MAX_FLOORPLAN_PAGES} ページまでです`, "VALIDATION_ERROR");
-    }
-    const candidates = extractAreaCandidates(read.text);
-    const fileName = safeUploadFileName(file instanceof File ? file.name : "", "floorplan.pdf");
+    // 確かめと読み取りは iPhone のショートカットと同じ(floorplan-intake.ts)。
+    const { buffer, pageCount, candidates, fileName } = await readFloorplanUpload(form.get("file"), MAX_FLOORPLAN_PDF_BYTES);
+    const read = { pageCount };
 
     const storage = getStorage();
     const key = roomStorageKey(id, roomId, "pdf");
