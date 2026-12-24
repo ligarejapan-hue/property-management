@@ -41,6 +41,7 @@ import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
 import { useWideScreen } from "@/hooks/use-wide-screen";
 import { useEditedFields } from "@/hooks/use-saved-flash";
 import { UnsavedMark } from "@/components/ui/unsaved-mark";
+import { DealRemoteUpdateBand, useDealRemoteVersion } from "@/components/deals/deal-remote-update-band";
 
 // 「書類」=発行した書類の履歴(設計 §5・段3で追加)。
 const DEAL_TABS = [
@@ -119,6 +120,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   const { toast } = useNotices();
   // 画面の動きの改善 P2(M10・M12): 直した欄の色付けと「未保存」の印(読み直した内容=data で光らせる)。
   const { rootRef: editedRootRef, dirtyScopes, markSaved } = useEditedFields(data);
+  // 画面の動きの改善 P7(M63): ほかで更新されたら上に帯を出す(知らせるだけ・保存の守りは版の番号の 409 のまま)。
+  const remoteUpdated = useDealRemoteVersion(id, data?.deal.version ?? null);
 
   /** 取引と計算は別々に読み直す。計算だけ失敗しても取引(版の番号)は新しくする(最終レビュー M-3)。 */
   const loadCalc = useCallback(async () => {
@@ -276,6 +279,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+      {/* M63: ほかの人・ほかのタブがこの取引を保存したら知らせる。保存していない変更があれば、読み直すと消えることも書く。 */}
+      <DealRemoteUpdateBand show={remoteUpdated} hasUnsaved={dirtyTabs.size > 0} onReload={reload} />
       {/* 買取再販は仕入/売却と、同じ物件のもう一方の取引(2026-11-05)。 */}
       <DealResaleSide deal={deal} relatedDeals={data.relatedDeals ?? []} canOpenProperty={data.canOpenProperty} />
       {/* 開閉しても同じ位置に描く=入力中のパネルを作り直さない。 */}
