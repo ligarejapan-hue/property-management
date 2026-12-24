@@ -206,7 +206,15 @@ export async function receiveShortcutModel(
   const reader = new BodyReader(body.getReader());
   const sizeMismatch = () => new ApiError(422, "送った大きさが合いません。もう一度送ってください", "VALIDATION_ERROR");
 
-  let started: { fileId: string; roomId: string; roomName: string; storageKey: string; createdRoom: boolean } | null = null;
+  let started: {
+    fileId: string;
+    roomId: string;
+    roomName: string;
+    storageKey: string;
+    createdRoom: boolean;
+    /** 新しい部屋を作ったときの更新日時(片付けで「作ったときのまま」かを確かめる)。 */
+    roomUpdatedAt: Date | null;
+  } | null = null;
   try {
     // 先頭の部分(8MB まで)を読んで、形式を決める。まだ何も置かない・行も作らない。
     const first = await reader.take(expectedChunkLength(fileSize, 0) as number);
@@ -220,16 +228,19 @@ export async function receiveShortcutModel(
     const { created, stale } = await prisma.$transaction(async (tx) => {
       await lockPropertyRecordForWrite(tx, propertyId, session);
       let roomName: string;
+      let roomUpdatedAt: Date | null = null;
       if (target.kind === "new") {
         const roomCount = await tx.propertyRoom.count({ where: { propertyId } });
         if (roomCount >= MAX_ROOMS_PER_PROPERTY) {
           throw new ApiError(422, `1つの物件の部屋は${MAX_ROOMS_PER_PROPERTY}までです`, "VALIDATION_ERROR");
         }
         const max = await tx.propertyRoom.aggregate({ where: { propertyId }, _max: { sortOrder: true } });
-        await tx.propertyRoom.create({
+        const createdRoom = await tx.propertyRoom.create({
           data: { id: roomId, propertyId, name: target.roomName, sortOrder: (max._max.sortOrder ?? -1) + 1, createdById: session.id },
+          select: { updatedAt: true },
         });
         roomName = target.roomName;
+        roomUpdatedAt = createdRoom.updatedAt;
       } else {
         // ⚠別の物件の部屋の番号を送ってきても、ここで見つからない(propertyId も条件)。
         const room = await tx.propertyRoom.findFirst({ where: { id: roomId, propertyId }, select: { name: true } });
@@ -257,9 +268,16 @@ export async function receiveShortcutModel(
         },
         select: { id: true },
       });
-      return { created: { fileId: row.id, roomName }, stale: staleRows };
+      return { created: { fileId: row.id, roomName, roomUpdatedAt }, stale: staleRows };
     });
-    started = { fileId: created.fileId, roomId, roomName: created.roomName, storageKey, createdRoom: newRoomId !== null };
+    started = {
+      fileId: created.fileId,
+      roomId,
+      roomName: created.roomName,
+      storageKey,
+      createdRoom: newRoomId !== null,
+      roomUpdatedAt: created.roomUpdatedAt,
+    };
     await deleteStorageKeysBestEffort(storageKeysOfFiles(stale), ROUTE);
 
     // 8MB ずつ置く(メモリに載るのは 1つ分だけ)。
@@ -313,7 +331,7 @@ export async function receiveShortcutModel(
 async function discardShortcutModel(
   session: ApiSession,
   propertyId: string,
-  started: { fileId: string; roomId: string; storageKey: string; createdRoom: boolean },
+  started: { fileId: string; roomId: string; storageKey: string; createdRoom: boolean; roomUpdatedAt: Date | null },
   fileSize: number,
 ): Promise<void> {
   try {
@@ -321,9 +339,14 @@ async function discardShortcutModel(
       await lockPropertyRecordForWrite(tx, propertyId, session);
       // ⚠完成(model)になったあとは消さない(完成に変える取引が通ったあとで、監査の書き込みだけ失敗したとき)。
       await tx.propertyRoomFile.deleteMany({ where: { id: started.fileId, propertyId, kind: ROOM_FILE_KIND.modelUpload } });
-      if (started.createdRoom) {
-        // ほかの人がその部屋に何か入れていたら残す(空のときだけ消す)。
-        await tx.propertyRoom.deleteMany({ where: { id: started.roomId, propertyId, files: { none: {} } } });
+      if (started.createdRoom && started.roomUpdatedAt) {
+        // 消すのは「作ったときのまま・空」の部屋だけ。
+        // - ほかの人が何か入れていたら残す(files が空でない)。
+        // - ほかの人が部屋名・面積・並び順を直していたら残す(@codex #917 P2)。部屋の行は直すたびに更新日時が変わる
+        //   (@updatedAt)ので、作ったときの更新日時と同じ=誰も触っていない、で見分ける。
+        await tx.propertyRoom.deleteMany({
+          where: { id: started.roomId, propertyId, updatedAt: started.roomUpdatedAt, files: { none: {} } },
+        });
       }
     });
   } catch (err) {

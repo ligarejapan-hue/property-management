@@ -513,6 +513,23 @@ describe("POST /api/shortcut/models(3D を送る)", () => {
     expect(state.store.size).toBe(0);
   });
 
+  it("送っている間に、新しい部屋の名前・面積をほかの人が直していたら、部屋は残す(@codex #917 P2)", async () => {
+    const real = storage.upload.getMockImplementation()!;
+    storage.upload.mockImplementationOnce(async (buf: Buffer, o: { key: string }) => {
+      const newRoom = [...state.rooms.values()].find((r) => r.name === "寝室")!;
+      // 画面からの PATCH(部屋名を直す)= 行の更新日時が変わる。ファイルの行は増えない。
+      await db.propertyRoom.update({ where: { id: newRoom.id as string }, data: { name: "主寝室", updatedAt: new Date() } });
+      return real(buf, o);
+    });
+    const res = await models.POST(post(glb(20 * MB), { roomId: SHORTCUT_NEW_ROOM, roomName: "寝室", failAt: 9 * MB }).req);
+    expect(res.status).toBe(400);
+    expect([...state.rooms.values()].map((r) => r.name)).toContain("主寝室");
+    expect(state.rooms.size).toBe(4);
+    // 送りかけの行と置いた分は消える
+    expect(state.files.size).toBe(0);
+    expect(state.store.size).toBe(0);
+  });
+
   it("送っている間に部屋が消されていたら 404・置いた分を片付ける", async () => {
     const real = storage.upload.getMockImplementation()!;
     storage.upload.mockImplementationOnce(async (buf: Buffer, o: { key: string }) => {
