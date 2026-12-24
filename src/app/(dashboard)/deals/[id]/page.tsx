@@ -41,6 +41,8 @@ import { useEditScreenToken } from "@/hooks/use-edit-screen-token";
 import { useWideScreen } from "@/hooks/use-wide-screen";
 import { useEditedFields } from "@/hooks/use-saved-flash";
 import { UnsavedMark } from "@/components/ui/unsaved-mark";
+import { DealRemoteUpdateBand, useDealRemoteVersion } from "@/components/deals/deal-remote-update-band";
+import { dealRevision } from "@/lib/deals/remote-version-watch";
 
 // 「書類」=発行した書類の履歴(設計 §5・段3で追加)。
 const DEAL_TABS = [
@@ -119,6 +121,11 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   const { toast } = useNotices();
   // 画面の動きの改善 P2(M10・M12): 直した欄の色付けと「未保存」の印(読み直した内容=data で光らせる)。
   const { rootRef: editedRootRef, dirtyScopes, markSaved } = useEditedFields(data);
+  // 画面の動きの改善 P7(M63): ほかで更新されたら上に帯を出す(知らせるだけ・保存の守りは版の番号の 409 のまま)。
+  const remoteUpdated = useDealRemoteVersion(id, data ? dealRevision(data.deal.version, data.deal.parties) : null);
+  // 帯の「読み直す」は打ちかけを捨てて作り直す(保存のあとの読み直しは打ちかけを残す=別の道・@codex #907 P2)。
+  // 残すと、ほかの人が直した欄を自分の古い値で、409 なしに上書きしてしまう(新しい版の番号で保存するため)。
+  const [reloadEpoch, setReloadEpoch] = useState(0);
 
   /** 取引と計算は別々に読み直す。計算だけ失敗しても取引(版の番号)は新しくする(最終レビュー M-3)。 */
   const loadCalc = useCallback(async () => {
@@ -138,6 +145,20 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
       setError(null);
     } catch (e) {
       setError(errorText(e));
+    }
+    await loadCalc();
+  }, [id, loadCalc]);
+  // M63: 帯の「読み直す」(打ちかけを捨てて作り直す・上の reloadEpoch の説明)。
+  // ⚠新しい値と作り直しは同じときに入れる(計算の読み込みを待ってから作り直すと、その間に打った値が消える・@codex #907 P2)。
+  const reloadDiscardingDrafts = useCallback(async () => {
+    try {
+      const next = await dealsApi.get(id);
+      setData(next);
+      setError(null);
+      setReloadEpoch((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e));
+      return;
     }
     await loadCalc();
   }, [id, loadCalc]);
@@ -276,6 +297,8 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+      {/* M63: ほかの人・ほかのタブがこの取引を保存したら知らせる。保存していない変更があれば、読み直すと消えることも書く。 */}
+      <DealRemoteUpdateBand show={remoteUpdated} hasUnsaved={dirtyTabs.size > 0} onReload={reloadDiscardingDrafts} />
       {/* 買取再販は仕入/売却と、同じ物件のもう一方の取引(2026-11-05)。 */}
       <DealResaleSide deal={deal} relatedDeals={data.relatedDeals ?? []} canOpenProperty={data.canOpenProperty} />
       {/* 開閉しても同じ位置に描く=入力中のパネルを作り直さない。 */}
@@ -294,7 +317,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
       {/* 土地のある物件は取引の種類と「この取引の土地・建物」で読む謄本が変わるので、変わったら読み直す(@codex)。 */}
       <DealRegistryRights key={k([deal.propertyId, deal.propertyKind, deal.targetParcels ?? null])} dealId={deal.id} propertyId={deal.propertyId} />
       <Tabs tabs={tabs} active={tab} onChange={setSelected} idBase="deal-detail" />
-      <div {...tabPanelProps("deal-detail", tab)}>
+      <div key={`panels-${reloadEpoch}`} {...tabPanelProps("deal-detail", tab)}>
         <div hidden={tab !== "basic"}>
           {caseStatusNotChanged && (
             <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" role="status">

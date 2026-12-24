@@ -200,6 +200,8 @@ export const dealsApi = {
     call<{ settings: DealSettingsView }>(`/api/admin/deal-settings/images/${kind}?version=${version}`, { method: "DELETE" }),
   users: () => call<{ data: UserOption[] }>("/api/users"),
   calc: (id: string) => call<{ calc: DealCalc }>(`/api/deals/${id}/calc`),
+  /** 取引と当事者の版のしるしだけ(ほかで更新されたかを見る・M63)。 */
+  revision: (id: string) => call<{ revision: string }>(`/api/deals/${id}/version`),
   fundingPreview: (id: string, fundingPlan: FundingInputs) =>
     call<{ calc: FundingPlanCalc; html: string }>(`/api/deals/${id}/funding-plan/preview`, { method: "POST", body: { fundingPlan } }),
   businessPreview: (id: string, businessPlan: BusinessInputs) =>
