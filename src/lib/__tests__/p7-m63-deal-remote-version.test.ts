@@ -123,7 +123,12 @@ describe("P7 M63 取引をほかで更新したら知らせる", () => {
   it("画面: 題名の下に帯・読み直しは画面の reload・保存していない変更があれば書く", () => {
     const page = code("src/app/(dashboard)/deals/[id]/page.tsx");
     expect(page).toContain("const remoteUpdated = useDealRemoteVersion(id, data?.deal.version ?? null);");
-    expect(page).toContain("<DealRemoteUpdateBand show={remoteUpdated} hasUnsaved={dirtyTabs.size > 0} onReload={reload} />");
+    expect(page).toContain("<DealRemoteUpdateBand show={remoteUpdated} hasUnsaved={dirtyTabs.size > 0} onReload={reloadDiscardingDrafts} />");
+    // ⚠帯の「読み直す」は打ちかけを捨てて全部のタブを作り直す(残すと古い値で 409 なしに上書きする・@codex #907 P2)
+    expect(page).toMatch(/const reloadDiscardingDrafts = useCallback\(async \(\) => \{\s*await reload\(\);\s*setReloadEpoch\(\(n\) => n \+ 1\);/);
+    expect(page).toContain('<div key={`panels-${reloadEpoch}`} {...tabPanelProps("deal-detail", tab)}>');
+    // 保存のあとの読み直しは今のまま(打ちかけを残す)
+    expect(page).toContain('onSaved={markThenReload("basic")}');
     const band = code("src/components/deals/deal-remote-update-band.tsx");
     expect(band).toContain("この取引はほかで更新されました。");
     expect(band).toContain("読み直すと、保存していない変更は消えます。");
