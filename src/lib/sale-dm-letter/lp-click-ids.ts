@@ -37,10 +37,12 @@ export const LP_UTM_MAX = 200;
 
 /**
  * 公開ページに置く固定文字列のスクリプト(外部由来の文字は埋め込まない)。
- *  1. URL に広告の印(規則どおりのクリックID か、空でない utm)が1つでもあれば、それだけを覚え直す
- *     (新しい広告のクリックが勝つ=前の印は捨てる)。無ければタブの中に覚えている印をそのまま使う
- *     (広告から来てページを移り、印の無い URL で申し込んでも、どこから来たかが残る・2026-12-24)。
- *  2. 申込フォーム(form[data-inquiry])に、その印の隠し欄が無ければ足す(URL にあった印はサーバーが隠し欄に書いている)。
+ *  1. 同じタブの中で最初に来た広告を残す(2026-12-24 発注者決定・1か月ほど「不明」の多さを見て決め直す)。
+ *     タブの中にもう印を覚えていれば、それを使う(あとから別の広告の印つき URL を開いても上書きしない)。
+ *     まだ何も覚えていないときだけ、URL の広告の印(規則どおりのクリックID か、空でない utm)を覚える。
+ *     広告から来てページを移り、印の無い URL で申し込んでも、どこから来たかが残る。
+ *  2. 申込フォーム(form[data-inquiry])の印の隠し欄を、使う印とそろえる: 欄が無ければ足し、
+ *     サーバーが今の URL から書いた欄は、使う印の値に書き換える(使う印に無い鍵は空にする=最初の広告と混ぜない)。
  *  - sessionStorage が使えない(プライベートモード等)・古いブラウザは何もしない(URL にあればサーバーの隠し欄で届く)。
  *  - 覚えた値も同じ規則で読み直す(手で書き換えられても規則外は使わない。受け口でも同じ規則で確かめる)。
  *    クリックID=許可リスト / utm=制御文字を除いて前後の空白を取り、200字まで。
@@ -55,12 +57,15 @@ export const LP_CLICK_ID_KEEP_SCRIPT = [
   "var A=N.concat(U);function ok(k,v){return N.indexOf(k)>=0?cid(v):utm(v)}",
   "var q=new URLSearchParams(location.search),u={},hit=false,i,v;",
   "for(i=0;i<A.length;i++){v=ok(A[i],q.get(A[i]));if(v){u[A[i]]=v;hit=true}}",
-  "var d={};",
-  "if(hit){d=u;S.setItem(K,JSON.stringify(d))}else{try{var o=JSON.parse(S.getItem(K)||\"{}\");",
-  "if(o&&typeof o===\"object\"){for(i=0;i<A.length;i++){v=ok(A[i],o[A[i]]);if(v){d[A[i]]=v}}}}catch(_){d={}}}",
+  "var d={},kept=false;",
+  "try{var o=JSON.parse(S.getItem(K)||\"{}\");",
+  "if(o&&typeof o===\"object\"){for(i=0;i<A.length;i++){v=ok(A[i],o[A[i]]);if(v){d[A[i]]=v;kept=true}}}}catch(_){d={};kept=false}",
+  "if(!kept){d={};if(hit){d=u;S.setItem(K,JSON.stringify(d))}}",
+  "if(!kept&&!hit)return;",
   "var fs=document.querySelectorAll(\"form[data-inquiry]\");",
-  "for(var j=0;j<fs.length;j++){for(i=0;i<A.length;i++){if(!d[A[i]])continue;",
-  "if(fs[j].querySelector('input[name=\"'+A[i]+'\"]'))continue;",
+  "for(var j=0;j<fs.length;j++){for(i=0;i<A.length;i++){",
+  "var e=fs[j].querySelector('input[name=\"'+A[i]+'\"]');",
+  "if(e){e.value=d[A[i]]||\"\";continue}if(!d[A[i]])continue;",
   "var h=document.createElement(\"input\");h.type=\"hidden\";h.name=A[i];h.value=d[A[i]];fs[j].appendChild(h)}}",
   "}catch(_){}})();",
 ].join("");

@@ -705,9 +705,10 @@ it("買取の版の文言・CSS は、もとの compare とほかの案には出
 // 2026-12-20: 広告のクリックIDをタブの中に覚えるスクリプト(<script data-lp-click-ids>)が1つ増えた
 // (それを取り除いた出力が前のハッシュ fa164932… と一致すると確かめてから更新)。
 // 2026-12-24: そのスクリプトが utm も覚えるようになった(スクリプトを前の版に戻した出力が前のハッシュ e028f1fd… と一致すると確かめてから更新)。
+// 2026-12-24(2): そのスクリプトが「同じタブで最初に来た広告」を残すようになった(スクリプトを前の版に戻した出力が前のハッシュ 579b27ef… と一致すると確かめてから更新)。
 it("もとの compare(/lp/baikyaku-compare)の出力は変えない(main の出力のハッシュ)", () => {
   const sha = (h: string) => createHash("sha256").update(h).digest("hex");
-  expect(sha(noMarket(renderLpDesignPage("compare", input())))).toBe("579b27ef8c0195eda1e620c2aabde62474ab1b0fd7523d994988a44ffac06965");
+  expect(sha(noMarket(renderLpDesignPage("compare", input())))).toBe("416a370067578bfa276578cf236b64240115f5f8e2e3751d5b64b939665db155");
 });
 
 describe("loadPublicLpPage と見た目の対応表", () => {

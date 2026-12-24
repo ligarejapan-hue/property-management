@@ -107,10 +107,11 @@ describe("LP_CLICK_ID_KEEP_SCRIPT(タブを閉じるまで覚える)", () => {
       { type: "hidden", name: "utm_campaign", value: "c1" },
     ]);
   });
-  it("utm だけの新しい来訪でも、前に覚えたクリックIDは捨てる(新しい広告が勝つ)", () => {
+  it("同じタブで別の広告(utm だけ)から来直しても、最初に覚えた印を残す(最初に来た広告・2026-12-24)", () => {
     const env = makeEnv("?utm_source=yahoo", JSON.stringify({ gclid: "OLD1" }), [[]]);
     run(env);
-    expect(JSON.parse(env.store.get(LP_CLICK_ID_STORAGE_KEY)!)).toEqual({ utm_source: "yahoo" });
+    expect(JSON.parse(env.store.get(LP_CLICK_ID_STORAGE_KEY)!)).toEqual({ gclid: "OLD1" });
+    expect(env.formEls[0].inputs).toEqual([{ type: "hidden", name: "gclid", value: "OLD1" }]);
   });
   it("utm は制御文字を除き前後の空白を取り、200字まで(空になったら覚えない)", () => {
     const long = "あ".repeat(250);
@@ -129,11 +130,33 @@ describe("LP_CLICK_ID_KEEP_SCRIPT(タブを閉じるまで覚える)", () => {
       { type: "hidden", name: "oppref", value: "op1" },
     ]);
   });
-  it("新しい広告のクリック(URL に印あり)が来たら、前に覚えた印は捨てて置き換える", () => {
-    const env = makeEnv("?wbraid=WB1", JSON.stringify({ gclid: "OLD1" }), [[]]);
+  it("別の広告のクリック(URL に印あり)が来ても置き換えない・サーバーが今の URL から書いた欄は最初の印にそろえる", () => {
+    const env = makeEnv("?yclid=YSS.2&utm_source=yahoo", JSON.stringify({ gclid: "OLD1", utm_source: "google" }), [[
+      { type: "hidden", name: "yclid", value: "YSS.2" },
+      { type: "hidden", name: "utm_source", value: "yahoo" },
+    ]]);
+    run(env);
+    expect(JSON.parse(env.store.get(LP_CLICK_ID_STORAGE_KEY)!)).toEqual({ gclid: "OLD1", utm_source: "google" });
+    // 最初の広告と混ぜない: 最初の印に無い鍵(yclid)は空にする(受け口は空を NULL にする)。
+    expect(env.formEls[0].inputs).toEqual([
+      { type: "hidden", name: "yclid", value: "" },
+      { type: "hidden", name: "utm_source", value: "google" },
+      { type: "hidden", name: "gclid", value: "OLD1" },
+    ]);
+  });
+  it("覚えた印が規則外だけ(使えない)なら、まだ覚えていないのと同じ=URL の印を覚える", () => {
+    const env = makeEnv("?wbraid=WB1", JSON.stringify({ gclid: "090-1234-5678" }), [[]]);
     run(env);
     expect(JSON.parse(env.store.get(LP_CLICK_ID_STORAGE_KEY)!)).toEqual({ wbraid: "WB1" });
     expect(env.formEls[0].inputs).toEqual([{ type: "hidden", name: "wbraid", value: "WB1" }]);
+  });
+  it("印の無いページから入って、あとで広告の印つき URL を開いたら、その広告を覚える", () => {
+    const env = makeEnv("", null, [[]]);
+    run(env);
+    expect(env.store.has(LP_CLICK_ID_STORAGE_KEY)).toBe(false);
+    const env2 = makeEnv("?utm_source=smartnews", null, [[]]);
+    run(env2);
+    expect(JSON.parse(env2.store.get(LP_CLICK_ID_STORAGE_KEY)!)).toEqual({ utm_source: "smartnews" });
   });
   it("規則外の値は URL からも覚えた値からも使わない(電話・メール・タグ)", () => {
     const env = makeEnv("?gclid=090-1234-5678&yclid=a%40b.c", JSON.stringify({ oppref: "<script>", gbraid: 123 }), [[]]);
