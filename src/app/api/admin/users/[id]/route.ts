@@ -12,6 +12,7 @@ import {
 import { writeAuditLog } from "@/lib/audit";
 import { hasPermission } from "@/lib/permissions";
 import { checkUserUpdateGuard } from "@/lib/admin-user-rules";
+import { revokeAllApiTokensOfUser } from "@/lib/api-token/revoke";
 
 // ---------- GET /api/admin/users/:id ----------
 
@@ -157,6 +158,9 @@ export async function PATCH(
       updatedAt: true,
     } as const;
 
+    // パスワードを決め直す・利用者を止めるときは、その人の API トークンも全部無効にする
+    // (同じ取引で・2026-12-25)。止めた人を有効に戻しても、前のトークンは生き返らない。
+    const revokeTokens = data.newPassword !== undefined || data.isActive === false;
     const user = touchesAdmin
       ? // 有効な管理者を減らす変更は、全員共通の鍵を取ってから数えて書く
         // =2人が同時にお互いを外して0人になるのを防ぐ(@review P2)。
@@ -172,9 +176,17 @@ export async function PATCH(
             otherActiveAdmins,
           });
           if (guard) throw new ApiError(guard.status, guard.message, guard.code);
-          return tx.user.update({ where: { id }, data: updateData, select });
+          const updated = await tx.user.update({ where: { id }, data: updateData, select });
+          if (revokeTokens) await revokeAllApiTokensOfUser(tx, id);
+          return updated;
         })
-      : await prisma.user.update({ where: { id }, data: updateData, select });
+      : revokeTokens
+        ? await prisma.$transaction(async (tx) => {
+            const updated = await tx.user.update({ where: { id }, data: updateData, select });
+            await revokeAllApiTokensOfUser(tx, id);
+            return updated;
+          })
+        : await prisma.user.update({ where: { id }, data: updateData, select });
 
     // Log permission change if role changed
     if (data.role && data.role !== existing.role) {

@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { getApiSession, ApiError, handleApiError, apiResponse } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
 import { takeSelfPasswordAttempt } from "@/lib/self-password-attempts";
+import { revokeAllApiTokensOfUser } from "@/lib/api-token/revoke";
 
 const changePasswordSchema = z
   .object({
@@ -65,12 +66,16 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = hashSync(data.newPassword, 10);
 
-    await prisma.user.update({
-      where: { id: session.id },
-      data: {
-        passwordHash,
-        mustChangePassword: false,
-      },
+    // パスワードを変えたら、自分の API トークンも全部無効にする(同じ取引で・2026-12-25)。
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: session.id },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+        },
+      });
+      await revokeAllApiTokensOfUser(tx, session.id);
     });
 
     await writeAuditLog({

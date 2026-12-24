@@ -22,6 +22,7 @@ vi.mock("@/lib/prisma", () => {
   const m: Record<string, unknown> = {
     user: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), count: vi.fn() },
     permissionChangeLog: { create: vi.fn() },
+    apiToken: { updateMany: vi.fn(async () => ({ count: 0 })) },
     $executeRaw: vi.fn(async () => 0),
   };
   // トランザクションの中でも同じ偽物を使う
@@ -39,6 +40,7 @@ type Fn = ReturnType<typeof vi.fn>;
 const pm = prismaMock as never as {
   user: { findUnique: Fn; update: Fn; create: Fn; count: Fn };
   permissionChangeLog: { create: Fn };
+  apiToken: { updateMany: Fn };
   $transaction: Fn;
   $executeRaw: Fn;
 };
@@ -131,6 +133,27 @@ describe("PATCH /api/admin/users/:id — 編集の守り", () => {
     expect(typeof data.passwordHash).toBe("string");
     expect(data.passwordHash).not.toBe("newpass123");
     expect(data).toMatchObject({ mustChangePassword: true, loginFailedCount: 0, lockedUntil: null });
+  });
+  it("パスワードを決め直す・止めるときは、その人の API トークンを同じ取引で全部無効にする(2026-12-25)", async () => {
+    pm.user.findUnique.mockResolvedValue(target({ role: "field_staff", isActive: false }));
+    expect((await PATCH(req("PATCH", { isActive: true, newPassword: "newpass123" }), params("u-t"))).status).toBe(200);
+    expect(pm.$transaction).toHaveBeenCalledTimes(1);
+    expect(pm.apiToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: "u-t", revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(pm.user.update.mock.invocationCallOrder[0]).toBeLessThan(pm.apiToken.updateMany.mock.invocationCallOrder[0]);
+
+    vi.clearAllMocks();
+    pm.user.update.mockImplementation(async (a: { data: Record<string, unknown> }) => ({ id: "x", ...a.data }));
+    pm.user.findUnique.mockResolvedValue(target({ role: "field_staff", isActive: true }));
+    expect((await PATCH(req("PATCH", { isActive: false }), params("u-t"))).status).toBe(200);
+    expect(pm.apiToken.updateMany).toHaveBeenCalledTimes(1);
+  });
+  it("名前だけの変更では API トークンに触らない", async () => {
+    pm.user.findUnique.mockResolvedValue(target({ role: "field_staff", isActive: true }));
+    expect((await PATCH(req("PATCH", { name: "新しい名前" }), params("u-t"))).status).toBe(200);
+    expect(pm.apiToken.updateMany).not.toHaveBeenCalled();
   });
   it("newPassword は8文字未満なら 422 で書き込まない", async () => {
     pm.user.findUnique.mockResolvedValue(target({ role: "field_staff", isActive: false }));
