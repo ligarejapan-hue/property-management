@@ -106,9 +106,12 @@ export default function RegistryBulkFetchProgressPage() {
     setLocalError(null);
     try {
       await resumeRegistryFetchJob(jobId);
+      // 再開したあとの値を取り直してから始める(一時停止の表示のまま進めない・@codex #906 P2)。
+      const p = await bulkRunner.refresh(jobId, userId);
       // ⚠待つ間に画面を離れた・別のジョブへ移った → 始めない(今進めている取得を替えない)。
       if (viewingRef.current !== jobId) return;
-      bulkRunner.start(jobId, userId, progress ?? undefined);
+      setLocalProgress(p);
+      bulkRunner.start(jobId, userId, p);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "再開に失敗しました");
     }

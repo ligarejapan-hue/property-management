@@ -298,7 +298,9 @@ describe("画面のつなぎ", () => {
     expect(page).toMatch(/await bulkRunner\.cancel\(jobId\);\s*\/\/[^\n]*\n\s*setLocalProgress\(await bulkRunner\.refresh\(jobId, userId \?\? ""\)\);/);
     expect(page).not.toContain("stopRef");
     // ⚠再開を待つ間に別のジョブへ移ったら始めない(@codex #906 P2)
-    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);\s*\/\/[^\n]*\n\s*if \(viewingRef\.current !== jobId\) return;\s*bulkRunner\.start\(jobId, userId, progress \?\? undefined\);/);
+    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);[\s\S]{0,200}if \(viewingRef\.current !== jobId\) return;\s*setLocalProgress\(p\);\s*bulkRunner\.start\(jobId, userId, p\);/);
+    // 再開したあとの値を取り直してから始める(@codex #906 P2)
+    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);\s*\/\/[^\n]*\n\s*const p = await bulkRunner\.refresh\(jobId, userId\);/);
     expect(page).toContain("このタブを開いている間は、ほかの画面へ移っても取得が続きます");
   });
   it("⚠小窓からは再開しない(再開の窓口を呼ばない)・止めるは中止の窓口", () => {
