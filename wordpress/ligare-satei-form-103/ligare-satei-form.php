@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Ligare 無料査定フォーム
  * Description: 売却ページ用の簡易無料査定フォーム。ショートコード [ligare_satei_form] で設置。必須はお名前と電話番号のみ。送信内容はメール通知と管理画面「査定依頼」に保存。
- * Version: 1.0.7
+ * Version: 1.0.8
  * Author: Ligare Japan
  */
 
@@ -15,7 +15,7 @@ class Ligare_Satei_Form {
 	const CPT        = 'ligare_satei';
 	const NONCE      = 'ligare_satei_nonce';
 	const OPTION_KEY = 'ligare_satei_options';
-	const VERSION    = '1.0.7';
+	const VERSION    = '1.0.8';
 	const HONEYPOT   = 'ligare_hp_field';
 	// reCAPTCHA v3（キーは Contact Form 7 の設定から読む。値はここに書かない）
 	const RC_FIELD     = 'ligare_rc';
@@ -25,7 +25,9 @@ class Ligare_Satei_Form {
 	const OAI_PIXEL_DEFAULT = 'VNAfDDdehuNro1yEkeUiaf';
 	/*
 	 * 社内システム（app.ligarejapan.com の「査定の申込」）へ申込を送る（1.0.7）。
-	 * 鍵は wp-config.php の define( 'LIGARE_PM_INQUIRY_SECRET', '…' ); だけに書く（ここ・画面・ログには書かない）。
+	 * 鍵は wp-config.php の define( 'LIGARE_PM_INQUIRY_SECRET', '…' ); か、管理画面「査定依頼 → 設定 → 社内システムの鍵」で入れる（1.0.8）。
+	 * wp-config.php に書いてあれば、そちらを使う（管理画面で入れた鍵は使わない）。
+	 * 管理画面で入れた鍵は wp_options（自動で読み込まない）にだけ置き、画面・ログ・メールには二度と出さない（ここにも書かない）。
 	 * 鍵が無ければ何も送らない。送れなかった分は WP-Cron で5分ごとに送り直し、24時間で諦める。
 	 * 送り先は既定のまま（試すときだけ wp-config.php の LIGARE_PM_INQUIRY_URL で替えられる）。
 	 */
@@ -38,6 +40,10 @@ class Ligare_Satei_Form {
 	const AD_KEYS       = array( 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'yclid', 'oppref' );
 	const CLICK_ID_KEYS = array( 'gclid', 'gbraid', 'wbraid', 'yclid', 'oppref' );
 	const CLICK_ID_RE   = '/^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/';
+	// 管理画面で入れる社内システムの鍵（1.0.8）。値は自動で読み込まない別の option に置く（設定の配列には入れない）
+	const PM_SECRET_OPTION    = 'ligare_satei_pm_secret';
+	const PM_SECRET_AT_OPTION = 'ligare_satei_pm_secret_at'; // 最後に入れた・入れ替えた日時（値そのものではない）
+	const PM_SECRET_RE        = '/^[\x21-\x7E]{32,256}$/'; // 空白なしの英数字・記号 32〜256字（社内システムは32字以上）
 
 	public function __construct() {
 		add_action( 'init', array( $this, 'register_cpt' ) );
@@ -60,6 +66,9 @@ class Ligare_Satei_Form {
 		add_action( 'init', array( $this, 'pm_ensure_cron' ) );
 		add_action( self::PM_CRON_HOOK, array( $this, 'pm_retry' ) );
 		add_action( 'admin_post_ligare_satei_pm_resend', array( $this, 'handle_pm_resend' ) );
+		add_action( 'admin_post_ligare_satei_pm_secret', array( $this, 'handle_pm_secret' ) );
+		// HP の記事など、フォームの無いページに広告から来ても印を覚える（1.0.8）
+		add_action( 'wp_footer', array( $this, 'ad_keep_footer' ), 99 );
 	}
 
 	/* ---------- 設定 ---------- */
@@ -117,8 +126,87 @@ class Ligare_Satei_Form {
 				</table>
 				<?php submit_button(); ?>
 			</form>
+			<?php $this->pm_secret_section(); ?>
 		</div>
 		<?php
+	}
+
+	/* 社内システムの鍵（1.0.8）。値は表示しない（入れたかどうか・いつ入れたかだけ） */
+	private function pm_secret_section() {
+		$src    = self::pm_secret_source();
+		$at     = (string) get_option( self::PM_SECRET_AT_OPTION, '' );
+		$notice = isset( $_GET['pm_key'] ) ? sanitize_key( wp_unslash( $_GET['pm_key'] ) ) : '';
+		$msgs   = array(
+			'saved'   => array( 'success', '鍵を保存しました。社内システムの app.env の HP_INQUIRY_SECRET も同じ値にしてください。' ),
+			'deleted' => array( 'success', '管理画面で入れた鍵を消しました。社内システムへの送信は止まります（HP のメールは今までどおり届きます）。' ),
+			'invalid' => array( 'error', '保存しませんでした。鍵は、空白を含まない英数字・記号で32字以上（256字まで）にしてください。' ),
+			'empty'   => array( 'error', '鍵が空です。今の鍵は変えていません。' ),
+		);
+		?>
+		<h2 id="ligare-pm-key">社内システムの鍵</h2>
+		<p>HP の査定フォームの申込を、社内システム（app.ligarejapan.com の「査定の申込」）へ送るときの署名の鍵です。社内システムの app.env の <code>HP_INQUIRY_SECRET</code> と同じ値にします。</p>
+		<?php if ( isset( $msgs[ $notice ] ) ) : ?>
+			<div class="notice notice-<?php echo esc_attr( $msgs[ $notice ][0] ); ?>"><p><?php echo esc_html( $msgs[ $notice ][1] ); ?></p></div>
+		<?php endif; ?>
+		<p><strong>今の状態：</strong>
+		<?php
+		if ( 'config' === $src ) {
+			echo esc_html( 'wp-config.php の鍵を使っています（ここで入れた鍵は使いません）。' );
+		} elseif ( 'config_invalid' === $src ) {
+			echo esc_html( 'wp-config.php に鍵が書いてありますが、32字に足りないため送っていません（ここで入れた鍵は使いません）。' );
+		} elseif ( 'option' === $src ) {
+			echo esc_html( '設定済み' . ( '' !== $at ? '（' . $at . ' に入れました）' : '' ) . '。鍵の値は表示しません。' );
+		} else {
+			echo esc_html( '未設定（社内システムへは送っていません。HP のメールと「査定依頼」への保存は今までどおりです）。' );
+		}
+		?>
+		</p>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="ligare_satei_pm_secret">
+			<?php wp_nonce_field( 'ligare_satei_pm_secret' ); ?>
+			<table class="form-table">
+				<tr><th><label for="ligare-pm-secret"><?php echo 'option' === $src ? '新しい鍵（入れ替え）' : '鍵'; ?></label></th><td>
+					<input type="password" id="ligare-pm-secret" class="regular-text" name="pm_secret" value="" autocomplete="new-password" spellcheck="false">
+					<p class="description">貼り付けて保存すると、今の鍵と入れ替わります。保存したあとは、この画面にも二度と表示しません（忘れたら、作り直して入れ替えてください）。</p>
+				</td></tr>
+			</table>
+			<p class="submit">
+				<button type="submit" name="pm_do" value="save" class="button button-primary">鍵を保存する</button>
+				<?php if ( 'none' !== $src ) : ?>
+				<button type="submit" name="pm_do" value="delete" class="button" onclick="return window.confirm('管理画面で入れた鍵を消しますか？ 社内システムへの送信が止まります。');">管理画面で入れた鍵を消す</button>
+				<?php endif; ?>
+			</p>
+		</form>
+		<?php
+	}
+
+	public function handle_pm_secret() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( '権限がありません', 403 );
+		}
+		check_admin_referer( 'ligare_satei_pm_secret' );
+		$do     = isset( $_POST['pm_do'] ) ? sanitize_key( wp_unslash( $_POST['pm_do'] ) ) : '';
+		$result = 'invalid';
+		if ( 'delete' === $do ) {
+			delete_option( self::PM_SECRET_OPTION );
+			delete_option( self::PM_SECRET_AT_OPTION );
+			$result = 'deleted';
+		} else {
+			// 鍵は sanitize_text_field を通さない（記号を変えない）。前後の空白だけ除き、形を確かめる。値はどこにも書き出さない
+			$raw = isset( $_POST['pm_secret'] ) ? trim( (string) wp_unslash( $_POST['pm_secret'] ) ) : '';
+			if ( '' === $raw ) {
+				$result = 'empty';
+			} elseif ( 1 === preg_match( self::PM_SECRET_RE, $raw ) ) {
+				// 自動で読み込まない option として置き直す（update_option は既にある行の autoload を変えないことがあるため）
+				delete_option( self::PM_SECRET_OPTION );
+				add_option( self::PM_SECRET_OPTION, $raw, '', 'no' );
+				update_option( self::PM_SECRET_AT_OPTION, current_time( 'Y-m-d H:i' ), false );
+				$result = 'saved';
+			}
+			unset( $raw );
+		}
+		wp_safe_redirect( add_query_arg( array( 'post_type' => self::CPT, 'page' => 'ligare-satei-settings', 'pm_key' => $result ), admin_url( 'edit.php' ) ) . '#ligare-pm-key' );
+		exit;
 	}
 
 	/* ---------- 保存先（管理画面「査定依頼」） ---------- */
@@ -351,6 +439,27 @@ class Ligare_Satei_Form {
 		}
 		$done = true;
 		return '<script>(function(){if(!window.oaiq)return;var k="ligare_oai_lead",t=Date.now();try{var p=Number(sessionStorage.getItem(k));if(p&&t-p<600000)return;sessionStorage.setItem(k,String(t))}catch(e){}window.oaiq("measure","lead_created",{type:"customer_action"});})();</script>';
+	}
+
+	/*
+	 * 広告の印をタブの中（sessionStorage）に覚える処理（1.0.8・LP と同じ決まり）。
+	 * 同じタブの中で最初に来た広告を残す（2026-12-24 発注者決定）: もう覚えていれば上書きしない。まだ何も覚えていないときだけ、
+	 * URL の印（規則どおりのクリックID か、空でない utm）を覚える。クッキー・長く残る保存（localStorage）は使わない。
+	 * この JS には && を書かない（テーマによっては &#038;&#038; に変わって動かなくなるため）。固定の文字だけで、外から来た値は埋め込まない。
+	 * LG.keep() は使う印（最初の印・無ければ今の URL の印・どちらも無ければ空）を返す。LG.kept=覚えていた印を使った / LG.hit=URL に印があった。
+	 */
+	private static function ad_keep_js() {
+		return <<<'LIGAREJS'
+var LG=(function(){var N=['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','gbraid','wbraid','yclid','oppref'],C={gclid:1,gbraid:1,wbraid:1,yclid:1,oppref:1},R=/^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/,K='ligare_ad',S=null,g;try{S=window.sessionStorage;}catch(x){S=null;}var ok=function(k,x){if(typeof x!=='string'){return '';}x=x.trim();if(C[k]){return R.test(x)?x:'';}x=x.replace(/[\u0000-\u001f\u007f]/g,'').trim();return Array.from(x).slice(0,200).join('');};g={N:N,K:K,S:S,ok:ok,kept:false,hit:false,keep:function(){var d={},u={},i,v,o=null,q;g.kept=false;g.hit=false;if(window.URLSearchParams){q=new URLSearchParams(location.search);for(i=0;i<N.length;i++){v=ok(N[i],q.get(N[i]));if(v){u[N[i]]=v;g.hit=true;}}}if(S){try{o=JSON.parse(S.getItem(K)||'{}');}catch(x){o=null;}}if(o){if(typeof o==='object'){for(i=0;i<N.length;i++){v=ok(N[i],o[N[i]]);if(v){d[N[i]]=v;g.kept=true;}}}}if(g.kept){return d;}if(g.hit){if(S){try{S.setItem(K,JSON.stringify(u));}catch(x){}}return u;}return {};}};return g;})();
+LIGAREJS;
+	}
+
+	/* フォームの無いページ（HP の記事など）でも、広告から来たときの印を覚える（1.0.8）。覚えるだけで、どこにも送らない */
+	public function ad_keep_footer() {
+		if ( is_admin() || is_feed() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return;
+		}
+		echo '<script>(function(){try{' . self::ad_keep_js() . 'LG.keep();}catch(x){}})();</script>' . "\n"; // 固定の文字だけ
 	}
 
 	/* ---------- 表示 ---------- */
@@ -591,7 +700,7 @@ JS;
 					<p class="ligare-satei__notice">営業・売り込みを目的としたお問い合わせは、お断りしております。</p>
 					<button type="submit" class="ligare-satei__submit">無料査定を申し込む</button>
 					<?php /* この script には && を書かない（テーマによっては &#038;&#038; に変わって動かなくなるため） */ ?>
-					<script>(function(f){if(!f){return;}var s=function(){var j=f.querySelector('input[name="ligare_js"]');if(j){j.value='1';}};['focusin','pointerdown','keydown','touchstart'].forEach(function(e){f.addEventListener(e,s,{once:true});});try{var N=['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','gbraid','wbraid','yclid','oppref'],C={gclid:1,gbraid:1,wbraid:1,yclid:1,oppref:1},R=/^(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]{1,256}$/,K='ligare_ad',S=window.sessionStorage,d={},u={},hit=false,i,v,e,o;var ok=function(k,x){if(typeof x!=='string'){return '';}x=x.trim();if(C[k]){return R.test(x)?x:'';}x=x.replace(/[\u0000-\u001f\u007f]/g,'').trim();return Array.from(x).slice(0,200).join('');};var q=new URLSearchParams(location.search);for(i=0;i<N.length;i++){v=ok(N[i],q.get(N[i]));if(v){u[N[i]]=v;hit=true;}}if(hit){d=u;try{S.setItem(K,JSON.stringify(d));}catch(x){}}else{try{o=JSON.parse(S.getItem(K)||'{}');if(o){if(typeof o==='object'){for(i=0;i<N.length;i++){v=ok(N[i],o[N[i]]);if(v){d[N[i]]=v;}}}}}catch(x){}if(!d.gclid){try{v=ok('gclid',S.getItem('ligare_gclid'));if(v){d.gclid=v;}}catch(x){}}}for(i=0;i<N.length;i++){e=f.querySelector('input[name="ligare_ad_'+N[i]+'"]');if(e){if(d[N[i]]){e.value=d[N[i]];}}}e=f.querySelector('input[name="ligare_gclid"]');if(e){if(d.gclid){e.value=d.gclid;}}}catch(x){}})(document.currentScript?document.currentScript.closest('form'):null);</script>
+					<script>(function(f){if(!f){return;}var s=function(){var j=f.querySelector('input[name="ligare_js"]');if(j){j.value='1';}};['focusin','pointerdown','keydown','touchstart'].forEach(function(e){f.addEventListener(e,s,{once:true});});try{<?php echo self::ad_keep_js(); // 固定の文字だけ（外から来た値は入れない） ?>var d=LG.keep(),e,i,v;if(!LG.kept){if(!LG.hit){if(!d.gclid){try{v=LG.ok('gclid',LG.S?LG.S.getItem('ligare_gclid'):'');if(v){d.gclid=v;}}catch(x){}}}}for(i=0;i<LG.N.length;i++){e=f.querySelector('input[name="ligare_ad_'+LG.N[i]+'"]');if(e){e.value=d[LG.N[i]]?d[LG.N[i]]:'';}}e=f.querySelector('input[name="ligare_gclid"]');if(e){e.value=d.gclid?d.gclid:'';}}catch(x){}})(document.currentScript?document.currentScript.closest('form'):null);</script>
 				</form>
 			<?php endif; ?>
 		</div>
@@ -751,12 +860,22 @@ JS;
 
 	/* ---------- 社内システムへの送信（1.0.7） ---------- */
 
+	/* 鍵: wp-config.php に書いてあればそれだけを使う（短ければ送らない）。無ければ管理画面で入れた鍵（1.0.8） */
 	private static function pm_secret() {
-		if ( ! defined( 'LIGARE_PM_INQUIRY_SECRET' ) ) {
-			return '';
+		if ( defined( 'LIGARE_PM_INQUIRY_SECRET' ) ) {
+			$s = trim( (string) LIGARE_PM_INQUIRY_SECRET );
+			return strlen( $s ) >= 32 ? $s : '';
 		}
-		$s = trim( (string) LIGARE_PM_INQUIRY_SECRET );
-		return strlen( $s ) >= 32 ? $s : '';
+		$s = trim( (string) get_option( self::PM_SECRET_OPTION, '' ) );
+		return 1 === preg_match( self::PM_SECRET_RE, $s ) ? $s : '';
+	}
+
+	/* 鍵がどこから来ているか（値は返さない）: config / config_invalid / option / none */
+	private static function pm_secret_source() {
+		if ( defined( 'LIGARE_PM_INQUIRY_SECRET' ) ) {
+			return '' !== self::pm_secret() ? 'config' : 'config_invalid';
+		}
+		return '' !== self::pm_secret() ? 'option' : 'none';
 	}
 
 	private static function pm_url() {
