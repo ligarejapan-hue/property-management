@@ -3,12 +3,15 @@
 /**
  * 謄本 一括取得(PR-B・薄い版)の進捗画面。
  *
- * ⚠**画面駆動の分割実行**: この画面が開いている間、pending 項目を1件ずつ process-next で
+ * ⚠**画面駆動の分割実行**: このタブを開いている間、pending 項目を1件ずつ process-next で
  *   処理していく(サーバー常駐の無人実行はしない)。1件終わるたびに進捗を更新する。
+ *   画面の動きの改善 M62(2026-12-24): 進める役は全画面の枠(registry-bulk-dock)へ移した=ほかの画面へ
+ *   移っても続き、右下の小窓に出る。進め方・止まる条件は前と同じ(lib/registry-fetch/bulk/runner.ts)。
  * ⚠課金済みで失敗した項目が出たらジョブは一時停止する(マイページ確認を促し、再開/中止を選ぶ)。
  * ⚠中止は「節目で止まる」= 実行中の1件は最後まで進み、以降は掴まれない。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSession } from "next-auth/react";
 import { PageHeader } from "@/components/ui/page-header";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { useDoneTitle } from "@/hooks/use-done-title";
@@ -16,12 +19,11 @@ import { Button } from "@/components/ui/button";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  fetchRegistryFetchJob,
-  processNextRegistryFetchItem,
-  cancelRegistryFetchJob,
   resumeRegistryFetchJob,
   type RegistryFetchJobProgress,
 } from "@/lib/api-client";
+import { bulkRunner } from "@/lib/registry-fetch/bulk/runner-instance";
+import { isRunnableStatus, pausedMessage } from "@/lib/registry-fetch/bulk/runner";
 // ⚠理由のラベルはサーバ(作成を断る文言)と共有する=定義元は1つ。
 import { BULK_SKIP_REASON_LABEL } from "@/lib/registry-fetch/bulk/skip-reasons";
 import {
@@ -29,153 +31,89 @@ import {
   RegistryMonthlyUsageLine,
 } from "@/components/properties/registry-monthly-usage";
 
-// rate_limited(順番待ち)の**フォールバック**待ち。通常はサーバーが返す retryAfterMs を使う。
-// 未指定時のみこの保守的既定(サーバーの既定最小間隔 60秒に合わせる)を使う。
-const RATE_LIMIT_WAIT_MS = 61_000;
-// busy(他タブ等が実行中)で待つ間隔。
-const BUSY_WAIT_MS = 4_000;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export default function RegistryBulkFetchProgressPage() {
   const params = useParams<{ jobId: string }>();
   const jobId = params.jobId;
   const router = useRouter();
 
-  const [progress, setProgress] = useState<RegistryFetchJobProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
+  const { data: session, status: sessionStatus } = useSession();
+  const userId =
+    sessionStatus === "authenticated" ? ((session?.user as { id?: string } | undefined)?.id ?? null) : null;
+  // 進め役(M62)。このジョブを見ているときだけ、その状態を使う。
+  const runnerState = useSyncExternalStore(bulkRunner.subscribe, bulkRunner.getState, () => null);
+  const mine = runnerState && runnerState.jobId === jobId && runnerState.userId === userId ? runnerState : null;
+  // ほかのジョブを進めている間に、このジョブ(終わったものなど)を見たときの値。
+  const [localProgress, setLocalProgress] = useState<RegistryFetchJobProgress | null>(null);
+  const progress = mine?.progress ?? (localProgress?.jobId === jobId ? localProgress : null);
+  const running = mine?.running ?? false;
+  const notice = mine?.notice ?? null;
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error = localError ?? mine?.error ?? null;
   // 画面の動きの改善 P1b(M45): 取得が終わったらタブの題名を「（完了）…」に(表示だけ・進め方には触らない)
   useDoneTitle(
     progress?.status === "pending" || progress?.status === "processing",
     progress?.status === "completed",
   );
   // 月の上限(2026-10-29)。今月の利用額を出す。1件終わるたびに取り直す(取得中の表示用)。
-  const [usageReload, setUsageReload] = useState(0);
-  const monthlyUsage = useRegistryMonthlyUsage(true, usageReload);
+  const monthlyUsage = useRegistryMonthlyUsage(true, mine?.tick ?? 0);
 
-  // ループの多重起動防止 + アンマウント/中止で停止させる制御。
-  const loopActiveRef = useRef(false);
-  const stopRef = useRef(false);
-
-  const reload = useCallback(async () => {
-    const p = await fetchRegistryFetchJob(jobId);
-    setProgress(p);
-    return p;
+  // 開いたとき: 進め役がこのジョブを回していなければ、状態を取り直して runnable なら進める。
+  //   ⚠この画面を離れても止めない(M62)。止まるのはタブを閉じる・ログアウト・中止・一時停止のとき。
+  // 今この画面が見ているジョブ(再開を待つ間に別のジョブへ移ったら始めない・@codex #906 P2)。
+  const viewingRef = useRef<string | null>(null);
+  useEffect(() => {
+    viewingRef.current = jobId;
+    return () => {
+      viewingRef.current = null;
+    };
   }, [jobId]);
 
-  // pending を1件ずつ処理するループ。runnable な間だけ回る。
-  const runLoop = useCallback(async () => {
-    if (loopActiveRef.current) return;
-    loopActiveRef.current = true;
-    stopRef.current = false;
-    setRunning(true);
-    setError(null);
-    try {
-      // eslint-disable-next-line no-constant-condition
-      while (!stopRef.current) {
-        let res;
-        try {
-          res = await processNextRegistryFetchItem(jobId);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "処理に失敗しました");
-          break;
-        }
-        // ⚠進捗表示の更新失敗は**致命的にしない**(@codex #361 P2)。処理の判断は res で
-        // 行うため、progress GET が一時的に失敗してもループを止めない(次の反復で更新される)。
-        // ここを try で囲まないと、await していない runLoop の reject が握られず、ジョブが
-        // runnable のまま画面だけ止まる。
-        try {
-          await reload();
-        } catch {
-          // 表示更新のみの失敗=無視して処理を継続。
-        }
-        setUsageReload((n) => n + 1);
-
-        if (res.outcome === "drained") {
-          setNotice("すべての項目の処理が終わりました。");
-          break;
-        }
-        if (res.outcome === "paused") {
-          setNotice(pausedMessage(res.errorCode ?? null));
-          break;
-        }
-        if (res.outcome === "cancelled") {
-          break;
-        }
-        if (res.outcome === "rate_limited") {
-          // まだ順番待ち。⚠**サーバーが返す実効間隔**で待つ(固定値で待って何度も
-          // rate_limited になるのを避ける・@codex #361 P2)。未指定なら保守的な既定。
-          setNotice("取得の間隔調整のため待機しています…");
-          await sleep(res.retryAfterMs ?? RATE_LIMIT_WAIT_MS);
-          continue;
-        }
-        if (res.outcome === "busy") {
-          // 別の実行が進行中。少し待って再確認。
-          await sleep(BUSY_WAIT_MS);
-          continue;
-        }
-        // processed / skipped: 次の項目へ。⚠ここで morePending を見て break しない
-        // (@codex #361 P2)。最後の1件の後にもう一度 process-next を呼ぶことで drained 経路が
-        // ジョブを completed にする。早く抜けると 100% のまま「取得中…」で止まって見える。
-        // 残りが無ければ次の反復が drained を返してループが正常終了する。
-      }
-    } finally {
-      loopActiveRef.current = false;
-      setRunning(false);
-      // 最終状態を確実に表示に反映する(ループ中の更新が失敗していても最後に取り直す)。
-      try {
-        await reload();
-      } catch {
-        // ここも失敗したら表示は据え置き(利用者は再読み込みで更新できる)。
-      }
-    }
-  }, [jobId, reload]);
-
-  // 初回ロード → runnable なら自動でループ開始。
   useEffect(() => {
+    if (!userId) return;
     let mounted = true;
     (async () => {
+      const cur = bulkRunner.getState();
+      if (cur && cur.jobId === jobId && cur.userId === userId && cur.running) return;
       try {
-        const p = await reload();
+        const p = await bulkRunner.refresh(jobId, userId);
+        // ⚠もう別の画面へ移っていたら始めない(遅れて届いた古いジョブの値で、今進めているジョブを替えない・@codex #906 P2)。
         if (!mounted) return;
-        if (p.status === "pending" || p.status === "processing") {
-          void runLoop();
-        }
+        setLocalProgress(p);
+        // runnable なら進める(ほかのジョブを進めていたら、そちらはこのジョブに替わる=前と同じ)。
+        if (isRunnableStatus(p.status)) bulkRunner.start(jobId, userId, p);
       } catch (err) {
-        if (mounted) {
-          setError(err instanceof Error ? err.message : "ジョブの読み込みに失敗しました");
-        }
+        if (mounted) setLocalError(err instanceof Error ? err.message : "ジョブの読み込みに失敗しました");
       }
     })();
     return () => {
       mounted = false;
-      stopRef.current = true; // アンマウントでループ停止
     };
-  }, [reload, runLoop]);
+  }, [jobId, userId]);
 
   const handleCancel = async () => {
-    stopRef.current = true;
+    setLocalError(null);
     try {
-      await cancelRegistryFetchJob(jobId);
-      await reload();
-      setNotice("中止しました（実行中の1件は最後まで進みます）。");
+      await bulkRunner.cancel(jobId);
+      // ほかのジョブを進めている間に見ているジョブを止めたときも、この画面の値を取り直す(@codex #906 P2)。
+      setLocalProgress(await bulkRunner.refresh(jobId, userId ?? ""));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "中止に失敗しました");
+      setLocalError(err instanceof Error ? err.message : "中止に失敗しました");
     }
   };
 
   const handleResume = async () => {
+    if (!userId) return;
+    setLocalError(null);
     try {
       await resumeRegistryFetchJob(jobId);
-      setNotice(null);
-      await reload();
-      void runLoop();
+      // 再開したあとの値を取り直してから始める(一時停止の表示のまま進めない・@codex #906 P2)。
+      const p = await bulkRunner.refresh(jobId, userId);
+      // ⚠待つ間に画面を離れた・別のジョブへ移った → 始めない(今進めている取得を替えない)。
+      if (viewingRef.current !== jobId) return;
+      setLocalProgress(p);
+      bulkRunner.start(jobId, userId, p);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "再開に失敗しました");
+      setLocalError(err instanceof Error ? err.message : "再開に失敗しました");
     }
   };
 
@@ -225,6 +163,12 @@ export default function RegistryBulkFetchProgressPage() {
           caption={`${pct}%・${statusText[progress.status] ?? progress.status}`}
         />
       </div>
+
+      {(progress.status === "processing" || progress.status === "pending") && (
+        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          このタブを開いている間は、ほかの画面へ移っても取得が続きます（右下に小窓で出ます）。タブを閉じると止まり、この画面を開き直すと続きから進みます。
+        </p>
+      )}
 
       {/* 月の上限(2026-10-29)。上限で止まったときは下の一時停止の帯に理由が出る。 */}
       <div className="mt-3">
@@ -291,30 +235,6 @@ export default function RegistryBulkFetchProgressPage() {
       )}
     </div>
   );
-}
-
-/** 一時停止の理由に応じた案内文。 */
-function pausedMessage(reason: string | null): string {
-  switch (reason) {
-    case "auth_failed":
-      return "ログイン情報が受け付けられませんでした。謄本取得の設定を確認してから再開してください。";
-    case "service_hours":
-    case "service_unavailable":
-      return "登記情報サービスの利用時間外か、一時的に利用できません。時間をおいてから再開してください。";
-    // 月の上限(2026-10-29 発注者決定=5万円/月)。取れた分はそのまま・残りは pending のまま。
-    case "monthly_cap_reached":
-      return "月の上限（5万円）に達したため、残りは取得せずに一時停止しました（課金していません）。取れた分はそのまま残っています。来月1日以降に「残りの取得を再開する」で続けられます。";
-    case "monthly_cap_unavailable":
-      return "今月の有料取得額を確認できなかったため、一時停止しました（課金していません）。時間をおいてから再開してください。";
-    case "provider_unavailable":
-      return "謄本の有料取得が現在利用できません（設定が無効化された可能性があります）。管理者に確認してから再開してください。";
-    case "charged_but_failed":
-    case "already_charged_unverified":
-    case "finalize_failed":
-      return "課金済み（または課金された可能性がある）で確認が必要な項目があるため一時停止しています。法務局のマイページで取得状況を確認のうえ、再開してください。";
-    default:
-      return "処理を一時停止しました。状況を確認してから再開してください。";
-  }
 }
 
 function Tile({

@@ -4,6 +4,7 @@ import { IdleSessionGuard } from "@/components/auth/idle-session-guard";
 import { NoticeProvider } from "@/components/notifications/notice-provider";
 import { SummaryPoller } from "@/components/notifications/summary-poller";
 import { AppearanceSync } from "@/components/theme/appearance-sync";
+import { RegistryBulkDock } from "@/components/registry-fetch/registry-bulk-dock";
 
 export default function DashboardRouteLayout({
   children,
@@ -22,6 +23,8 @@ export default function DashboardRouteLayout({
         {/* 見た目の設定: ログイン画面から入ったとき・別の人が入ったときに、その人の色・文字サイズを反映する。 */}
         <AppearanceSync />
         <DashboardLayout>{children}</DashboardLayout>
+        {/* 画面の動きの改善 M62: 謄本の一括取得を、ほかの画面へ移っても進めて右下に出す。 */}
+        <RegistryBulkDock />
       </NoticeProvider>
     </SessionProvider>
   );

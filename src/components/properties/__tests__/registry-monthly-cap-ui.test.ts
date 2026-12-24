@@ -72,9 +72,12 @@ describe("一括取得", () => {
   });
 
   it("進捗画面: 上限で止まったときの案内と、今月の利用額", () => {
-    expect(PROGRESS).toContain('case "monthly_cap_reached":');
-    expect(PROGRESS).toContain("月の上限（5万円）に達したため");
-    expect(PROGRESS).toContain('case "monthly_cap_unavailable":');
+    // 案内文は進め役(M62・runner.ts)に移した=画面と右下の小窓で同じ文。
+    const RUNNER = readFileSync(join(process.cwd(), "src/lib/registry-fetch/bulk/runner.ts"), "utf8");
+    expect(PROGRESS).toContain("pausedMessage(progress.pausedReason)");
+    expect(RUNNER).toContain('case "monthly_cap_reached":');
+    expect(RUNNER).toContain("月の上限（5万円）に達したため");
+    expect(RUNNER).toContain('case "monthly_cap_unavailable":');
     expect(PROGRESS).toContain("<RegistryMonthlyUsageLine");
   });
 });
