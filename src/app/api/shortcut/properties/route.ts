@@ -1,9 +1,11 @@
 /**
  * iPhone のショートカット用: 物件の一覧(2026-12-25 発注者)。
- * GET  Authorization: Bearer <API トークン>
+ * GET  Authorization: Bearer <API トークン>   ?q=探す言葉(任意)
  *   → { data: [{ id, title, town }], menu: { 名前: 物件の id } }
  *
  * - トークンの持ち主が見られる物件のうち、最近更新した50件(アーカイブ中は出さない)。
+ * - q があれば、住所・建物名・部屋番号のどれかに q を含む物件だけ(2026-12-25 発注者「検索窓にしたら？」)。
+ *   1件も無ければ menu に「合う物件はありません」の1行だけ(値は空=送るときに止まる)。
  * - 住所は町名まで(番地・号は出さない)。所有者などの個人の情報は返さない。
  * - ⚠ログインの cookie では入れない道(門番の PUBLIC_EXACT_PATHS)。必ずトークンで確かめる。
  */
@@ -13,7 +15,14 @@ import { ApiError, apiResponse, getUserPermissions, handleApiError } from "@/lib
 import { hasPermission } from "@/lib/permissions";
 import { resolveApiTokenSession } from "@/lib/api-token/server";
 import { propertyVisibilityScopeWhere } from "@/lib/property-list-query";
-import { SHORTCUT_PROPERTY_LIMIT, shortcutPropertyMenu, toShortcutPropertyItems } from "@/lib/rooms/shortcut";
+import {
+  SHORTCUT_PROPERTY_LIMIT,
+  normalizeShortcutSearch,
+  shortcutNoMatchLabel,
+  shortcutPropertyMenu,
+  shortcutSearchWhere,
+  toShortcutPropertyItems,
+} from "@/lib/rooms/shortcut";
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,14 +32,17 @@ export async function GET(request: NextRequest) {
       throw new ApiError(403, "物件を見る権限がありません", "FORBIDDEN");
     }
     const scope = propertyVisibilityScopeWhere(session);
+    const q = normalizeShortcutSearch(request.nextUrl.searchParams.get("q"));
+    const and = [...(scope ? [scope] : []), ...(q ? [shortcutSearchWhere(q)] : [])];
     const rows = await prisma.property.findMany({
-      where: { isArchived: false, ...(scope ? { AND: [scope] } : {}) },
+      where: { isArchived: false, ...(and.length > 0 ? { AND: and } : {}) },
       select: { id: true, address: true, buildingName: true, roomNo: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: SHORTCUT_PROPERTY_LIMIT,
     });
     const items = toShortcutPropertyItems(rows);
-    const res = apiResponse({ data: items, menu: shortcutPropertyMenu(items) });
+    const menu = q && items.length === 0 ? { [shortcutNoMatchLabel(q)]: "" } : shortcutPropertyMenu(items);
+    const res = apiResponse({ data: items, menu });
     res.headers.set("Cache-Control", "no-store");
     return res;
   } catch (error) {
