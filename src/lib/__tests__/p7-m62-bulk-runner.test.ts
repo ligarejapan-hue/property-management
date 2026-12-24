@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createBulkRunner, isRunnableStatus, pausedMessage, type ProcessNextLike } from "../registry-fetch/bulk/runner";
 import type { RegistryFetchJobProgress } from "../api-client";
+import { dockStatusText } from "@/components/registry-fetch/registry-bulk-dock";
 
 // 画面の動きの改善 M62(2026-12-24): 謄本の一括取得を、ほかの画面へ移っても進め、右下の小窓に出す。
 
@@ -170,6 +171,26 @@ describe("進め役(runner)", () => {
     await flush();
     expect(s.processNext).toHaveBeenCalledTimes(2);
     expect(s.runner.getState()!.progress?.status).toBe("completed");
+  });
+
+  it("読み直しの続きの取得が失敗しても、待つ間に始めた別のジョブの控えを消さない(@codex #906 P2)", async () => {
+    const s = setup([]);
+    s.processNext.mockImplementation(() => new Promise(() => {}));
+    s.store.v = JSON.stringify({ jobId: "A", userId: "U" });
+    s.runner.stopIfNotUser("U");
+    let fail: () => void = () => {};
+    s.fetchJob.mockImplementationOnce(() => new Promise((_res, rej) => (fail = () => rej(new Error("net")))));
+    const pending = s.runner.restore("U");
+    s.runner.start("B", "U");
+    fail();
+    await pending;
+    expect(s.store.v).toBe(JSON.stringify({ jobId: "B", userId: "U" }));
+  });
+
+  it("小窓: 進め役が失敗で止まったら「取得中」と出さない", () => {
+    expect(dockStatusText("processing", false, "処理に失敗しました")).toBe("止まりました（画面を開くと続きから進みます）");
+    expect(dockStatusText("processing", true, null)).toBe("取得中…");
+    expect(dockStatusText("paused", false, null)).toBe("一時停止（マイページを確認してください）");
   });
 
   it("控えが別の人・終わったジョブ・壊れた値なら進めず、控えを消す", async () => {

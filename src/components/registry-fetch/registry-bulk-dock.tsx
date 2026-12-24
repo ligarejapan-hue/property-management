@@ -12,10 +12,12 @@ import { isRunnableStatus } from "@/lib/registry-fetch/bulk/runner";
 const serverSnapshot = () => null;
 
 /** 小窓に出す状態の一言(件数・状態だけ)。 */
-export function dockStatusText(status: string | undefined, running: boolean): string {
+export function dockStatusText(status: string | undefined, running: boolean, error: string | null = null): string {
   if (status === "paused") return "一時停止（マイページを確認してください）";
   if (status === "completed") return "取得が終わりました";
   if (status === "cancelled") return "中止しました";
+  // ⚠通信の失敗などで進め役が止まった(サーバーは pending/processing のまま)=「取得中」と出さない(@codex #906 P2)。
+  if (!running && error) return "止まりました（画面を開くと続きから進みます）";
   if (running || isRunnableStatus(status)) return "取得中…";
   return "準備中";
 }
@@ -49,7 +51,7 @@ export function RegistryBulkDock() {
   const total = c?.total ?? 0;
   const st = p?.status;
   const canCancel = isRunnableStatus(st) || st === "paused";
-  const settled = !state.running && !isRunnableStatus(st) && st !== undefined;
+  const settled = !state.running && ((!isRunnableStatus(st) && st !== undefined) || state.error !== null);
 
   return (
     <div
@@ -74,7 +76,7 @@ export function RegistryBulkDock() {
         )}
       </div>
       <div className="mt-2">
-        <ProgressRing value={finished} max={total} label="謄本の取得の進み具合" caption={dockStatusText(st, state.running)} />
+        <ProgressRing value={finished} max={total} label="謄本の取得の進み具合" caption={dockStatusText(st, state.running, state.error)} />
       </div>
       <div className="mt-2 flex items-center gap-3 text-xs">
         <Link href={pageHref} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">

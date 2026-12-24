@@ -282,7 +282,8 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
           deps.storage?.clear();
         }
       } catch {
-        deps.storage?.clear();
+        // ⚠取れなかっただけ(通信など)なら控えは残す=次に読み直したときにまた試す。
+        //   待つ間にほかのジョブを始めていたら、その控えを消さない(@codex #906 P2)。
       }
     },
   };
