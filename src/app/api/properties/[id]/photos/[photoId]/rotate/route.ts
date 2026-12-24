@@ -12,7 +12,7 @@ import { normalizeFileUrlsInRecord } from "@/lib/url-normalize";
 import { photoStorageKeys, storeUploadedThumbnail } from "@/lib/photo-thumbnail-server";
 import { ROTATE_CONFLICT_MESSAGE, ROTATE_SALES_SHEET_CONFLICT_MESSAGE, extensionForPhotoMime, isRotateDirection, rotationDegrees } from "@/lib/photo-rotate";
 import { replaceDocumentImageSrc } from "@/lib/sales-sheet/replace-image-src";
-import { thumbnailKeyFor } from "@/lib/photo-thumbnail-rules";
+import { isUnderOwnPhotoPrefix, thumbnailKeyFor } from "@/lib/photo-thumbnail-rules";
 import { isStorageKeyStillReferenced } from "@/lib/attachment-cleanup";
 
 const ROUTE = "POST /api/properties/[id]/photos/[photoId]/rotate";
@@ -70,6 +70,11 @@ export async function POST(
     const currentKey = storage.keyFromUrl(photo.fileUrl);
     if (typeof expected !== "string" || !currentKey || storage.keyFromUrl(expected) !== currentKey) {
       throw new ApiError(409, ROTATE_CONFLICT_MESSAGE, "CONFLICT");
+    }
+    // ⚠セキュリティ点検: 昔の「URL だけで登録する」入口では、この物件の写真の置き場の外(ほかの書類など)を指す行を
+    //   作れた。そういう行は回さない(回すと古いファイル=ほかの記録のファイルを消せてしまう・販売図面の書き換えも外のファイルに及ぶ)。
+    if (!isUnderOwnPhotoPrefix("property", id, currentKey)) {
+      throw new ApiError(422, "この写真は向きを直せません(古い方法で登録された写真です)", "VALIDATION_ERROR");
     }
     const file = formData.get("file");
     if (!file || !(file instanceof Blob)) {
@@ -151,6 +156,8 @@ export async function POST(
       try {
         // 同じファイルをほかの記録(写真・棟の写真・現地の写真・添付)がまだ指していれば残す(@codex #909 P2)。
         //   写真の登録は昔の入口で好きな URL を入れられたため、同じファイルを2つの行が指していることがある。
+        // ⚠消すのはこの物件の写真の置き場の中だけ(上の確かめと二重に守る)。
+        if (!isUnderOwnPhotoPrefix("property", id, k)) continue;
         if (await isStorageKeyStillReferenced(k)) continue;
         await storage.delete(k);
       } catch (err) {

@@ -236,6 +236,21 @@ describe("写真の向きを直す窓口", () => {
     expect(deleted).not.toContain(h.keyFromUrl(OLD));
     expect(h.audit).not.toHaveBeenCalled();
   });
+  it("写真の置き場の外(ほかの書類など)を指す古い登録の写真は回さない=何も置かず何も消さない", async () => {
+    for (const foreign of [
+      "/uploads/deals/d1/documents/contract.pdf",
+      `/uploads/properties/other-${PROP}/photos/1-a.jpg`,
+      `/uploads/properties/${PROP}/attachments/1-a.jpg`,
+      `/uploads/properties/${PROP}/photos/../attachments/x.jpg`,
+    ]) {
+      h.state.photo = { ...h.state.photo!, fileUrl: foreign, thumbnailUrl: null };
+      const res = await POST(req({ direction: "right", expectedFileUrl: foreign, file: jpeg() }), params);
+      expect(res.status).toBe(422);
+    }
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(h.updateMany).not.toHaveBeenCalled();
+    expect(h.del).not.toHaveBeenCalled();
+  });
   it("古いファイルをほかの記録がまだ指していれば消さない(使っていない方だけ消す)", async () => {
     h.stillReferenced.mockImplementation(async (k: string) => k === h.keyFromUrl(OLD));
     const res = await POST(ok(), params);
