@@ -625,6 +625,20 @@ export async function POST(
         WHERE p.id = ${id}::uuid
         FOR UPDATE OF b`;
 
+      // 画面の動きの改善 M61(@codex #909 P2): 図面に入れる写真は鍵を取る前に読んでいる。その間に写真の向きを
+      //   直す(ファイルが新しくなり古いファイルは消える)・写真を消すと、消えたファイルを指す図面ができてしまう。
+      //   写真の向きを直す処理も同じ物件行の鍵を取るので、鍵の下でもう一度確かめ、変わっていたら作るのを取りやめる。
+      if (photos.length > 0) {
+        const storage = getStorage();
+        const currentRows = await tx.propertyPhoto.findMany({ where: { propertyId: id }, select: { fileUrl: true } });
+        const currentKeys = new Set(
+          currentRows.map((r) => storage.keyFromUrl(toCanonicalUploadsSrc(r.fileUrl) ?? r.fileUrl)).filter((k): k is string => !!k),
+        );
+        if (photos.some((ph) => !currentKeys.has(storage.keyFromUrl(ph.fileUrl) ?? ""))) {
+          throw new ApiError(409, "物件の写真がちょうどほかで変わりました。もう一度作ってください。", "CONFLICT");
+        }
+      }
+
       const created = await createDesign(
         { propertyId: id, document, userId: session.id, templateId },
         tx,
