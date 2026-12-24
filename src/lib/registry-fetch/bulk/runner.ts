@@ -85,6 +85,10 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
   let stopFlag = false;
   // ループごとの番号(止めてすぐ別のジョブを始めたとき、古いループの書き込みを捨てる)。
   let generation = 0;
+  // 今ログインしている人(stopIfNotUser で受け取る)。restore の途中で替わったら続けない。
+  let currentUser: string | null = null;
+  // restore の途中で人が替わったかを見る番号。
+  let restoreToken = 0;
   const listeners = new Set<() => void>();
 
   const emit = () => {
@@ -225,6 +229,12 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     },
     /** 別の人になった・ログアウトした: 止めて、持っている数も消す。 */
     stopIfNotUser(userId: string | null): void {
+      if (userId !== currentUser) {
+        // ⚠まだ何も進めていなくても、読み直しの続き(restore の途中)を無効にする(@codex #906 P2)。
+        //   (進めているループの番号 generation は触らない=同じ人で始めたばかりの取得を止めない)
+        currentUser = userId;
+        restoreToken += 1;
+      }
       if (!state || state.userId === userId) return;
       generation += 1;
       stopFlag = true;
@@ -258,9 +268,11 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
         return;
       }
       const jobId = saved.jobId;
+      const token = restoreToken;
       try {
         const p = await deps.fetchJob(jobId);
-        if (state) return;
+        // ⚠待っている間に人が替わった・ほかで始めた → 何もしない。
+        if (state || token !== restoreToken || currentUser !== userId) return;
         if (isRunnableStatus(p.status)) {
           start(jobId, userId);
           patch(generation, { progress: p });

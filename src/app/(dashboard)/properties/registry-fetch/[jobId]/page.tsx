@@ -67,7 +67,9 @@ export default function RegistryBulkFetchProgressPage() {
       if (cur && cur.jobId === jobId && cur.userId === userId && cur.running) return;
       try {
         const p = await bulkRunner.refresh(jobId, userId);
-        if (mounted) setLocalProgress(p);
+        // ⚠もう別の画面へ移っていたら始めない(遅れて届いた古いジョブの値で、今進めているジョブを替えない・@codex #906 P2)。
+        if (!mounted) return;
+        setLocalProgress(p);
         // runnable なら進める(ほかのジョブを進めていたら、そちらはこのジョブに替わる=前と同じ)。
         if (isRunnableStatus(p.status)) bulkRunner.start(jobId, userId);
       } catch (err) {
@@ -83,6 +85,8 @@ export default function RegistryBulkFetchProgressPage() {
     setLocalError(null);
     try {
       await bulkRunner.cancel(jobId);
+      // ほかのジョブを進めている間に見ているジョブを止めたときも、この画面の値を取り直す(@codex #906 P2)。
+      setLocalProgress(await bulkRunner.refresh(jobId, userId ?? ""));
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "中止に失敗しました");
     }

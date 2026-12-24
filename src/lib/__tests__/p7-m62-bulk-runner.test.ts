@@ -126,9 +126,34 @@ describe("進め役(runner)", () => {
   it("同じタブで読み直したら、控えてあった同じ人の runnable なジョブを続きから進める", async () => {
     const s = setup(["processed", "drained"]);
     s.store.v = JSON.stringify({ jobId: "J", userId: "U" });
+    s.runner.stopIfNotUser("U"); // 小窓はログインしている人を先に知らせる
     await s.runner.restore("U");
     await flush();
     expect(s.processNext).toHaveBeenCalledTimes(2);
+  });
+
+  it("⚠読み直しの続きを待っている間に人が替わったら、前の人のジョブを始めない(@codex #906 P2)", async () => {
+    const s = setup(["processed", "drained"]);
+    s.store.v = JSON.stringify({ jobId: "J", userId: "U" });
+    s.runner.stopIfNotUser("U");
+    let release: () => void = () => {};
+    s.fetchJob.mockImplementationOnce(() => new Promise((res) => (release = () => res(prog("processing")))));
+    const pending = s.runner.restore("U");
+    s.runner.stopIfNotUser("OTHER");
+    release();
+    await pending;
+    await flush();
+    expect(s.runner.getState()).toBeNull();
+    expect(s.processNext).not.toHaveBeenCalled();
+  });
+
+  it("ログインしている人を知らせても、同じ人で始めたばかりの取得は止めない", async () => {
+    const s = setup(["processed", "drained"]);
+    s.runner.start("J", "U");
+    s.runner.stopIfNotUser("U");
+    await flush();
+    expect(s.processNext).toHaveBeenCalledTimes(2);
+    expect(s.runner.getState()!.progress?.status).toBe("completed");
   });
 
   it("控えが別の人・終わったジョブ・壊れた値なら進めず、控えを消す", async () => {
@@ -140,6 +165,7 @@ describe("進め役(runner)", () => {
     const b = setup([]);
     b.setStatus("paused");
     b.store.v = JSON.stringify({ jobId: "J", userId: "U" });
+    b.runner.stopIfNotUser("U");
     await b.runner.restore("U");
     expect(b.processNext).not.toHaveBeenCalled();
     expect(b.store.v).toBeNull();
@@ -176,6 +202,10 @@ describe("画面のつなぎ", () => {
   });
   it("進み具合の画面は、離れても止めない(進め役に任せる)。再開は画面の「残りの取得を再開する」だけ", () => {
     const page = code("src/app/(dashboard)/properties/registry-fetch/[jobId]/page.tsx");
+    // ⚠遅れて届いた古いジョブの値で、今進めているジョブを替えない(@codex #906 P2)
+    expect(page).toMatch(/const p = await bulkRunner\.refresh\(jobId, userId\);[\s\S]{0,120}if \(!mounted\) return;\s*setLocalProgress\(p\);\s*[\s\S]{0,80}if \(isRunnableStatus\(p\.status\)\) bulkRunner\.start\(jobId, userId\);/);
+    // 見ているだけのジョブを止めたら、その画面の値も取り直す(@codex #906 P2)
+    expect(page).toMatch(/await bulkRunner\.cancel\(jobId\);\s*\/\/[^\n]*\n\s*setLocalProgress\(await bulkRunner\.refresh\(jobId, userId \?\? ""\)\);/);
     expect(page).not.toContain("stopRef");
     expect(page).toContain("await resumeRegistryFetchJob(jobId);\n      bulkRunner.start(jobId, userId);");
     expect(page).toContain("このタブを開いている間は、ほかの画面へ移っても取得が続きます");
