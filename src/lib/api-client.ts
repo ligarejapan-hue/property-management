@@ -42,6 +42,7 @@ import type { DropTarget } from "./import-drop/detect";
 import type { CatalogSearchItem } from "@/lib/mansion-catalog/search";
 import type { FollowupView } from "@/lib/lead-followup/view";
 import { appendPhotoThumbnail } from "@/lib/photo-thumbnail";
+import { extensionForPhotoMime, rotatePhotoBlob, type RotateDirection } from "@/lib/photo-rotate";
 import { prepareHeifPhotoForUpload } from "@/lib/field-survey-photo-prepare";
 
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
@@ -3349,6 +3350,33 @@ export async function updatePhoto(
       body: JSON.stringify(data),
     },
   );
+}
+
+// ---------- 写真の向きを直す(画面の動きの改善 M61・2026-12-24) ----------
+
+/**
+ * 写真を90度回して保存し直す。ブラウザで元の写真を読み、回したファイルと一覧用の小さな写真を作って送る。
+ * expectedFileUrl=回す前のファイル(その間にほかで変わっていたら 409)。返すのは差し替えたあとの写真の行。
+ */
+export async function rotatePhoto(
+  propertyId: string,
+  photoId: string,
+  args: { fileUrl: string; direction: RotateDirection },
+): Promise<{ data: { id: string; fileUrl: string; thumbnailUrl: string | null; fileSize: number; mimeType: string } | null }> {
+  const src = await fetch(args.fileUrl, { cache: "no-store" });
+  if (!src.ok) throw new Error("写真を読み込めませんでした");
+  const rotated = await rotatePhotoBlob(await src.blob(), args.direction);
+  const formData = new FormData();
+  formData.append("direction", args.direction);
+  formData.append("expectedFileUrl", args.fileUrl);
+  formData.append("file", rotated, `photo.${extensionForPhotoMime(rotated.type)}`);
+  await appendPhotoThumbnail(formData, rotated);
+  const res = await fetch(`/api/properties/${encodeURIComponent(propertyId)}/photos/${encodeURIComponent(photoId)}/rotate`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return res.json();
 }
 
 // ---------- 写真のまとめてダウンロード・共有リンク(2026-12-09) ----------

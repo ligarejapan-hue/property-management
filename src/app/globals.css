@@ -170,6 +170,7 @@
   --pm-dur-totop: 180ms;
   --pm-dur-tab: 220ms;
   --pm-dur-ring: 200ms;
+  --pm-dur-rotate: 200ms;
 }
 
 /*
@@ -856,6 +857,22 @@ body {
 @keyframes pm-bar-grow {
   from {
     transform: scaleY(0);
+  }
+}
+/*
+ * 画面の動きの改善 P7(M61): 物件の写真の向きを直している間、その向きへ90度回して見せる(photo-tab.tsx)。
+ * 保存できたら新しい写真に替わる(回していない枠)=戻る動きは出ない。失敗したら元の向きへ戻る。
+ * 視差効果を減らす人には動かさない(向きだけすぐ変わる)。
+ */
+[data-pm-rotate="right"] {
+  transform: rotate(90deg);
+}
+[data-pm-rotate="left"] {
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pm-photo-rotate {
+    transition: transform var(--pm-dur-rotate) var(--ease-out-soft);
   }
 }
 /*

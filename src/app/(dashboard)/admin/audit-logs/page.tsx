@@ -45,6 +45,7 @@ const ACTION_LABELS: Record<string, string> = {
   csv_import: "CSVインポート",
   csv_export: "CSVエクスポート",
   photo_upload: "写真アップロード",
+  photo_rotate: "写真の向きを直した",
   photo_download: "写真のまとめてダウンロード",
   photo_share_create: "写真の共有リンクを作成",
   photo_share_extend: "写真の共有リンクの期限を延長",
