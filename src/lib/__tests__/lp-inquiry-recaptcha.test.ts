@@ -249,7 +249,9 @@ describe("受け口(/lp/<公開名>/inquiry)の判定", () => {
     const all = JSON.stringify(audit.mock.calls);
     expect(all).not.toContain(TOKEN);
     expect(all).not.toContain(SECRET);
-    expect(all).not.toContain("0.1");
+    // 時刻(例 "…:10.123Z")に "0.1" がたまたま入ると落ちていたので、時刻を除いてから点数を探す。
+    const withoutTimes = all.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>");
+    expect(withoutTimes).not.toContain("0.1");
     expect(all).not.toContain("hostname");
   });
 });
