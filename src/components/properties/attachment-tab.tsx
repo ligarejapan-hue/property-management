@@ -8,6 +8,8 @@ import { afterCollapse } from "@/lib/ui/row-presence";
 import { useScreenProtection } from "@/components/screen-protection/screen-protection-provider";
 import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
+import { useNotices } from "@/components/notifications/notice-provider";
+import { announceRestored, subscribePendingDeletes } from "@/lib/ui/deferred-delete";
 import {
   Loader2,
   Paperclip,
@@ -31,6 +33,7 @@ import {
   analyzeBundlePdf,
   fetchAttachments as apiFetchAttachments,
   deleteAttachment,
+  restoreAttachment,
   saveSplitPdf,
   updateAttachmentDealScope,
   updateAttachmentKind,
@@ -243,6 +246,9 @@ export default function AttachmentTab({
   const [leavingId, setLeavingId] = useState<string | null>(null);
   // M56: 空の表示の「ファイルを入れる」は、添付を入れられる人(物件の編集)にだけ出す。サーバーも同じ権限で確かめる。
   const { permissions } = useScreenProtection();
+  const { toast } = useNotices();
+  // M36: この画面の印(タブを移って戻ったあとに「元に戻す」が押されたら、今の画面を読み直す)。
+  const originRef = useRef({});
   const canAddAttachment = permissions !== null && hasPermission(permissions, "property", "write");
   const dropZoneId = useId();
   // ファイルを入れる枠は1つ(2026-10-28 発注者決定)。謄本もまとめてある PDF も画像もここから入れる。
@@ -336,6 +342,16 @@ export default function AttachmentTab({
   useEffect(() => {
     fetchAttachmentsData();
   }, [fetchAttachmentsData]);
+
+  // M36: 前の画面(タブを移る前)で消した添付を「元に戻す」で戻した → この画面を静かに読み直す(@codex #902 P2)。
+  useEffect(
+    () =>
+      subscribePendingDeletes((key, outcome, origin) => {
+        if (origin === originRef.current || !key.startsWith("attachment:") || outcome !== "undone") return;
+        void fetchAttachmentsData({ silent: true });
+      }),
+    [fetchAttachmentsData],
+  );
 
   // 合図（refreshToken）が変わったときだけ、一覧を**静かに**読み直す。
   // ⚠初回は上の useEffect が読み込むので走らせない（二重取得を避ける）。
@@ -578,12 +594,32 @@ export default function AttachmentTab({
     }
   };
 
+  /** M36「元に戻す」: ゴミ箱から戻して静かに読み直す(管理のゴミ箱と同じ窓口・同じ権限)。 */
+  const undoDelete = async (id: string, wasRegistry: boolean) => {
+    try {
+      await restoreAttachment(propertyId, id);
+      // 押した画面がもう閉じていても、今開いている添付の一覧に知らせる。
+      announceRestored(`attachment:${id}`, originRef.current);
+      await fetchAttachmentsData({ silent: true });
+      if (wasRegistry) onRegistryMutated?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "元に戻せませんでした");
+    }
+  };
+
   const handleDelete = async (id: string) => {
     // 削除前に種別を控える(削除後は一覧から消えて判定できない)。謄本のときだけ親へ通知。
     const wasRegistry =
       attachments.find((a) => a.id === id)?.type === "registry";
     try {
       await deleteAttachment(propertyId, id);
+      // 画面の動きの改善 M36: 添付はゴミ箱に移るだけなので、5秒は「元に戻す」で今の戻す窓口から戻せる。
+      toast({
+        tone: "green",
+        icon: "check",
+        title: "ゴミ箱に移しました",
+        undo: { label: "元に戻す", onUndo: () => void undoDelete(id, wasRegistry) },
+      });
       // 画面の動きの改善 P3-3(M19): サーバーで消えたのを確かめてから縮める(先に縮めない)。縮め終わったら
       //   手元の一覧から外し、静かに読み直す(表を「読み込み中」に差し替えない・読み直しが失敗しても行は戻らない)。
       setDeleteTargetId(null);
