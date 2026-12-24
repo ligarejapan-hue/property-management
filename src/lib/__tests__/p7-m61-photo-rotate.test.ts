@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
     designUpdate: vi.fn(async () => ({ count: 1 })),
     lock: vi.fn(async () => undefined),
     audit: vi.fn(async () => undefined),
+    stillReferenced: vi.fn<(k: string) => Promise<boolean>>(async () => false),
   };
 });
 
@@ -56,6 +57,7 @@ vi.mock("@/lib/permissions", () => ({ hasPermission: () => h.state.canWrite }));
 vi.mock("@/lib/property-access", () => ({ canAccessPropertyRecord: () => h.state.inScope }));
 vi.mock("@/lib/property-record-guard", () => ({ lockPropertyRecordForWrite: h.lock }));
 vi.mock("@/lib/audit", () => ({ writeAuditLog: h.audit }));
+vi.mock("@/lib/attachment-cleanup", () => ({ isStorageKeyStillReferenced: h.stillReferenced }));
 vi.mock("@/lib/storage", () => ({
   getStorage: () => ({ keyFromUrl: h.keyFromUrl, upload: h.upload, delete: h.del }),
   validateFile: (size: number) => (size > 8 * 1024 * 1024 ? "大きすぎます" : null),
@@ -115,7 +117,8 @@ beforeEach(() => {
     id: "ph1", propertyId: PROP, fileUrl: OLD, thumbnailUrl: OLD_THUMB, fileName: "IMG.jpg", mimeType: "image/jpeg",
     property: { createdBy: "u1", assignedTo: null },
   };
-  for (const f of [h.upload, h.del, h.updateMany, h.designUpdate, h.lock, h.audit]) f.mockClear();
+  for (const f of [h.upload, h.del, h.updateMany, h.designUpdate, h.lock, h.audit, h.stillReferenced]) f.mockClear();
+  h.stillReferenced.mockImplementation(async () => false);
 });
 
 describe("回し方の決まり", () => {
@@ -232,6 +235,16 @@ describe("写真の向きを直す窓口", () => {
     expect(deleted).toContain(upKey);
     expect(deleted).not.toContain(h.keyFromUrl(OLD));
     expect(h.audit).not.toHaveBeenCalled();
+  });
+  it("古いファイルをほかの記録がまだ指していれば消さない(使っていない方だけ消す)", async () => {
+    h.stillReferenced.mockImplementation(async (k: string) => k === h.keyFromUrl(OLD));
+    const res = await POST(ok(), params);
+    expect(res.status).toBe(200);
+    const deleted = h.del.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(deleted).not.toContain(h.keyFromUrl(OLD));
+    expect(deleted).toContain(h.keyFromUrl(OLD_THUMB));
+    // 確かめるのは差し替えたあと(この写真の行はもう新しいファイルを指している)。
+    expect(h.stillReferenced.mock.invocationCallOrder[0]).toBeGreaterThan(h.updateMany.mock.invocationCallOrder[0]);
   });
   it("途中でほかの人が回していたら 409・新しく置いたファイルを片付け、古いファイルは消さない", async () => {
     h.state.applied = 0;

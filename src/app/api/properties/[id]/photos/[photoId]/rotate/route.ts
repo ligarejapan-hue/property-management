@@ -13,6 +13,7 @@ import { photoStorageKeys, storeUploadedThumbnail } from "@/lib/photo-thumbnail-
 import { ROTATE_CONFLICT_MESSAGE, ROTATE_SALES_SHEET_CONFLICT_MESSAGE, extensionForPhotoMime, isRotateDirection, rotationDegrees } from "@/lib/photo-rotate";
 import { replaceDocumentImageSrc } from "@/lib/sales-sheet/replace-image-src";
 import { thumbnailKeyFor } from "@/lib/photo-thumbnail-rules";
+import { isStorageKeyStillReferenced } from "@/lib/attachment-cleanup";
 
 const ROUTE = "POST /api/properties/[id]/photos/[photoId]/rotate";
 
@@ -148,6 +149,9 @@ export async function POST(
 
     for (const k of oldKeys) {
       try {
+        // 同じファイルをほかの記録(写真・棟の写真・現地の写真・添付)がまだ指していれば残す(@codex #909 P2)。
+        //   写真の登録は昔の入口で好きな URL を入れられたため、同じファイルを2つの行が指していることがある。
+        if (await isStorageKeyStillReferenced(k)) continue;
         await storage.delete(k);
       } catch (err) {
         console.error("[photo_rotate] storage.delete failed", {
