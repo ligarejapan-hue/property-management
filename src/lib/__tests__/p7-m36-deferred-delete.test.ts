@@ -1,14 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deferDelete, isNotFoundError, type DeferredDeleteHandlers } from "../ui/deferred-delete";
+import { deferDelete, isNotFoundError, isPendingDelete, subscribePendingDeletes, type DeferredDeleteHandlers } from "../ui/deferred-delete";
 
 // 画面の動きの改善 M36(2026-12-24): 消したあと5秒は、その場で取り消せる。
 
 const code = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { shown?: boolean; fail?: unknown } = {}) {
+function setup(opts: { shown?: boolean; fail?: unknown; sameUser?: () => boolean; key?: string; origin?: unknown } = {}) {
   let handlers: DeferredDeleteHandlers | null = null;
   let pageHide: (() => void) | null = null;
   const detach = vi.fn();
@@ -32,6 +32,9 @@ function setup(opts: { shown?: boolean; fail?: unknown } = {}) {
       pageHide = fn;
       return detach;
     },
+    stillSameUser: opts.sameUser ?? (() => true),
+    key: opts.key,
+    origin: opts.origin,
   });
   return { d, run, onUndo, onDone, onFailed, detach, h: () => handlers!, hide: () => pageHide!() };
 }
@@ -95,6 +98,45 @@ describe("消したあと5秒は取り消せる(deferDelete)", () => {
     expect(isNotFoundError(new Error("x"))).toBe(false);
   });
 
+  it("消す直前に別の人に替わっていたら送らない(閉じた・タブを閉じた、のどちらでも)", async () => {
+    for (const sig of ["close", "pagehide"] as const) {
+      let same = true;
+      const s = setup({ sameUser: () => same });
+      same = false;
+      fire(s, sig);
+      await flush();
+      expect(s.run).not.toHaveBeenCalled();
+      expect(s.d.state()).toBe("undone");
+    }
+    // 小窓を出せず、すぐ消す道でも同じ
+    const n = setup({ shown: false, sameUser: () => false });
+    expect(n.run).not.toHaveBeenCalled();
+  });
+
+  it("印は画面の外で持つ: 待っている間・消えたあとは読み直しから外す。戻した・消せなかったら外して今の画面に知らせる(@codex #902 P2)", async () => {
+    const seen: Array<[string, string, unknown]> = [];
+    const off = subscribePendingDeletes((k, o, origin) => seen.push([k, o, origin]));
+    const A = {};
+    const u = setup({ key: "photo:u", origin: A });
+    expect(isPendingDelete("photo:u")).toBe(true);
+    fire(u, "undo");
+    expect(isPendingDelete("photo:u")).toBe(false);
+    const d = setup({ key: "photo:d", origin: A });
+    fire(d, "close");
+    await flush();
+    expect(isPendingDelete("photo:d")).toBe(true);
+    const f = setup({ key: "photo:f", origin: A, fail: Object.assign(new Error("x"), { status: 500 }) });
+    fire(f, "close");
+    await flush();
+    expect(isPendingDelete("photo:f")).toBe(false);
+    expect(seen).toEqual([
+      ["photo:u", "undone", A],
+      ["photo:d", "done", A],
+      ["photo:f", "failed", A],
+    ]);
+    off();
+  });
+
   // 合図の順番を総当たり: 最初の合図で決まり、あとの合図では何も変わらない。
   const SIGNALS: Signal[] = ["undo", "close", "abandon", "pagehide"];
   const perms = (xs: Signal[]): Signal[][] =>
@@ -126,6 +168,8 @@ describe("小窓の仕組み(notice-provider)", () => {
     expect(src).toMatch(/const markSwitched = \(\) => \{\s*switchedRef\.current = true;\s*abandonToastCloses\(\);/);
     expect(src).toMatch(/switchedRef\.current = true;\s*abandonToastCloses\(\);\s*commitToasts\(\[\]\);/);
     expect(src).toContain('for (const fn of fns) fn("abandoned");');
+    // 仕組みごと外れる(ログアウトなど)ときも送らない
+    expect(src).toMatch(/timers\.clear\(\);\s*\/\/[^\n]*\n\s*abandonToastCloses\(\);/);
   });
   it("出せたかを返す(仕組みの外・前の人のタブでは false=呼び出し側はすぐ消す)", () => {
     expect(src).toContain("toast: () => false,");
@@ -142,7 +186,10 @@ describe("画面のつなぎ", () => {
     ] as const) {
       const s = code(file);
       expect(s).toContain(`run: ({ keepalive }) => ${call}`);
-      expect(s).toContain("pendingDeleteIdsRef.current.has(");
+      expect(s).toMatch(/isPendingDelete\(`(photo|next_action):\$\{(p|a)\.id\}`\)/);
+      // 前の画面で押したものが戻った・消せなかったら読み直す(タブを移って戻ったとき)
+      expect(s).toMatch(/subscribePendingDeletes\(\(key, outcome, origin\) => \{\s*if \(origin === originRef\.current \|\| !key\.startsWith\("(photo|next_action):"\) \|\| outcome === "done"\) return;/);
+      expect(s).toContain("origin: originRef.current,");
       expect(s).toContain('undo: { label: "元に戻す", onUndo }, onClose');
       expect(s).not.toMatch(/await delete(Photo|NextAction)\(/);
     }

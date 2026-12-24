@@ -27,7 +27,7 @@ import {
 } from "@/lib/api-client";
 import PhotoSharePanel from "./photo-share-panel";
 import { useNotices } from "@/components/notifications/notice-provider";
-import { deferDelete } from "@/lib/ui/deferred-delete";
+import { deferDelete, isPendingDelete, subscribePendingDeletes } from "@/lib/ui/deferred-delete";
 import { batchLimitError } from "@/lib/photo-share/constants";
 import { pruneSelection, selectAllOf, selectedInOrder, toggleSelection } from "@/lib/photo-share/selection";
 import { normalizeFileUrl } from "@/lib/url-normalize";
@@ -113,8 +113,9 @@ export default function PhotoTab({
   building?: { id: string; name: string } | null;
 }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
-  // 画面の動きの改善 M36: 消したあと5秒は取り消せる。消すのを待っている写真(読み直しても出さない)。
-  const pendingDeleteIdsRef = useRef(new Set<string>());
+  // 画面の動きの改善 M36: 消したあと5秒は取り消せる。消すのを待っている写真は画面の外の印で持つ
+  //   (タブを移って戻っても出さない・@codex #902 P2)。この画面の印=自分が押したものかの見分け。
+  const originRef = useRef({});
   const { toast } = useNotices();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +152,7 @@ export default function PhotoTab({
     try {
       const json = await fetchPhotos(propertyId);
       const data = (json.data as Photo[])
-        .filter((p) => !pendingDeleteIdsRef.current.has(p.id))
+        .filter((p) => !isPendingDelete(`photo:${p.id}`))
         .sort((a, b) => a.sortOrder - b.sortOrder);
       setPhotos(data);
       // 消えた写真は選択からも外す。
@@ -166,6 +167,16 @@ export default function PhotoTab({
   useEffect(() => {
     fetchPhotosData();
   }, [fetchPhotosData]);
+
+  // 前の画面(タブを移る前)で消した写真を戻した・消せなかった → この画面に出すため読み直す。
+  useEffect(
+    () =>
+      subscribePendingDeletes((key, outcome, origin) => {
+        if (origin === originRef.current || !key.startsWith("photo:") || outcome === "done") return;
+        void fetchPhotosData();
+      }),
+    [fetchPhotosData],
+  );
 
   // ボタンクリック → 隠しファイル入力を開く
   const handleUploadClick = () => {
@@ -226,11 +237,9 @@ export default function PhotoTab({
     const index = photos.findIndex((p) => p.id === id);
     const photo = photos[index];
     if (!photo) return;
-    pendingDeleteIdsRef.current.add(id);
     setPhotos((prev) => prev.filter((p) => p.id !== id));
     setSelectedIds((prev) => pruneSelection(prev, photos.filter((p) => p.id !== id)));
     const putBack = () => {
-      pendingDeleteIdsRef.current.delete(id);
       setPhotos((prev) => {
         if (prev.some((p) => p.id === id)) return prev;
         const next = [...prev];
@@ -239,6 +248,8 @@ export default function PhotoTab({
       });
     };
     deferDelete({
+      key: `photo:${id}`,
+      origin: originRef.current,
       run: ({ keepalive }) => deletePhoto(propertyId, id, { keepalive }),
       show: ({ onUndo, onClose }) =>
         toast({ tone: "green", icon: "check", title: "写真を消しました", undo: { label: "元に戻す", onUndo }, onClose }),

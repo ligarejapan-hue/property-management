@@ -19,7 +19,7 @@ import {
 import { jstToday, nextActionDeadline } from "@/lib/notifications/reminder-schedule";
 import { Button } from "@/components/ui/button";
 import { useNotices } from "@/components/notifications/notice-provider";
-import { deferDelete } from "@/lib/ui/deferred-delete";
+import { deferDelete, isPendingDelete, subscribePendingDeletes } from "@/lib/ui/deferred-delete";
 
 /**
  * 期限切れか。時刻あり=予定日＋時刻(日本時間)を過ぎた、時刻なし=予定日が日本時間の今日より前。
@@ -51,8 +51,9 @@ export default function NextActionTab({
   propertyId: string;
 }) {
   const [actions, setActions] = useState<ActionData[]>([]);
-  // 画面の動きの改善 M36: 消したあと5秒は取り消せる。消すのを待っている項目(読み直しても出さない)。
-  const pendingDeleteIdsRef = useRef(new Set<string>());
+  // 画面の動きの改善 M36: 消したあと5秒は取り消せる。消すのを待っている項目は画面の外の印で持つ
+  //   (タブを移って戻っても出さない・@codex #902 P2)。この画面の印=自分が押したものかの見分け。
+  const originRef = useRef({});
   const { toast } = useNotices();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export default function NextActionTab({
     setError(null);
     try {
       const json = await apiFetchNextActions(propertyId, showCompleted);
-      setActions((json.data as ActionData[]).filter((a) => !pendingDeleteIdsRef.current.has(a.id)));
+      setActions((json.data as ActionData[]).filter((a) => !isPendingDelete(`next_action:${a.id}`)));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "アクション取得に失敗しました",
@@ -77,6 +78,16 @@ export default function NextActionTab({
   useEffect(() => {
     fetchActions();
   }, [fetchActions]);
+
+  // 前の画面(タブを移る前)で消した項目を戻した・消せなかった → この画面に出すため読み直す。
+  useEffect(
+    () =>
+      subscribePendingDeletes((key, outcome, origin) => {
+        if (origin === originRef.current || !key.startsWith("next_action:") || outcome === "done") return;
+        void fetchActions();
+      }),
+    [fetchActions],
+  );
 
   const toggleComplete = async (action: ActionData) => {
     try {
@@ -95,10 +106,8 @@ export default function NextActionTab({
     const index = actions.findIndex((a) => a.id === actionId);
     const action = actions[index];
     if (!action) return;
-    pendingDeleteIdsRef.current.add(actionId);
     setActions((prev) => prev.filter((a) => a.id !== actionId));
     const putBack = () => {
-      pendingDeleteIdsRef.current.delete(actionId);
       setActions((prev) => {
         if (prev.some((a) => a.id === actionId)) return prev;
         const next = [...prev];
@@ -107,6 +116,8 @@ export default function NextActionTab({
       });
     };
     deferDelete({
+      key: `next_action:${actionId}`,
+      origin: originRef.current,
       run: ({ keepalive }) => deleteNextAction(propertyId, actionId, { keepalive }),
       show: ({ onUndo, onClose }) =>
         toast({ tone: "green", icon: "check", title: "次回対応を消しました", undo: { label: "元に戻す", onUndo }, onClose }),

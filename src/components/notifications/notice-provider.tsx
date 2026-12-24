@@ -255,8 +255,10 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     return () => {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();
+      // 仕組みごと外れる(ログアウトなど)=待っている「閉じたら消す」は送らない(M36)。
+      abandonToastCloses();
     };
-  }, []);
+  }, [abandonToastCloses]);
 
   const toast = useCallback((input: ToastInput) => {
     if (switchedRef.current) return false;
