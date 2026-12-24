@@ -201,21 +201,15 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     /** このジョブを進める(同じジョブで回っていれば何もしない)。 */
     start,
     /**
-     * 表示を取り直す(進めない)。⚠ほかのジョブを進めている間は、それを止めない
-     * (終わったジョブの画面を見ただけで、進めている取得を止めない)。そのときは取った値を返すだけ。
+     * 表示を取り直す(進めない)。⚠進め役の状態は作らない・替えない(@codex #906 P2):
+     * 見ているだけのジョブ(終わった・一時停止)で状態を埋めると、ほかで進めているジョブを止めたり、
+     * 読み直しで続きから進める restore を塞いだりする。同じジョブの状態があるときだけ表示を更新する。
      */
     async refresh(jobId: string, userId: string): Promise<RegistryFetchJobProgress> {
-      if (state && loopActive && (state.jobId !== jobId || state.userId !== userId)) {
-        return deps.fetchJob(jobId);
-      }
-      if (!state || state.jobId !== jobId || state.userId !== userId) {
-        generation += 1;
-        stopFlag = true;
-        loopActive = false;
-        state = { jobId, userId, progress: null, running: false, notice: null, error: null, tick: 0 };
-        emit();
-      }
-      return reload(generation, jobId);
+      const gen = generation;
+      const p = await deps.fetchJob(jobId);
+      if (gen === generation && state && state.jobId === jobId && state.userId === userId) patch(gen, { progress: p });
+      return p;
     },
     /** 中止(今の中止の窓口)。ループは節目で止まる。 */
     async cancel(jobId: string): Promise<void> {

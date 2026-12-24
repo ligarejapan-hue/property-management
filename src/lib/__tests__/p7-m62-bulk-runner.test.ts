@@ -238,6 +238,18 @@ describe("進め役(runner)", () => {
     await flush();
   });
 
+  it("見ているだけのジョブを取り直しても進め役の状態を作らない=控えてあったジョブの続きを塞がない(@codex #906 P2)", async () => {
+    const s = setup(["processed", "drained"]);
+    s.store.v = JSON.stringify({ jobId: "A", userId: "U" });
+    s.runner.stopIfNotUser("U");
+    await s.runner.refresh("B", "U"); // 終わったジョブ B の画面を読み直した
+    expect(s.runner.getState()).toBeNull();
+    await s.runner.restore("U");
+    await flush();
+    expect(s.runner.getState()!.jobId).toBe("A");
+    expect(s.processNext).toHaveBeenCalledTimes(2);
+  });
+
   it("持つのは件数と状態だけ(物件名・住所・所有者名の欄が無い)", () => {
     const src = code("src/lib/registry-fetch/bulk/runner.ts");
     expect(src).not.toMatch(/address|ownerName|buildingName/);
