@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ToastStack, type ToastHoldReason, type ToastIcon, type ToastItem, type ToastTone, type ToastUndo } from "@/components/ui/toast-stack";
 import { toastLifeMs, updateToastHold } from "@/lib/ui/toast-life";
 import { MOTION_MS, prefersReducedMotion } from "@/lib/ui/motion";
+import type { ToastCloseReason } from "@/lib/ui/deferred-delete";
 import {
   NOTICE_SWITCH_KEY,
   addNotice,
@@ -77,11 +78,17 @@ export interface ToastInput {
    * ⚠title・body に所有者名・住所などを入れない。
    */
   undo?: ToastUndo;
+  /**
+   * 小窓が「元に戻す」以外で閉じたとき1回だけ呼ぶ(M36 消したあと5秒は取り消せる)。
+   * closed=時間切れ・×・ほかの小窓に押し出された / abandoned=このタブで別の人がログインした。
+   */
+  onClose?: (reason: ToastCloseReason) => void;
 }
 
 interface NoticeContextValue {
   notify: (input: NotifyInput) => void;
-  toast: (input: ToastInput) => void;
+  /** 出せたら true(前の人のタブ・仕組みの外では false)。 */
+  toast: (input: ToastInput) => boolean;
   /** 取り下げた知らせ(同じ tag)の OS の通知を閉じる。ベルの記録は残す。 */
   withdraw: (tag: string) => void;
   notices: Notice[];
@@ -100,7 +107,7 @@ interface NoticeContextValue {
 const noop = () => {};
 const NoticeContext = createContext<NoticeContextValue>({
   notify: noop,
-  toast: noop,
+  toast: () => false,
   withdraw: noop,
   notices: [],
   markAllRead: noop,
@@ -132,6 +139,20 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   // ⚠今の一覧は toastsRef から読む(setState の更新関数の中で副作用を起こすと、開発時に2回走る)。
   const toastsRef = useRef<ToastItem[]>([]);
+  // 小窓が閉じたときに呼ぶ(M36)。「元に戻す」を押したときは呼ばない。
+  const toastClosesRef = useRef(new Map<string, (reason: ToastCloseReason) => void>());
+  const finishToastClose = useCallback((id: string, reason: ToastCloseReason) => {
+    const fn = toastClosesRef.current.get(id);
+    if (!fn) return;
+    toastClosesRef.current.delete(id);
+    fn(reason);
+  }, []);
+  /** このタブで別の人がログインした: 待っている「閉じたら消す」は送らない(abandoned)。ref だけを触る。 */
+  const abandonToastCloses = useCallback(() => {
+    const fns = [...toastClosesRef.current.values()];
+    toastClosesRef.current.clear();
+    for (const fn of fns) fn("abandoned");
+  }, []);
   // 許可の状態はパネルを開いたときにしか描かない(サーバーとの描画差は出ない)。
   const [permission, setPermission] = useState<NotificationSupport>(() =>
     typeof window === "undefined" ? "unsupported" : notificationSupport(),
@@ -156,6 +177,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     };
     const markSwitched = () => {
       switchedRef.current = true;
+      abandonToastCloses();
       toastsRef.current = [];
       setToasts([]);
     };
@@ -187,7 +209,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
       if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("message", onSwMessage);
     };
-  }, []);
+  }, [abandonToastCloses]);
 
   // 画面の動きの改善 P1a(M02): 自動で消すトーストのタイマー(id ごと)。
   const toastTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -211,13 +233,14 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   /** 消える動きを見せてから外す(視差効果を減らす人にはすぐ外す)。 */
   const dismissToast = useCallback((id: string) => {
     clearToastTimer(id);
+    finishToastClose(id, "closed");
     if (prefersReducedMotion()) {
       removeToast(id);
       return;
     }
     commitToasts(toastsRef.current.map((t) => (t.id === id ? { ...t, leaving: true } : t)));
     setTimeout(() => removeToast(id), MOTION_MS.toastOut);
-  }, [clearToastTimer, commitToasts, removeToast]);
+  }, [clearToastTimer, commitToasts, finishToastClose, removeToast]);
   const startToastTimer = useCallback((item: Pick<ToastItem, "id" | "tone" | "undo" | "action">) => {
     const life = toastLifeMs(item);
     if (life === null) return;
@@ -236,15 +259,23 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toast = useCallback((input: ToastInput) => {
-    if (switchedRef.current) return;
-    const item: ToastItem = { id: newId(), ...input };
+    if (switchedRef.current) return false;
+    const { onClose, ...rest } = input;
+    const item: ToastItem = { id: newId(), ...rest };
+    if (onClose) toastClosesRef.current.set(item.id, onClose);
     const prev = toastsRef.current;
-    // 4つまで。押し出したもののタイマーも止める。
+    // 4つまで。押し出したもののタイマーも止める(閉じたときの知らせも出す=消したものは消す)。
     const next = [...prev.filter((t) => !t.leaving).slice(-3), item];
-    for (const t of prev) if (!next.includes(t)) clearToastTimer(t.id);
+    for (const t of prev) {
+      if (!next.includes(t)) {
+        clearToastTimer(t.id);
+        finishToastClose(t.id, "closed");
+      }
+    }
     commitToasts(next);
     startToastTimer(item);
-  }, [clearToastTimer, commitToasts, startToastTimer]);
+    return true;
+  }, [clearToastTimer, commitToasts, finishToastClose, startToastTimer]);
 
   /** マウスを乗せている・中を選んでいる間は消さない。両方が離れたら、また最初から数える。 */
   const holdToast = useCallback((id: string, reason: ToastHoldReason, hold: boolean) => {
@@ -262,6 +293,8 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     const item = toastsRef.current.find((t) => t.id === id && !t.leaving);
     if (!item?.undo) return;
     const { onUndo } = item.undo;
+    // 戻したので、閉じたときの知らせ(=消す)は出さない。
+    toastClosesRef.current.delete(id);
     // 押したら1回だけ戻す(閉じる前に二度押ししても2回は呼ばない)。
     commitToasts(toastsRef.current.map((t) => (t.id === id ? { ...t, undo: undefined } : t)));
     dismissToast(id);
@@ -277,6 +310,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     //   (@codex #462 P1)。
     if (readSwitchMark() !== switchMarkRef.current) {
       switchedRef.current = true;
+      abandonToastCloses();
       commitToasts([]);
       return;
     }
@@ -307,7 +341,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
         void showOsNotification({ gen, title: input.title, body: input.body, tag: input.tag, url: input.url });
       }
     }
-  }, [commitToasts]);
+  }, [abandonToastCloses, commitToasts]);
 
   const withdraw = useCallback((tag: string) => {
     // 後片付けを知らされたタブ(前の人のまま)からは閉じない。同じ tag の次の人の通知を

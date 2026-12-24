@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Plus,
   Check,
@@ -18,6 +18,8 @@ import {
 } from "@/lib/api-client";
 import { jstToday, nextActionDeadline } from "@/lib/notifications/reminder-schedule";
 import { Button } from "@/components/ui/button";
+import { useNotices } from "@/components/notifications/notice-provider";
+import { deferDelete } from "@/lib/ui/deferred-delete";
 
 /**
  * 期限切れか。時刻あり=予定日＋時刻(日本時間)を過ぎた、時刻なし=予定日が日本時間の今日より前。
@@ -49,6 +51,9 @@ export default function NextActionTab({
   propertyId: string;
 }) {
   const [actions, setActions] = useState<ActionData[]>([]);
+  // 画面の動きの改善 M36: 消したあと5秒は取り消せる。消すのを待っている項目(読み直しても出さない)。
+  const pendingDeleteIdsRef = useRef(new Set<string>());
+  const { toast } = useNotices();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
@@ -59,7 +64,7 @@ export default function NextActionTab({
     setError(null);
     try {
       const json = await apiFetchNextActions(propertyId, showCompleted);
-      setActions(json.data as ActionData[]);
+      setActions((json.data as ActionData[]).filter((a) => !pendingDeleteIdsRef.current.has(a.id)));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "アクション取得に失敗しました",
@@ -84,15 +89,34 @@ export default function NextActionTab({
     }
   };
 
-  const handleDeleteAction = async (actionId: string) => {
-    try {
-      await deleteNextAction(propertyId, actionId);
-      fetchActions();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "削除に失敗しました",
-      );
-    }
+  // 画面の動きの改善 M36: 押したら画面から隠し、「元に戻す」の小窓が閉じたら(5秒)本当に消す。
+  //   戻したら元の位置へ。消せなかったら戻して知らせる。タブを閉じるときはその場で消す(deferDelete)。
+  const handleDeleteAction = (actionId: string) => {
+    const index = actions.findIndex((a) => a.id === actionId);
+    const action = actions[index];
+    if (!action) return;
+    pendingDeleteIdsRef.current.add(actionId);
+    setActions((prev) => prev.filter((a) => a.id !== actionId));
+    const putBack = () => {
+      pendingDeleteIdsRef.current.delete(actionId);
+      setActions((prev) => {
+        if (prev.some((a) => a.id === actionId)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(index, next.length), 0, action);
+        return next;
+      });
+    };
+    deferDelete({
+      run: ({ keepalive }) => deleteNextAction(propertyId, actionId, { keepalive }),
+      show: ({ onUndo, onClose }) =>
+        toast({ tone: "green", icon: "check", title: "次回対応を消しました", undo: { label: "元に戻す", onUndo }, onClose }),
+      onUndo: putBack,
+      // 消えたあとも印は残す(消す前に始まった読み直しが、古い一覧で戻さないように)。
+      onFailed: (err) => {
+        putBack();
+        setError(err instanceof Error ? err.message : "削除に失敗しました");
+      },
+    });
   };
 
   if (loading) {

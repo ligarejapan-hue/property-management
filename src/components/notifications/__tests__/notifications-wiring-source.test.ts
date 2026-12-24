@@ -54,7 +54,7 @@ describe("共用 PC で前の人のまま開いていたタブ", () => {
     expect(src).toMatch(/pm-switched"\) markSwitched\(\)/);
     expect(src).toMatch(/e\.key === NOTICE_SWITCH_KEY\) markSwitched\(\)/);
     expect(src).toMatch(/const notify = useCallback\(\(input: NotifyInput\) => \{[\s\S]{0,200}if \(switchedRef\.current\) return;/);
-    expect(src).toMatch(/const toast = useCallback\(\(input: ToastInput\) => \{\s*if \(switchedRef\.current\) return;/);
+    expect(src).toMatch(/const toast = useCallback\(\(input: ToastInput\) => \{\s*if \(switchedRef\.current\) return false;/);
   });
 
   it("後片付け(clearNoticeStorage)がほかのタブへの合図を書く", () => {
@@ -80,7 +80,7 @@ describe("後片付けと書き込みが重なったとき", () => {
   it("書き込む直前に後片付けの合図を読み直し、変わっていれば書かない", () => {
     const src = read("components/notifications/notice-provider.tsx");
     expect(src).toMatch(/switchMarkRef\.current = readSwitchMark\(\);/);
-    expect(src).toMatch(/if \(readSwitchMark\(\) !== switchMarkRef\.current\) \{[\s\S]{0,80}return;\s*\}\s*if \(input\.bell !== false\)/);
+    expect(src).toMatch(/if \(readSwitchMark\(\) !== switchMarkRef\.current\) \{[\s\S]{0,120}return;\s*\}\s*if \(input\.bell !== false\)/);
     // 順番を待ったあと、書く直前にも確かめる。
     expect(src).toMatch(/withNoticeLock\(\(\) => \{\s*if \(switchedRef\.current \|\| readSwitchMark\(\) !== switchMarkRef\.current\) return;\s*saveNotices\(addNotice\(loadNotices\(/);
   });

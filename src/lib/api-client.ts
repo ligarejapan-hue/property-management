@@ -1527,13 +1527,15 @@ export async function updateNextAction(
   });
 }
 
-export async function deleteNextAction(propertyId: string, actionId: string) {
+/** keepalive=タブを閉じる途中でも送り切る(M36 消したあと5秒は取り消せる)。 */
+export async function deleteNextAction(propertyId: string, actionId: string, opts: { keepalive?: boolean } = {}) {
   if (USE_MOCK) {
     await mockDelay();
     return { message: "削除しました" };
   }
   return apiFetch(`/api/properties/${propertyId}/next-actions/${actionId}`, {
     method: "DELETE",
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 }
 
@@ -1547,6 +1549,17 @@ export async function fetchAttachments(propertyId: string) {
   return apiFetch<{ data: typeof MOCK_ATTACHMENTS }>(
     `/api/properties/${propertyId}/attachments`,
   );
+}
+
+/** ゴミ箱から戻す(管理のゴミ箱と同じ窓口・M36 の「元に戻す」)。 */
+export async function restoreAttachment(propertyId: string, attachmentId: string) {
+  if (USE_MOCK) {
+    await mockDelay();
+    return { message: "復元しました" };
+  }
+  return apiFetch(`/api/properties/${propertyId}/attachments/${attachmentId}/restore`, {
+    method: "POST",
+  });
 }
 
 export async function deleteAttachment(propertyId: string, attachmentId: string) {
@@ -3307,13 +3320,15 @@ export async function uploadPhoto(
   });
 }
 
-export async function deletePhoto(propertyId: string, photoId: string) {
+/** keepalive=タブを閉じる途中でも送り切る(M36 消したあと5秒は取り消せる)。 */
+export async function deletePhoto(propertyId: string, photoId: string, opts: { keepalive?: boolean } = {}) {
   if (USE_MOCK) {
     await mockDelay();
     return { message: "削除しました" };
   }
   return apiFetch(`/api/properties/${propertyId}/photos/${photoId}`, {
     method: "DELETE",
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 }
 
