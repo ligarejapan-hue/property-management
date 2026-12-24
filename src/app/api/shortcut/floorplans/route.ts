@@ -72,6 +72,10 @@ export async function POST(request: NextRequest) {
     }
 
     const propertyId = field(form, "propertyId").trim();
+    if (propertyId === "") {
+      // 探して1件も無かった行を選んだとき(値が空)。
+      throw new ApiError(422, "物件が選ばれていません。探す言葉を変えて、もう一度送ってください", "VALIDATION_ERROR");
+    }
     const { session } = await requireRoomPropertyFor(tokenSession, propertyId, "write");
     const nameParsed = roomNameSchema.safeParse(field(form, "roomName"));
     if (!nameParsed.success) {

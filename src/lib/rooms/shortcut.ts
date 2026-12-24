@@ -6,6 +6,7 @@
  *   名前が重なったら後ろに (2)(3)… を付けて、どれも選べるようにする。
  * - 登録の結果は、通知にそのまま出せる1行(message)も返す。
  */
+import { containsVariants } from "@/lib/notation";
 import { coarsePropertyLocation } from "@/lib/sale-dm-letter/tags";
 import { areaStringFromCents, tatamiFromCents } from "./area";
 
@@ -17,6 +18,36 @@ import { areaStringFromCents, tatamiFromCents } from "./area";
 export const SHORTCUT_FLOORPLAN_MAX_BYTES = 8 * 1024 * 1024;
 /** 一覧に出す物件の数(最近更新した順)。 */
 export const SHORTCUT_PROPERTY_LIMIT = 50;
+/** 探す言葉の長さの上限(これより長い分は切る)。 */
+export const SHORTCUT_SEARCH_MAX = 40;
+
+/**
+ * 探す言葉(?q=)を整える。前後の空白を落とし、制御文字を外し、長すぎる分は切る。空なら null(=最近の50件)。
+ */
+export function normalizeShortcutSearch(raw: string | null | undefined): string | null {
+  const s = [...(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, SHORTCUT_SEARCH_MAX).join("").trim();
+  return s === "" ? null : s;
+}
+
+/**
+ * 探す言葉に合う物件の条件(住所・建物名・部屋番号のどれかに含む)。
+ * ふつうの物件一覧の検索と同じく、ケ/ヶ・全角/半角・大文字/小文字の違いは区別しない(containsVariants)。
+ * ⚠住所は番地まで含めて探すが、返すのは町名まで(shortcutPropertyTitle)。
+ */
+export function shortcutSearchWhere(q: string): { OR: Record<string, unknown>[] } {
+  return {
+    OR: [
+      ...containsVariants("address", q, "insensitive"),
+      ...containsVariants("buildingName", q, "insensitive"),
+      ...containsVariants("roomNo", q, "insensitive"),
+    ],
+  };
+}
+
+/** 探して1件も無かったときに「リストから選択」に出す1行(選ぶと物件の番号は空=送るときに止まる)。 */
+export function shortcutNoMatchLabel(q: string): string {
+  return `「${q}」に合う物件はありません(言葉を変えて、もう一度お試しください)`;
+}
 
 export interface ShortcutPropertyRow {
   id: string;

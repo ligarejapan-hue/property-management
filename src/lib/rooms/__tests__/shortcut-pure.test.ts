@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { roomsMissingPages } from "../auto-pages";
-import { shortcutPropertyUrl, shortcutResultMessage } from "../shortcut";
+import { SHORTCUT_SEARCH_MAX, normalizeShortcutSearch, shortcutPropertyUrl, shortcutResultMessage } from "../shortcut";
 
 describe("物件の URL", () => {
   it("https の入口があれば絶対 URL・無ければ道だけ", () => {
@@ -9,6 +9,16 @@ describe("物件の URL", () => {
     expect(shortcutPropertyUrl(null, "p1")).toBe("/properties/p1?tab=rooms");
     expect(shortcutPropertyUrl("http://insecure.example.test", "p1")).toBe("/properties/p1?tab=rooms");
     expect(shortcutPropertyUrl("javascript:alert(1)", "p1")).toBe("/properties/p1?tab=rooms");
+  });
+});
+
+describe("探す言葉を整える", () => {
+  it("前後の空白・改行を落とし、空なら null・長すぎる分は切る", () => {
+    expect(normalizeShortcutSearch("  見本 ")).toBe("見本");
+    expect(normalizeShortcutSearch("見本\n")).toBe("見本");
+    expect(normalizeShortcutSearch("   ")).toBeNull();
+    expect(normalizeShortcutSearch(null)).toBeNull();
+    expect([...(normalizeShortcutSearch("あ".repeat(100)) ?? "")]).toHaveLength(SHORTCUT_SEARCH_MAX);
   });
 });
 

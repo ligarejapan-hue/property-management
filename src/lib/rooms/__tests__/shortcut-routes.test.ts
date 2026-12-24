@@ -95,10 +95,12 @@ function post(
   return { headers, formData: () => req.formData() } as unknown as Parameters<typeof floorplans.POST>[0];
 }
 
-function getReq(token: string | null = GOOD) {
+function getReq(token: string | null = GOOD, q?: string) {
   const headers = new Headers();
   if (token !== null) headers.set("authorization", `Bearer ${token}`);
-  return { headers } as unknown as Parameters<typeof properties.GET>[0];
+  const nextUrl = new URL("http://x/api/shortcut/properties");
+  if (q !== undefined) nextUrl.searchParams.set("q", q);
+  return { headers, nextUrl } as unknown as Parameters<typeof properties.GET>[0];
 }
 
 beforeEach(() => {
@@ -191,6 +193,13 @@ describe("POST /api/shortcut/floorplans(間取り図を送る)", () => {
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
+  it("物件の番号が空(探して見つからなかった行を選んだ)→ 422・何も置かない", async () => {
+    const res = await floorplans.POST(post({ propertyId: "", roomName: "LDK", file: new Blob([new Uint8Array(SAMPLE)]) }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.message).toContain("物件が選ばれていません");
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
   it("ファイルが無い・部屋名が無い → 422", async () => {
     expect((await floorplans.POST(post({ propertyId: P, roomName: "LDK" }))).status).toBe(422);
     expect((await floorplans.POST(post({ propertyId: P, roomName: "  ", file: new Blob([new Uint8Array(SAMPLE)]) }))).status).toBe(422);
@@ -244,6 +253,51 @@ describe("GET /api/shortcut/properties(物件の一覧)", () => {
     expect(args.take).toBe(50);
     expect(args.where).toMatchObject({ isArchived: false });
     expect(args.orderBy[0]).toEqual({ updatedAt: "desc" });
+  });
+
+  it("探す言葉(q)があれば、住所・建物名・部屋番号のどれかに含む物件だけ(ケ/ヶ・全角半角を区別しない)", async () => {
+    db.property.findMany.mockResolvedValue([{ id: "p1", address: "東京都品川区西五反田一丁目2番3号", buildingName: "見本マンション", roomNo: "301" }]);
+    const res = await properties.GET(getReq(GOOD, "  見本  "));
+    expect(res.status).toBe(200);
+    const where = db.property.findMany.mock.calls[0][0].where;
+    expect(where.isArchived).toBe(false);
+    const or = where.AND[0].OR as Record<string, { contains: string }>[];
+    const fields = new Set(or.flatMap((c) => Object.keys(c)));
+    expect([...fields].sort()).toEqual(["address", "buildingName", "roomNo"]);
+    expect(or.every((c) => Object.values(c)[0].contains.length > 0)).toBe(true);
+    expect(or.some((c) => c.buildingName?.contains === "見本")).toBe(true);
+    // ケ/ヶ の言い換えも探す
+    db.property.findMany.mockClear();
+    await properties.GET(getReq(GOOD, "霞ケ関"));
+    const or2 = db.property.findMany.mock.calls[0][0].where.AND[0].OR as Record<string, { contains: string }>[];
+    expect(or2.some((c) => c.address?.contains === "霞ヶ関")).toBe(true);
+  });
+
+  it("探して1件も無ければ「合う物件はありません」の1行だけ(値は空)", async () => {
+    db.property.findMany.mockResolvedValue([]);
+    const body = await (await properties.GET(getReq(GOOD, "存在しない"))).json();
+    expect(body.data).toEqual([]);
+    expect(Object.values(body.menu)).toEqual([""]);
+    expect(Object.keys(body.menu)[0]).toContain("「存在しない」に合う物件はありません");
+  });
+
+  it("q が空・空白だけなら今までどおり最近の50件(絞らない)", async () => {
+    db.property.findMany.mockResolvedValue([]);
+    await properties.GET(getReq(GOOD, "   "));
+    const where = db.property.findMany.mock.calls[0][0].where;
+    expect(where.AND).toBeUndefined();
+    const body = await (await properties.GET(getReq(GOOD))).json();
+    expect(body.menu).toEqual({});
+  });
+
+  it("現地担当が探すときは、見える範囲と探す言葉の両方で絞る", async () => {
+    const { resolveApiTokenSession } = await import("@/lib/api-token/server");
+    vi.mocked(resolveApiTokenSession).mockResolvedValueOnce({ id: "u-field", email: "f@example.com", name: "丙", role: "field_staff" } as never);
+    db.property.findMany.mockResolvedValue([]);
+    await properties.GET(getReq(GOOD, "見本"));
+    const and = db.property.findMany.mock.calls[0][0].where.AND;
+    expect(and).toHaveLength(2);
+    expect(and[0]).toEqual({ OR: [{ createdBy: "u-field" }, { assignedTo: "u-field" }] });
   });
 
   it("現地担当は、自分が作った・担当の物件だけ", async () => {
