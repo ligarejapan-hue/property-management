@@ -53,8 +53,12 @@ vi.mock("@/lib/prisma", () => ({
     property: {
       findUnique: vi.fn(async () => ({ id: "p1", createdBy: "u1", assignedTo: null })),
     },
+    // 画面の動きの改善 M61: 写真の確かめから書き込みまでを物件行の鍵の下で行う(取引に渡すのは目印だけ)。
+    $transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb({ __tx: true })),
   },
 }));
+
+vi.mock("@/lib/property-record-guard", () => ({ lockPropertyRecordForWrite: vi.fn(async () => undefined) }));
 
 vi.mock("@/lib/sales-sheet/design-service", () => ({
   getDesign: vi.fn(),
@@ -254,7 +258,16 @@ describe("PUT /sales-sheets/[sheetId]", () => {
         expectedUpdatedAt: NOW.toISOString(),
       }),
       "u1",
+      { __tx: true },
     );
+  });
+
+  it("画面の動きの改善 M61: 物件行の鍵を取ってから、その取引の中で書く(写真の向きを直す処理と重ならない)", async () => {
+    const { lockPropertyRecordForWrite } = await import("@/lib/property-record-guard");
+    await PUT(makeReq("PUT", { title: "新タイトル", document: VALID_DOCUMENT, expectedUpdatedAt: NOW.toISOString() }), ctx);
+    const lock = lockPropertyRecordForWrite as unknown as Mock;
+    expect(lock).toHaveBeenCalledWith({ __tx: true }, "p1", expect.objectContaining({ id: "u1" }));
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan((updateDesign as unknown as Mock).mock.invocationCallOrder[0]);
   });
 
   it("更新成功時に AuditLog を1件記録する（非PIIメタのみ）", async () => {

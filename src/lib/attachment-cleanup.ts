@@ -87,7 +87,7 @@ export async function findPurgeableAttachments(now: Date, limit: number) {
  * お互いの claimed 行を「生きた参照」と誤判定して両者が storage.delete をスキップし、
  * blob が永久に孤立（orphan）してしまう。
  */
-async function isStorageKeyStillReferenced(
+export async function isStorageKeyStillReferenced(
   key: string,
   excludeAttachmentId?: string,
 ): Promise<boolean> {

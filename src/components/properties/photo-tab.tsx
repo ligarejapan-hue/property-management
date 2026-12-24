@@ -17,6 +17,8 @@ import {
   Check,
   Download,
   Link2,
+  RotateCcw,
+  RotateCw,
 } from "lucide-react";
 import {
   fetchPhotos,
@@ -24,7 +26,9 @@ import {
   updatePhoto,
   uploadFile,
   photosDownloadUrl,
+  rotatePhoto,
 } from "@/lib/api-client";
+import type { RotateDirection } from "@/lib/photo-rotate";
 import PhotoSharePanel from "./photo-share-panel";
 import { useNotices } from "@/components/notifications/notice-provider";
 import { deferDelete, isPendingDelete, subscribePendingDeletes } from "@/lib/ui/deferred-delete";
@@ -145,6 +149,8 @@ export default function PhotoTab({
   // 選んだ写真(まとめてダウンロード・共有リンク・2026-12-09)。
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [shareOpen, setShareOpen] = useState(false);
+  // 画面の動きの改善 M61: 向きを直している写真(1枚ずつ)。押したらその場で90度回し(0.2秒)、保存できたら新しい写真に替える。
+  const [rotating, setRotating] = useState<{ id: string; direction: RotateDirection } | null>(null);
 
   const fetchPhotosData = useCallback(async () => {
     setLoading(true);
@@ -341,6 +347,33 @@ export default function PhotoTab({
     }
   };
 
+  /** 写真を90度回して保存し直す。失敗したら元の向きへ戻して知らせる(ほかで変わっていたら読み直す)。 */
+  const handleRotate = async (photo: Photo, direction: RotateDirection) => {
+    if (rotating) return;
+    const url = getPhotoUrl(photo);
+    if (!url || url.startsWith("/mock/")) return;
+    setError(null);
+    setRotating({ id: photo.id, direction });
+    try {
+      const res = await rotatePhoto(propertyId, photo.id, { fileUrl: url, direction });
+      const d = res.data;
+      if (d) {
+        setPhotos((prev) =>
+          prev.map((p) =>
+            p.id === photo.id ? { ...p, fileUrl: d.fileUrl, url: d.fileUrl, thumbnailUrl: d.thumbnailUrl, fileSize: d.fileSize } : p,
+          ),
+        );
+      } else {
+        await fetchPhotosData();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "写真の向きを直せませんでした");
+      if ((err as { status?: unknown })?.status === 409 || (err as { code?: unknown })?.code === "CONFLICT") void fetchPhotosData();
+    } finally {
+      setRotating(null);
+    }
+  };
+
   const toggleSelected = (id: string) => setSelectedIds((prev) => toggleSelection(prev, id));
   // 選んだ写真(写真タブの並び順)。
   const selectedPhotos = selectedInOrder(photos, selectedIds);
@@ -482,6 +515,9 @@ export default function PhotoTab({
         }}
       />
       <UploadQueue queue={uploadQueue} unit="枚" />
+      <span role="status" className="sr-only">
+        {rotating ? "写真の向きを直しています" : ""}
+      </span>
 
       {reorderMode && (
         <p className="text-xs text-gray-500 dark:text-gray-400" data-pm-reorder-hint>
@@ -543,12 +579,20 @@ export default function PhotoTab({
                 >
                   {!isPlaceholder ? (
                     // 1枚ずつ順番に・画面に近づいてから読む(2026-12-03)。一覧は小さな写真(あれば)、拡大は元の写真。
-                    <SequentialImage
-                      src={usableThumbnailUrl(photo.thumbnailUrl) ?? url}
-                      alt={photo.caption ?? photo.fileName ?? "写真"}
-                      wrapperClassName="h-full w-full"
-                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                    />
+                    // 向きを直している間は、その向きへ回して見せる(globals.css の .pm-photo-rotate)。
+                    //   保存できたら写真の道が替わる=key が替わって回していない新しい写真になる(戻る動きは出ない)。
+                    <div
+                      key={usableThumbnailUrl(photo.thumbnailUrl) ?? url}
+                      className="pm-photo-rotate h-full w-full"
+                      data-pm-rotate={rotating?.id === photo.id ? rotating.direction : undefined}
+                    >
+                      <SequentialImage
+                        src={usableThumbnailUrl(photo.thumbnailUrl) ?? url}
+                        alt={photo.caption ?? photo.fileName ?? "写真"}
+                        wrapperClassName="h-full w-full"
+                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                      />
+                    </div>
                   ) : (
                     <div className="flex h-full w-full items-center justify-center">
                       <Camera className="h-10 w-10 text-gray-500/40" />
@@ -675,6 +719,22 @@ export default function PhotoTab({
                     >
                       <Star className="h-3.5 w-3.5" />
                     </button>
+                    {!isPlaceholder && (["left", "right"] as const).map((dir) => (
+                      // data-ui=raw: 写真の上に重ねる半透明の丸いつまみ(隣の★とそろえる)。合う variant が無い
+                      <button
+                        key={dir}
+                        data-ui="raw"
+                        type="button"
+                        data-pm-rotate-button={dir}
+                        onClick={() => void handleRotate(photo, dir)}
+                        disabled={rotating !== null}
+                        className="rounded-full bg-white/80 p-1 text-gray-400 shadow backdrop-blur hover:bg-white hover:text-blue-600 disabled:opacity-40 dark:bg-gray-800/80 dark:text-gray-500 dark:hover:bg-gray-700"
+                        title={dir === "left" ? "左へ回す" : "右へ回す"}
+                        aria-label={dir === "left" ? "左へ回す" : "右へ回す"}
+                      >
+                        {dir === "left" ? <RotateCcw className="h-3.5 w-3.5" /> : <RotateCw className="h-3.5 w-3.5" />}
+                      </button>
+                    ))}
                     {/* data-ui=raw: 写真の上に重ねる半透明の丸いつまみ(隣の★とそろえる)。合う variant が無い */}
                     <button
                       data-ui="raw"

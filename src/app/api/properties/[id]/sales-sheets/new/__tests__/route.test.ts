@@ -354,6 +354,23 @@ describe("POST /api/properties/[id]/sales-sheets/new", () => {
     expect(lastDocument().elements.filter((e) => e.type === "image").length).toBe(3);
   });
 
+  it("409 — 鍵を取ったあとで確かめ直すと、入れる写真がほかで変わっていた(写真の向きを直した・消した)=図面を作らない", async () => {
+    // 1回目(入れる写真を選ぶ)は古い写真、2回目(鍵の下で確かめ直す)は向きを直したあとの新しい写真。
+    pm.propertyPhoto.findMany
+      .mockResolvedValueOnce([{ fileUrl: "/uploads/a/1.jpg" }])
+      .mockResolvedValueOnce([{ fileUrl: "/uploads/a/1-rotated.jpg" }]);
+    const res = await POST(makeLandRequest({}), { params: Promise.resolve({ id: "p1" }) });
+    expect(res.status).toBe(409);
+    expect(createDesign).not.toHaveBeenCalled();
+  });
+
+  it("201 — 鍵の下で確かめ直しても同じ写真なら、そのまま作る", async () => {
+    pm.propertyPhoto.findMany.mockResolvedValue([{ fileUrl: "/uploads/a/1.jpg" }]);
+    const res = await POST(makeLandRequest({}), { params: Promise.resolve({ id: "p1" }) });
+    expect(res.status).toBe(201);
+    expect(pm.propertyPhoto.findMany).toHaveBeenCalledTimes(2);
+  });
+
   it("201 — 区分マンション: sale-mansion（建物名・専有面積を含む）", async () => {
     pm.property.findUnique.mockResolvedValue(MANSION_PROPERTY);
     const res = await POST(makeRequest(), { params: Promise.resolve({ id: "p1" }) });
