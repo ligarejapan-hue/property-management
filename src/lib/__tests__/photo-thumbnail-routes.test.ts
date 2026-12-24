@@ -132,15 +132,23 @@ describe("写真を上げる入口がサムネイルを保存する", () => {
     expect((pm.propertyPhoto.create.mock.calls[0][0].data as { thumbnailUrl: unknown }).thumbnailUrl).toBeNull();
   });
 
-  it("★古い「URL だけを登録する」入口が渡す thumbnailUrl は受け取らない(他人の key を登録させない)", async () => {
-    const req = new Request("http://x/api/properties/p-1/photos", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: "/uploads/properties/p-1/photos/1.jpg", thumbnailUrl: "/uploads/properties/p-9/photos/9-thumb.jpg" }),
-    }) as unknown as NextRequest;
-    const res = await postPropertyPhoto(req, params("p-1"));
-    expect(res.status).toBe(201);
-    expect((pm.propertyPhoto.create.mock.calls[0][0].data as { thumbnailUrl: unknown }).thumbnailUrl).toBeNull();
+  it("★古い「URL だけを登録する」入口は閉じた=JSON は 415 で何も登録しない(2026-12-25)", async () => {
+    for (const body of [
+      { url: "/uploads/properties/p-1/photos/1.jpg", thumbnailUrl: "/uploads/properties/p-9/photos/9-thumb.jpg" },
+      { fileUrl: "https://example.com/outside.jpg" },
+    ]) {
+      const req = new Request("http://x/api/properties/p-1/photos", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }) as unknown as NextRequest;
+      const res = await postPropertyPhoto(req, params("p-1"));
+      expect(res.status).toBe(415);
+    }
+    // 文字だけ(text/plain)も同じ
+    const bare = new Request("http://x/api/properties/p-1/photos", { method: "POST", body: "x" }) as unknown as NextRequest;
+    expect((await postPropertyPhoto(bare, params("p-1"))).status).toBe(415);
+    expect(pm.propertyPhoto.create).not.toHaveBeenCalled();
   });
 
   it("★棟の写真も同じ", async () => {

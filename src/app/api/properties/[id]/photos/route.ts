@@ -83,7 +83,7 @@ export async function GET(
 }
 
 // ---------- POST /api/properties/[id]/photos ----------
-// Accepts multipart/form-data with a "file" field, OR JSON body for metadata-only.
+// Accepts multipart/form-data with a "file" field only (URL-only JSON registration closed 2026-12-25).
 
 export async function POST(
   request: NextRequest,
@@ -156,26 +156,14 @@ export async function POST(
         (await storeUploadedThumbnail(formData, result.key || key, storage, "POST /api/properties/[id]/photos")) ??
         usableThumbnailUrl(result.thumbnailUrl);
     } else {
-      // JSON metadata-only (legacy / URL-based)
-      const body = await request.json();
-      fileUrl = body.url ?? body.fileUrl ?? "";
-      // ⚠呼び出し側が渡すサムネイルの URL は受け取らない(一覧に出すのはサーバーが作ったものだけ・
-      //   /uploads の認可がサムネイルの URL でも引くようになったため、他人の key を登録させない)。
-      thumbnailUrl = null;
-      fileName = body.fileName ?? body.caption ?? "photo.jpg";
-      fileSize = body.fileSize ?? 0;
-      mimeType = body.mimeType ?? "image/jpeg";
-
-      if (fileSize > 0 || mimeType !== "image/jpeg") {
-        const validationError = validateFile(
-          fileSize || 0,
-          mimeType,
-          ALLOWED_PHOTO_MIMES,
-        );
-        if (validationError) {
-          throw new ApiError(422, validationError, "VALIDATION_ERROR");
-        }
-      }
+      // URL だけを登録する古い受け方は閉じた(2026-12-25)。画面はどこもファイルを送っており、
+      // URL だけだと社外の画像や他の物件のファイルを写真として登録できてしまうため。
+      // 棟の写真の窓口(buildings/[id]/photos)と同じ断り方にそろえる。
+      throw new ApiError(
+        415,
+        "multipart/form-data で送信してください",
+        "UNSUPPORTED_MEDIA_TYPE",
+      );
     }
 
     // Get next sort order

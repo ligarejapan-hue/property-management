@@ -3305,22 +3305,6 @@ export async function fetchPhotos(propertyId: string) {
   return apiFetch<{ data: typeof MOCK_PHOTOS }>(`/api/properties/${propertyId}/photos`);
 }
 
-export async function uploadPhoto(
-  propertyId: string,
-  data: { url: string; caption: string | null; sortOrder: number; createdAt: string },
-) {
-  if (USE_MOCK) {
-    await mockDelay();
-    const newPhoto = { id: "ph-mock-" + Date.now(), propertyId, ...data };
-    return { data: newPhoto };
-  }
-  return apiFetch(`/api/properties/${propertyId}/photos`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-}
-
 /** keepalive=タブを閉じる途中でも送り切る(M36 消したあと5秒は取り消せる)。 */
 export async function deletePhoto(propertyId: string, photoId: string, opts: { keepalive?: boolean } = {}) {
   if (USE_MOCK) {
