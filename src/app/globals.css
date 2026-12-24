@@ -841,6 +841,24 @@ body {
   }
 }
 /*
+ * 画面の動きの改善 P7(M34): ホームの月ごとの件数の棒を、下から順に伸ばして出す(home-monthly-counts.tsx)。
+ * 1本ごとに --pm-stagger ずつ遅らせる(順番は --pm-i)。待っている間は伸びる前の形のまま。視差効果を減らす人には動かさない。
+ */
+.pm-bar {
+  transform-origin: bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pm-bar {
+    animation: pm-bar-grow var(--pm-dur-grow) var(--ease-out-soft) both;
+    animation-delay: calc(var(--pm-stagger) * var(--pm-i, 0));
+  }
+}
+@keyframes pm-bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+/*
  * 画面の動きの改善 P5-2(M31): ホームの週の予定を切り替えたら、進んだ向きへ横に滑らせる(home-week-calendar.tsx)。
  */
 @keyframes pm-week-next {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { visibleHomeCards } from "./home-model";
 import { PageHeader } from "@/components/ui/page-header";
 import HomeKpiSummary from "./home-kpi-summary";
+import HomeMonthlyCounts from "./home-monthly-counts";
 import HomeNextActions from "./home-next-actions";
 import HomeDealSchedule from "./home-deal-schedule";
 import HomeWeekCalendar from "./home-week-calendar";
@@ -15,6 +16,8 @@ export function HomeContent({ userRole }: { userRole: string }) {
       <PageHeader title="ホーム" description="やりたいことを選んでください。" />
       {/* 重要な数字(2026-11-10): 未対応の反響・期限切れの次回対応・今日明日の内見と内訳。読めない分は出ない。 */}
       <HomeKpiSummary />
+      {/* 月ごとの件数(画面の動きの改善 M34・M59): 業者からの反響・売主からの査定の申込の6か月と先月との比べ。読めない札は出ない。 */}
+      <HomeMonthlyCounts />
       {/* 自分の次回対応(今日・期限切れ)。通知 段階2の「次回対応」を押したときの行き先。0件・権限なしは何も出さない。 */}
       <HomeNextActions />
       {/* 自分が担当の決済までの段取り(今日・明日・期限超過)。朝の通知の行き先。0件・権限なしは何も出さない。 */}
