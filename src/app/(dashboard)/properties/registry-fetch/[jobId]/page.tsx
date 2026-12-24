@@ -10,7 +10,7 @@
  * ⚠課金済みで失敗した項目が出たらジョブは一時停止する(マイページ確認を促し、再開/中止を選ぶ)。
  * ⚠中止は「節目で止まる」= 実行中の1件は最後まで進み、以降は掴まれない。
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSession } from "next-auth/react";
 import { PageHeader } from "@/components/ui/page-header";
 import { ProgressRing } from "@/components/ui/progress-ring";
@@ -59,6 +59,15 @@ export default function RegistryBulkFetchProgressPage() {
 
   // 開いたとき: 進め役がこのジョブを回していなければ、状態を取り直して runnable なら進める。
   //   ⚠この画面を離れても止めない(M62)。止まるのはタブを閉じる・ログアウト・中止・一時停止のとき。
+  // 今この画面が見ているジョブ(再開を待つ間に別のジョブへ移ったら始めない・@codex #906 P2)。
+  const viewingRef = useRef<string | null>(null);
+  useEffect(() => {
+    viewingRef.current = jobId;
+    return () => {
+      viewingRef.current = null;
+    };
+  }, [jobId]);
+
   useEffect(() => {
     if (!userId) return;
     let mounted = true;
@@ -97,6 +106,8 @@ export default function RegistryBulkFetchProgressPage() {
     setLocalError(null);
     try {
       await resumeRegistryFetchJob(jobId);
+      // ⚠待つ間に画面を離れた・別のジョブへ移った → 始めない(今進めている取得を替えない)。
+      if (viewingRef.current !== jobId) return;
       bulkRunner.start(jobId, userId);
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "再開に失敗しました");

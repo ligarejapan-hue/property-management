@@ -220,7 +220,16 @@ export function createBulkRunner(deps: BulkRunnerDeps) {
     /** 中止(今の中止の窓口)。ループは節目で止まる。 */
     async cancel(jobId: string): Promise<void> {
       if (state?.jobId === jobId) stopFlag = true;
-      await deps.cancel(jobId);
+      const genBefore = generation;
+      try {
+        await deps.cancel(jobId);
+      } catch (err) {
+        // ⚠中止できなかったのに、止まったまま「取得中」に見せない(@codex #906 P2)。進め役は止まっている。
+        if (genBefore === generation && state?.jobId === jobId) {
+          patch(genBefore, { error: err instanceof Error ? err.message : "中止できませんでした" });
+        }
+        throw err;
+      }
       // ⚠待つ前の番号で確かめ直す(待つ間に別のジョブを始めていたら、そちらの表示・控えを触らない・@codex #906 P2)。
       const gen = generation;
       if (state?.jobId !== jobId) return;

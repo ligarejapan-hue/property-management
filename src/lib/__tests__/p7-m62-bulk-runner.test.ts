@@ -187,6 +187,19 @@ describe("進め役(runner)", () => {
     expect(s.store.v).toBe(JSON.stringify({ jobId: "B", userId: "U" }));
   });
 
+  it("中止が失敗したら、止まったことを状態に残す(小窓が「取得中」と出し続けない・@codex #906 P2)", async () => {
+    const s = setup([]);
+    s.processNext.mockImplementation(async () => ({ outcome: "busy", errorCode: null, retryAfterMs: 1 }));
+    s.cancel.mockRejectedValueOnce(new Error("中止できませんでした"));
+    s.runner.start("J", "U");
+    await expect(s.runner.cancel("J")).rejects.toThrow("中止できませんでした");
+    await flush();
+    const st = s.runner.getState()!;
+    expect(st.running).toBe(false);
+    expect(st.error).toBe("中止できませんでした");
+    expect(dockStatusText(st.progress?.status, st.running, st.error)).toBe("止まりました（画面を開くと続きから進みます）");
+  });
+
   it("小窓: 進め役が失敗で止まったら「取得中」と出さない", () => {
     expect(dockStatusText("processing", false, "処理に失敗しました")).toBe("止まりました（画面を開くと続きから進みます）");
     expect(dockStatusText("processing", true, null)).toBe("取得中…");
@@ -244,7 +257,8 @@ describe("画面のつなぎ", () => {
     // 見ているだけのジョブを止めたら、その画面の値も取り直す(@codex #906 P2)
     expect(page).toMatch(/await bulkRunner\.cancel\(jobId\);\s*\/\/[^\n]*\n\s*setLocalProgress\(await bulkRunner\.refresh\(jobId, userId \?\? ""\)\);/);
     expect(page).not.toContain("stopRef");
-    expect(page).toContain("await resumeRegistryFetchJob(jobId);\n      bulkRunner.start(jobId, userId);");
+    // ⚠再開を待つ間に別のジョブへ移ったら始めない(@codex #906 P2)
+    expect(page).toMatch(/await resumeRegistryFetchJob\(jobId\);\s*\/\/[^\n]*\n\s*if \(viewingRef\.current !== jobId\) return;\s*bulkRunner\.start\(jobId, userId\);/);
     expect(page).toContain("このタブを開いている間は、ほかの画面へ移っても取得が続きます");
   });
   it("⚠小窓からは再開しない(再開の窓口を呼ばない)・止めるは中止の窓口", () => {
