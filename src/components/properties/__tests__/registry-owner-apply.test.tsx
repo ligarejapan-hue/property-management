@@ -10,6 +10,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import RegistryOwnerPreviewList from "@/components/properties/registry-owner-preview-list";
+import {
+  needsFullRefreshOnClose,
+  shouldShowApplyTrigger,
+} from "@/components/properties/registry-owner-apply-state";
 
 const PAGE = path.join(
   process.cwd(),
@@ -90,9 +94,27 @@ describe("下見の表示", () => {
 describe("ボタンを出す条件（物件ページ）", () => {
   const src = readSource(PAGE);
 
-  it("⚠所有者が0件のときだけ出す（既にいる物件への二重登録を防ぐ）", () => {
-    expect(src).toContain("owners.length === 0 &&");
+  it("⚠所有者が0件のときだけボタンを出す（既にいる物件への二重登録を防ぐ）", () => {
+    // 出し分けは部品の hasOwners で行う(部品は所有者がいても置いておく)。
+    expect(src).toContain("hasOwners={owners.length > 0}");
     expect(src).toContain("registryOwnerAttachmentCount > 0 &&");
+    expect(shouldShowApplyTrigger(false)).toBe(true);
+    expect(shouldShowApplyTrigger(true)).toBe(false);
+  });
+
+  it("⚠部品そのものは所有者の有無で外さない（登録直後に成功の窓まで消さない）", () => {
+    // 所有者が出た瞬間に部品ごと外すと、成功の窓も一緒に消えてしまう(2026-12-24 実機確認)。
+    const mount = src.slice(
+      src.indexOf("{registryOwnerAttachmentCount > 0 &&"),
+      src.indexOf("<RegistryOwnerApplyButton"),
+    );
+    expect(mount).not.toContain("owners.length");
+  });
+
+  it("⚠登録の直後に、画面を「読み込み中」にしない読み直しを渡す", () => {
+    expect(src).toContain("onRefreshQuietly={refreshPropertyQuietly}");
+    expect(src).toContain("onAppliedQuietly={onRefreshQuietly}");
+    expect(src).toContain("onApplied={onRefresh}");
   });
 
   it("⚠server が必須にしている import:write が無い人には出さない", () => {
@@ -165,13 +187,43 @@ describe("反映の安全策（ボタン部品）", () => {
     // 先に閉じると、読み直しに失敗したとき利用者は成功を知るすべが無くなる。
     expect(src).toContain('setPhase("done")');
     expect(src).toContain("名の所有者を登録しました");
-    // 読み直しは「閉じる」を押してから
+    // 成功を見せてから読み直す(順番)
+    const applyBody = src.slice(src.indexOf("const apply = useCallback"), src.indexOf("const owners ="));
+    expect(applyBody.indexOf('setPhase("done")')).toBeGreaterThan(-1);
+    expect(applyBody.indexOf('setPhase("done")')).toBeLessThan(applyBody.indexOf("await onAppliedQuietly()"));
+  });
+
+  it("⚠読み直しは「閉じる」を待たない（閉じるを押さずに窓が消えても一覧が新しくなる）", () => {
+    // 2026-12-24 実機確認: 読み直しが「閉じる」だけに付いていたので、窓がほかの形で消えると
+    // 一覧が空・ボタンが残るままだった。
+    const applyBody = src.slice(src.indexOf("const apply = useCallback"), src.indexOf("const owners ="));
+    expect(applyBody).toContain("await onAppliedQuietly()");
+    // 静かな読み直しが例外を投げても、成功の窓は出たまま(閉じたときに読み直す)
+    expect(applyBody).toContain("ok = false;");
+  });
+
+  it("⚠閉じたときは、取り直せていなかった場合だけもう一度読み直す", () => {
     const finishBody = src.slice(
       src.indexOf("const finish = useCallback"),
       src.indexOf("const openPreview"),
     );
     expect(finishBody).toContain("close();");
-    expect(finishBody).toContain("await onApplied();");
+    expect(finishBody).toContain("if (needsFullRefreshOnClose(result)) await onApplied();");
+    expect(needsFullRefreshOnClose(true)).toBe(false);
+    expect(needsFullRefreshOnClose(false)).toBe(true);
+    // 読み直しが終わる前に閉じたときも読み直す
+    expect(needsFullRefreshOnClose(null)).toBe(true);
+  });
+
+  it("⚠読み直せなかったときは成功の窓でそう伝える", () => {
+    expect(src).toContain("quietRefresh === false");
+    expect(src).toContain("表示を読み直せませんでした。閉じると、もう一度読み直します。");
+  });
+
+  it("⚠所有者がいるときはボタンを出さない（成功の窓は残す）", () => {
+    expect(src).toContain("{shouldShowApplyTrigger(hasOwners) ? (");
+    // 成功の窓の出し分けは phase だけ(hasOwners に左右されない)
+    expect(src).toContain('{phase === "done" ? (');
   });
 
   it("⚠登録した人数は、読み取った行数ではなく実際に紐づいた数(ownersLinked)を出す", () => {

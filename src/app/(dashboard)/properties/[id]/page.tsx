@@ -1250,6 +1250,7 @@ export default function PropertyDetailPage({
             canCreateMemo={canCreateOwnerMemo}
             corporateLookupConfigured={corporateLookupConfigured}
             onRefresh={fetchProperty}
+            onRefreshQuietly={refreshPropertyQuietly}
             editLockTokenReady={ownerLockTokenReady}
             editLockStatusByKey={editLockStatus.byKey}
             onEditLockReleased={editLockStatus.refresh}
@@ -1689,6 +1690,7 @@ function OwnerTab({
   canCreateMemo,
   corporateLookupConfigured,
   onRefresh,
+  onRefreshQuietly,
   editLockTokenReady,
   editLockStatusByKey,
   onEditLockReleased,
@@ -1717,6 +1719,8 @@ function OwnerTab({
   canCreateMemo: boolean;
   corporateLookupConfigured: boolean;
   onRefresh: () => Promise<void>;
+  /** 画面を「読み込み中」にしない読み直し。取り直せたら true(謄本から所有者を反映の直後に使う)。 */
+  onRefreshQuietly: () => Promise<boolean>;
   /** 複製タブ確認(親=物件詳細画面で1回だけ実施)が済んだか(Task 6)。 */
   editLockTokenReady: boolean;
   /** 見ている側(仕様 6.3・Task 9)。所有者ごとの状態行を引く(親のuseEditLockStatus)。 */
@@ -1748,14 +1752,17 @@ function OwnerTab({
         <div className="flex justify-end gap-2">
           {/*
             謄本はあるのに所有者が空の物件を、追加の費用なしで埋めるための導線。
-            **所有者が0件のときだけ**出す(既にいる物件への二重登録を避ける。server 側も 409)。
+            ボタンは**所有者が0件のときだけ**出す(既にいる物件への二重登録を避ける。server 側も 409)。
+            ⚠出し分けは部品の hasOwners で行い、部品そのものは所有者がいても置いておく
+            (登録直後に所有者が出た瞬間に、成功の窓まで消さない=2026-12-24 実機確認)。
           */}
-          {owners.length === 0 &&
-            registryOwnerAttachmentCount > 0 &&
+          {registryOwnerAttachmentCount > 0 &&
             canApplyRegistryOwners && (
               <RegistryOwnerApplyButton
                 propertyId={propertyId}
                 canWriteOwnerAddress={canWriteOwnerAddress}
+                hasOwners={owners.length > 0}
+                onAppliedQuietly={onRefreshQuietly}
                 onApplied={onRefresh}
               />
             )}
