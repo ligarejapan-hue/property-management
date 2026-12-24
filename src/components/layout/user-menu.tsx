@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
-import { ChevronDown, KeyRound, Settings2, UserCircle } from "lucide-react";
+import { ChevronDown, KeyRound, KeySquare, Settings2, UserCircle } from "lucide-react";
 import { THEME_OPTIONS, fromNextTheme, toNextTheme, type ThemePref } from "@/lib/appearance/options";
 import { THEME_SWATCHES } from "@/lib/appearance/swatches";
 import { loadPreferences, saveAppearance } from "@/lib/appearance/client";
@@ -13,6 +13,8 @@ import { loadPreferences, saveAppearance } from "@/lib/appearance/client";
 // 開閉は上部ナビと同じ作法: 外を押す・Esc(ボタンへ戻る)・リンクを押す・画面が移る で閉じる。
 
 export const DISPLAY_SETTINGS_HREF = "/settings/display";
+/** 設定 > API トークン(iPhone のショートカットから間取り図を送る・2026-12-25)。 */
+export const API_TOKEN_SETTINGS_HREF = "/settings/api-tokens";
 
 /** 色の小さな見本(サイドバーの色とアクセントの色)。自動はスタンダードとダークを半分ずつ。 */
 export function ThemeDot({ theme }: { theme: ThemePref }) {
@@ -126,6 +128,14 @@ export default function UserMenu({ userName, currentPath }: { userName: string; 
             >
               <Settings2 className="h-4 w-4 text-fg-3" aria-hidden="true" />
               表示の設定(文字サイズ・配置)
+            </Link>
+            <Link
+              href={API_TOKEN_SETTINGS_HREF}
+              onClick={() => setOpen(false)}
+              className="flex min-h-[36px] items-center gap-2 rounded-md px-2 text-sm text-fg hover:bg-surface-2"
+            >
+              <KeySquare className="h-4 w-4 text-fg-3" aria-hidden="true" />
+              API トークン(iPhone のショートカット)
             </Link>
             {/* スマホの幅ではヘッダーの鍵の絵を出さないので、ここから(広い画面では両方にある) */}
             <Link

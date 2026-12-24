@@ -290,6 +290,8 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // excludedSecond=同じ所有者あての2通目で自動除外した宛先数・demotedSecond=そのために DM判断を「送付不可」にした物件数(2026-11-16・件数のみ)
   dm_batch_create: new Set(["batchId", "reused", "createdAt", "excludedTerminal", "excludedAgent", "excludedGaiji", "excludedPublic", "excludedSecond", "demotedSecond"]),
   property_dm_csv_export: new Set(["batchId", "retry", "exportedAt"]),
+  // API トークンの作り直し。wasRevoked=無効にしていたものを作り直したか(はい/いいえ)。値・頭の文字は載せない。
+  api_token_regenerate: new Set(["wasRevoked"]),
   // 物件住所宛DM CSV: excludedAgent=所有者が業者(名簿・国交省の一覧)と同じ名前で外した物件数(2026-11-09・件数のみ)。
   property_address_dm_csv_export: new Set(["excludedAgent", "excludedGaiji", "excludedPublic"]),
   dm_sent_confirm: new Set(["batchId", "sentOn"]),

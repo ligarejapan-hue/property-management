@@ -249,6 +249,7 @@ model User {
   propertyRoomsCreated    PropertyRoom[]          @relation("PropertyRoomCreatedBy")
   propertyRoomFilesCreated PropertyRoomFile[]     @relation("PropertyRoomFileCreatedBy")
   propertyRoomSharesCreated PropertyRoomShare[]  @relation("PropertyRoomShareCreatedBy")
+  apiTokens               ApiToken[]              @relation("ApiTokenOwner")
   dealDocRequestsReviewed DealDocRequest[]        @relation("DealDocRequestReviewedBy")
   dealDocReviewEvents     DealDocReviewEvent[]    @relation("DealDocReviewEventReviewedBy")
 
@@ -817,6 +818,28 @@ model PropertyRoomShare {
   createdBy User     @relation("PropertyRoomShareCreatedBy", fields: [createdById], references: [id])
 
   @@map("property_room_shares")
+}
+
+/// 個人ごとの API トークン(2026-12-25 発注者・iPhone のショートカットから間取り図を送る)。
+/// トークンそのものは置かない(SHA-256 の値だけ)。見せるのは作ったとき1回だけ。
+/// 使える道は iPhone のショートカット用の API だけ(ほかの API はログインの cookie のまま)。
+/// 無効化=revokedAt を入れる(行は残す=いつ・だれのが使われたかを残す)。作り直し=値を入れ替えて無効を外す。
+model ApiToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  name        String
+  tokenHash   String    @unique @map("token_hash")
+  /// 一覧で見分けるための頭の数文字(例: pmt_AbCd)。これだけでは使えない。
+  tokenPrefix String    @map("token_prefix")
+  lastUsedAt  DateTime? @map("last_used_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation("ApiTokenOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_tokens")
 }
 
 /// 部屋のファイル。kind: "floorplan_pdf"=間取り図の PDF(1部屋に1つ) / "floorplan_page"=その PDF のページの画像(parentId=PDF の行)。
