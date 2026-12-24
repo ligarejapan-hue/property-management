@@ -14,6 +14,7 @@ import { getDesign, updateDesign, deleteDesign } from "@/lib/sales-sheet/design-
 import { parseSalesSheetDocument, type SalesSheetDocument } from "@/lib/sales-sheet/document-schema";
 import { assertDocumentImagesAuthorized } from "@/lib/sales-sheet/authorize-document-images";
 import { writeAuditLog } from "@/lib/audit";
+import { lockPropertyRecordForWrite } from "@/lib/property-record-guard";
 
 const updateBodySchema = z.object({
   title: z.string().max(120).optional(),
@@ -76,14 +77,23 @@ export async function PUT(
     let document: SalesSheetDocument | undefined;
     if (body.document !== undefined) {
       document = parseSalesSheetDocument(body.document);
-      await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id });
     }
-    const result = await updateDesign(
-      id,
-      sheetId,
-      { title: body.title, document, expectedUpdatedAt: body.expectedUpdatedAt },
-      session.id,
-    );
+    // 画面の動きの改善 M61(@codex #909 P2): 写真の確かめから書き込みまでを、物件行の鍵の下で行う。
+    //   写真の向きを直す処理(古いファイルを消す)も同じ鍵を取る=確かめたあとで写真が替わり、消えたファイルを指す図面が
+    //   保存されることがない(物件配下の書き込み規約=親 → 子)。担当者スコープも鍵の下でもう一度確かめる。
+    const result = await prisma.$transaction(async (tx) => {
+      await lockPropertyRecordForWrite(tx, id, session);
+      if (document !== undefined) {
+        await assertDocumentImagesAuthorized(document, { session, permissions, propertyId: id });
+      }
+      return updateDesign(
+        id,
+        sheetId,
+        { title: body.title, document, expectedUpdatedAt: body.expectedUpdatedAt },
+        session.id,
+        tx,
+      );
+    });
     if (!result.ok) {
       if (result.reason === "not_found") {
         throw new ApiError(404, "販売図面が見つかりません", "NOT_FOUND");

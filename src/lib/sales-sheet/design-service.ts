@@ -95,7 +95,11 @@ export async function createDesign(
   });
 }
 
-export async function getDesign(propertyId: string, sheetId: string, db: PrismaLike = prismaDefault) {
+export async function getDesign(
+  propertyId: string,
+  sheetId: string,
+  db: PrismaLike | Prisma.TransactionClient = prismaDefault,
+) {
   const d = await db.salesSheetDesign.findUnique({ where: { id: sheetId } });
   if (!d || d.propertyId !== propertyId) return null; // スコープ外は null
   return d;
@@ -114,7 +118,7 @@ export async function updateDesign(
   sheetId: string,
   patch: { title?: string; document?: unknown; expectedUpdatedAt: string | Date },
   userId: string,
-  db: PrismaLike = prismaDefault,
+  db: PrismaLike | Prisma.TransactionClient = prismaDefault,
 ) {
   const current = await getDesign(propertyId, sheetId, db);
   if (!current) return { ok: false as const, reason: "not_found" as const };
