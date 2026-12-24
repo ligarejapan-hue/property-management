@@ -10,11 +10,11 @@ import { createDealVersionWatch } from "@/lib/deals/remote-version-watch";
 /**
  * 画面の動きの改善 P7(M63): 取引の版の番号を見張り、ほかで更新されたら true。
  * ⚠鍵ではない(ほかの人の保存は止めない)。保存の守りは版の番号の 409 のまま。
- * localVersion=null(まだ読み込んでいない)の間は見張らない。
+ * localVersion=画面が持っているしるし(dealRevision)。null(まだ読み込んでいない)の間は見張らない。
  */
-export function useDealRemoteVersion(dealId: string, localVersion: number | null): boolean {
+export function useDealRemoteVersion(dealId: string, localVersion: string | null): boolean {
   const [stale, setStale] = useState(false);
-  const localRef = useRef(localVersion ?? 0);
+  const localRef = useRef(localVersion ?? "");
   const ready = localVersion !== null;
   const watchRef = useRef<ReturnType<typeof createDealVersionWatch> | null>(null);
 
@@ -27,7 +27,7 @@ export function useDealRemoteVersion(dealId: string, localVersion: number | null
   useEffect(() => {
     if (!ready) return;
     const watch = createDealVersionWatch({
-      fetchVersion: async () => (await dealsApi.version(dealId)).version,
+      fetchVersion: async () => (await dealsApi.revision(dealId)).revision,
       localVersion: () => localRef.current,
       onStaleChange: setStale,
       isHidden: () => document.visibilityState === "hidden",

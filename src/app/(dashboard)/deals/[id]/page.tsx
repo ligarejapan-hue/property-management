@@ -42,6 +42,7 @@ import { useWideScreen } from "@/hooks/use-wide-screen";
 import { useEditedFields } from "@/hooks/use-saved-flash";
 import { UnsavedMark } from "@/components/ui/unsaved-mark";
 import { DealRemoteUpdateBand, useDealRemoteVersion } from "@/components/deals/deal-remote-update-band";
+import { dealRevision } from "@/lib/deals/remote-version-watch";
 
 // 「書類」=発行した書類の履歴(設計 §5・段3で追加)。
 const DEAL_TABS = [
@@ -121,7 +122,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
   // 画面の動きの改善 P2(M10・M12): 直した欄の色付けと「未保存」の印(読み直した内容=data で光らせる)。
   const { rootRef: editedRootRef, dirtyScopes, markSaved } = useEditedFields(data);
   // 画面の動きの改善 P7(M63): ほかで更新されたら上に帯を出す(知らせるだけ・保存の守りは版の番号の 409 のまま)。
-  const remoteUpdated = useDealRemoteVersion(id, data?.deal.version ?? null);
+  const remoteUpdated = useDealRemoteVersion(id, data ? dealRevision(data.deal.version, data.deal.parties) : null);
   // 帯の「読み直す」は打ちかけを捨てて作り直す(保存のあとの読み直しは打ちかけを残す=別の道・@codex #907 P2)。
   // 残すと、ほかの人が直した欄を自分の古い値で、409 なしに上書きしてしまう(新しい版の番号で保存するため)。
   const [reloadEpoch, setReloadEpoch] = useState(0);
@@ -148,10 +149,19 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
     await loadCalc();
   }, [id, loadCalc]);
   // M63: 帯の「読み直す」(打ちかけを捨てて作り直す・上の reloadEpoch の説明)。
+  // ⚠新しい値と作り直しは同じときに入れる(計算の読み込みを待ってから作り直すと、その間に打った値が消える・@codex #907 P2)。
   const reloadDiscardingDrafts = useCallback(async () => {
-    await reload();
-    setReloadEpoch((n) => n + 1);
-  }, [reload]);
+    try {
+      const next = await dealsApi.get(id);
+      setData(next);
+      setError(null);
+      setReloadEpoch((n) => n + 1);
+    } catch (e) {
+      setError(errorText(e));
+      return;
+    }
+    await loadCalc();
+  }, [id, loadCalc]);
 
   /**
    * 画面の動きの改善 P1a(M02): タブの保存が終わったら右下に短く知らせる(4秒で消える)。
