@@ -24,7 +24,7 @@ const h = vi.hoisted(() => {
     inScope: true,
     photo: null as Record<string, unknown> | null,
     applied: 1,
-    designs: [] as Array<{ id: string; document: unknown }>,
+    designs: [] as Array<{ id: string; document: unknown; updatedAt?: Date }>,
     thumb: null as string | null,
   };
   const keyFromUrl = (u: string | null | undefined) => (typeof u === "string" && u.startsWith("/uploads/") ? u.slice("/uploads/".length) : null);
@@ -35,7 +35,7 @@ const h = vi.hoisted(() => {
     upload: vi.fn(async (_b: Buffer, o: { key: string }) => ({ url: `/uploads/${o.key}`, key: o.key })),
     del: vi.fn(async () => undefined),
     updateMany: vi.fn(async () => ({ count: state.applied })),
-    designUpdate: vi.fn(async () => ({})),
+    designUpdate: vi.fn(async () => ({ count: 1 })),
     lock: vi.fn(async () => undefined),
     audit: vi.fn(async () => undefined),
   };
@@ -71,7 +71,7 @@ vi.mock("@/lib/prisma", () => {
       updateMany: h.updateMany,
       findUnique: vi.fn(async () => ({ ...h.state.photo, fileUrl: "/uploads/new", photographer: { id: "u1", name: "x" } })),
     },
-    salesSheetDesign: { findMany: vi.fn(async () => h.state.designs), update: h.designUpdate },
+    salesSheetDesign: { findMany: vi.fn(async () => h.state.designs), updateMany: h.designUpdate },
   };
   return {
     default: {
@@ -101,6 +101,7 @@ function req(fields: Record<string, string | Blob>) {
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   return new Request("http://x/api", { method: "POST", body: fd }) as unknown as Parameters<typeof POST>[0];
 }
+const SAVED_AT = new Date("2026-12-24T01:00:00Z");
 const params = { params: Promise.resolve({ id: PROP, photoId: "ph1" }) };
 const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], { type: "image/jpeg" });
 
@@ -192,7 +193,7 @@ describe("写真の向きを直す窓口", () => {
   });
   it("新しい保存名で置き、行を差し替え、販売図面の同じ写真も替え、そのあとで古いファイルを消す", async () => {
     h.state.designs = [
-      { id: "d1", document: { elements: [{ type: "image", src: OLD }] } },
+      { id: "d1", document: { elements: [{ type: "image", src: OLD }] }, updatedAt: SAVED_AT },
       { id: "d2", document: { elements: [{ type: "image", src: "/uploads/properties/x/photos/other.jpg" }] } },
     ];
     const res = await POST(ok(), params);
@@ -206,8 +207,9 @@ describe("写真の向きを直す窓口", () => {
     expect(um.data.fileUrl).toBe(`/uploads/${upKey}`);
     expect(um.data.mimeType).toBe("image/jpeg");
     expect(h.designUpdate).toHaveBeenCalledTimes(1);
-    const du = (h.designUpdate.mock.calls[0] as unknown as [{ where: { id: string }; data: { document: { elements: { src: string }[] }; updatedBy: string } }])[0];
-    expect(du.where.id).toBe("d1");
+    const du = (h.designUpdate.mock.calls[0] as unknown as [{ where: Record<string, unknown>; data: { document: { elements: { src: string }[] }; updatedBy: string } }])[0];
+    // 販売図面の保存と同じ「最後に保存した時刻」の確かめで書く。
+    expect(du.where).toEqual({ id: "d1", propertyId: PROP, updatedAt: SAVED_AT });
     expect(du.data.document.elements[0].src).toBe(`/uploads/${upKey}`);
     expect(du.data.updatedBy).toBe("u1");
     const deleted = h.del.mock.calls.map((c) => (c as unknown as [string])[0]);
@@ -217,6 +219,19 @@ describe("写真の向きを直す窓口", () => {
     const audit = (h.audit.mock.calls[0] as unknown as [{ action: string; detail: Record<string, unknown> }])[0];
     expect(audit.action).toBe("photo_rotate");
     expect(audit.detail).toEqual({ propertyId: PROP, degrees: 90, salesSheets: 1 });
+  });
+  it("販売図面がちょうどほかで保存されていたら 409・回すのを全部取りやめる(新しいファイルを片付け、古いファイルは消さない)", async () => {
+    h.state.designs = [{ id: "d1", document: { elements: [{ type: "image", src: OLD }] }, updatedAt: SAVED_AT }];
+    h.designUpdate.mockResolvedValueOnce({ count: 0 });
+    const res = await POST(ok(), params);
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("販売図面");
+    const upKey = (h.upload.mock.calls[0] as unknown as [Buffer, { key: string }])[1].key;
+    const deleted = h.del.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(deleted).toContain(upKey);
+    expect(deleted).not.toContain(h.keyFromUrl(OLD));
+    expect(h.audit).not.toHaveBeenCalled();
   });
   it("途中でほかの人が回していたら 409・新しく置いたファイルを片付け、古いファイルは消さない", async () => {
     h.state.applied = 0;

@@ -12,6 +12,7 @@ import { MAX_FILE_SIZE } from "@/lib/storage/types";
 export type RotateDirection = "left" | "right";
 
 export const ROTATE_CONFLICT_MESSAGE = "この写真はほかで変わりました。画面を読み直してから、もう一度回してください。";
+export const ROTATE_SALES_SHEET_CONFLICT_MESSAGE = "この写真を使っている販売図面が、ちょうどほかで保存されました。もう一度回してください。";
 
 /** 回す向き → 度(時計回りを正)。AuditLog にも残すのはこの数だけ。 */
 export function rotationDegrees(direction: RotateDirection): 90 | 270 {

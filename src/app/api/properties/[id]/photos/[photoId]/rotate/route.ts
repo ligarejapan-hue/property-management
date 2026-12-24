@@ -10,7 +10,7 @@ import { getStorage, validateFile, ALLOWED_PHOTO_MIMES } from "@/lib/storage";
 import { HEIF_UPLOAD_REJECTED_MESSAGE, isHeifUpload } from "@/lib/heic-photo-rules";
 import { normalizeFileUrlsInRecord } from "@/lib/url-normalize";
 import { photoStorageKeys, storeUploadedThumbnail } from "@/lib/photo-thumbnail-server";
-import { ROTATE_CONFLICT_MESSAGE, extensionForPhotoMime, isRotateDirection, rotationDegrees } from "@/lib/photo-rotate";
+import { ROTATE_CONFLICT_MESSAGE, ROTATE_SALES_SHEET_CONFLICT_MESSAGE, extensionForPhotoMime, isRotateDirection, rotationDegrees } from "@/lib/photo-rotate";
 import { replaceDocumentImageSrc } from "@/lib/sales-sheet/replace-image-src";
 import { thumbnailKeyFor } from "@/lib/photo-thumbnail-rules";
 
@@ -117,15 +117,20 @@ export async function POST(
         }
         const designs = await tx.salesSheetDesign.findMany({
           where: { propertyId: id },
-          select: { id: true, document: true },
+          select: { id: true, document: true, updatedAt: true },
         });
         for (const d of designs) {
           const r = replaceDocumentImageSrc(d.document, replacements, (u) => storage.keyFromUrl(u));
           if (!r.changed) continue;
-          await tx.salesSheetDesign.update({
-            where: { id: d.id },
+          // ⚠販売図面の保存は物件行の鍵を取らない=読んでから書くまでの間に保存されうる。保存と同じ
+          //   「最後に保存した時刻」の確かめで書き、変わっていたら回すのを全部取りやめる(@codex #909 P2)。
+          const written = await tx.salesSheetDesign.updateMany({
+            where: { id: d.id, propertyId: id, updatedAt: d.updatedAt },
             data: { document: r.document as object, updatedBy: session.id },
           });
+          if (written.count === 0) {
+            throw new ApiError(409, ROTATE_SALES_SHEET_CONFLICT_MESSAGE, "CONFLICT");
+          }
           sheetsUpdated += 1;
         }
         return tx.propertyPhoto.findUnique({
