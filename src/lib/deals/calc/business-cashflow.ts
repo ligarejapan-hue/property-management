@@ -4,6 +4,9 @@ import { parseYmd } from "./dates";
 export const CASH_FLOW_MAX_MONTHS = 24;
 export const CASH_FLOW_OVERFLOW_NOTE = "事業期間が24か月を超えると、売却の入金と返済が表に出ません。";
 export const CASH_FLOW_MISSING_NOTE = "決済日と売却予定日を入れると、月ごとの資金繰りが出ます。";
+export const CASH_FLOW_SECTIONS_NOTE = "この物件の種別では、月ごとの資金繰りは出しません(仕入・販売・収支の欄を出す設定のときだけ出ます)。";
+/** 月ごとの資金繰りを出すのに要るセクション(どれかを出さない種別では、資金繰りを出さない)。 */
+export const CASH_FLOW_REQUIRED_SECTIONS = ["purchase", "sale", "profit"] as const;
 
 export const CASH_FLOW_ROWS = [
   { key: "loan", label: "借入（入金）" },

@@ -1,16 +1,19 @@
+import { manToYen } from "@/lib/yen-man";
 import type { BusinessInputs } from "./business-schema";
 import type { BusinessForm } from "./business-forms";
 
 const MAX_YEN = 1_000_000_000_000;
 
 /**
- * 物件の販売価格(DB は Decimal)→ 事業計画書の売却価格に入れられる円。円未満は切り捨て。
- * 0 以下・1兆円を超える・読めない値は null(入れない)。
+ * 物件の販売価格(DB は万円・Decimal(15,4))→ 事業計画書の売却価格に入れられる円。
+ * 万円 → 円は manToYen(文字で桁をずらす・浮動小数の誤差を出さない・物件の画面と同じ)。
+ * 円の整数にならない(小数5桁以上・読めない)・0 以下・1兆円を超える値は null(入れない)。
  */
-export function propertySalePriceOf(v: { toString(): string } | number | string | null | undefined): number | null {
-  if (v === null || v === undefined) return null;
-  const n = Math.floor(Number(v.toString()));
-  return Number.isFinite(n) && n > 0 && n <= MAX_YEN ? n : null;
+export function propertySalePriceOf(v: unknown): number | null {
+  const s = manToYen(v);
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n > 0 && n <= MAX_YEN ? n : null;
 }
 
 /**

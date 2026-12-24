@@ -7,7 +7,7 @@ import { DEFAULT_PROPERTY_KINDS } from "../../constants";
 import { INITIAL_RATE_TABLES, type RateTableRow } from "../../rate-tables";
 import { DEFAULT_FUNDING_INPUTS } from "../../funding-schema";
 import { DEFAULT_BUSINESS_INPUTS, type BusinessInputs } from "../../business-schema";
-import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS } from "../../calc/business-cashflow";
+import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS, CASH_FLOW_SECTIONS_NOTE } from "../../calc/business-cashflow";
 import { resolveSectionMatrix, type SectionMatrix } from "../../business-sections";
 import type { DealView } from "../../view";
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
@@ -193,5 +193,45 @@ describe("事業計画書の HTML(ひな形に合わせた分)", () => {
     expect(html).toContain(CASH_FLOW_OVERFLOW_NOTE);
     expect(html).toContain("24か月目");
     expect(html).not.toContain("25か月目");
+  });
+});
+
+describe("月ごとの資金繰りは、仕入・販売・収支を出す種別のときだけ", () => {
+  const texts = (ws: ExcelJS.Worksheet) => {
+    const values: unknown[] = [];
+    ws.eachRow((row) => row.eachCell((c) => values.push(c.value)));
+    return values;
+  };
+  for (const off of ["purchase", "sale", "profit"] as const) {
+    it(`${off} を外すと、PDF の表・Excel のシート・1枚目の案内の行を出さず、案内の文を出す`, async () => {
+      const { wb, ws, plan } = await book(inputs, deal, resolveSectionMatrix({ unit: { [off]: false } }, DEFAULT_PROPERTY_KINDS));
+      expect(plan.sections).not.toContain(off);
+      expect(plan.calc.cashFlow).toBeNull();
+      expect(plan.calc.cashFlowOffBySections).toBe(true);
+      expect(wb.getWorksheet(CASH_FLOW_SHEET)).toBeUndefined();
+      const v = texts(ws);
+      expect(v).toContain(CASH_FLOW_SECTIONS_NOTE);
+      expect(v).not.toContain(`月ごとの資金繰りは「${CASH_FLOW_SHEET}」のシートにあります。`);
+      expect(v).not.toContain(CASH_FLOW_MISSING_NOTE);
+      expect(plan.html).toContain(CASH_FLOW_SECTIONS_NOTE);
+      expect(plan.html).not.toContain("その月の出入り");
+      expect(plan.html).not.toContain(CASH_FLOW_MISSING_NOTE);
+    });
+  }
+  it("全部出すときは表・シート・案内の行がある(購入価格・売上は1枚目のセルを引き、値を書かない)", async () => {
+    const { wb, ws, plan } = await book();
+    expect(plan.calc.cashFlowOffBySections).toBe(false);
+    const cf = wb.getWorksheet(CASH_FLOW_SHEET)!;
+    expect(texts(ws)).toContain(`月ごとの資金繰りは「${CASH_FLOW_SHEET}」のシートにあります。`);
+    expect(plan.html).toContain("その月の出入り");
+    for (const label of ["売上（入金）", "取得の費用", "販売の費用"]) {
+      const v = cf.getCell(`B${rowOf(cf, label)}`).value;
+      expect(isFormula(v) && v.formula, label).toMatch(new RegExp(`'${BUSINESS_PLAN_SHEET}'!B\\d+`));
+      expect(isFormula(v) && v.formula, label).not.toMatch(/20000000|28000000/);
+    }
+  });
+  it("出すセクションが足りないときは、日付が無くてもセクションの案内を出す", async () => {
+    const { plan } = await book({ ...inputs, saleDate: null }, deal, resolveSectionMatrix({ unit: { profit: false } }, DEFAULT_PROPERTY_KINDS));
+    expect(plan.html).toContain(CASH_FLOW_SECTIONS_NOTE);
   });
 });

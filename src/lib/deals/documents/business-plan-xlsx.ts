@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
 import { OWN_FUNDS_NOTE, type BusinessPlanCalc, type StampTableUsed } from "../calc/business-plan";
-import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS, type BusinessCashFlow, type CashFlowRowKey } from "../calc/business-cashflow";
+import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS, CASH_FLOW_SECTIONS_NOTE, type BusinessCashFlow, type CashFlowRowKey } from "../calc/business-cashflow";
 import {
   BUSINESS_VARIANT_LABELS, COMPARABLE_KIND_LABELS, REPAYMENT_LABELS, type BusinessInputs,
 } from "../business-schema";
@@ -210,8 +210,12 @@ export async function buildBusinessPlanXlsx(i: BusinessPlanXlsxInput): Promise<B
     for (const line of i.inputs.memo.split(/\r?\n/)) w.text(line);
   }
 
+  // 資金繰りは、仕入・販売・収支を出すときだけ(計算でも同じ決まり)。購入価格・売上は必ず1枚目のセルを引く(値を書かない)。
+  const cashFlow = c.cashFlow && priceRef && saleRef && saleTotalRef && has("profit")
+    ? { flow: c.cashFlow, priceRef, saleRef, saleTotalRef } : null;
   w.row++;
-  w.text(c.cashFlow ? `月ごとの資金繰りは「${CASH_FLOW_SHEET}」のシートにあります。` : CASH_FLOW_MISSING_NOTE);
+  w.text(cashFlow ? `月ごとの資金繰りは「${CASH_FLOW_SHEET}」のシートにあります。`
+    : c.cashFlowOffBySections ? CASH_FLOW_SECTIONS_NOTE : CASH_FLOW_MISSING_NOTE);
 
   w.row++;
   w.text(i.company.nameJa);
@@ -220,18 +224,18 @@ export async function buildBusinessPlanXlsx(i: BusinessPlanXlsxInput): Promise<B
   const tel = [i.company.tel && `TEL ${i.company.tel}`, i.company.fax && `FAX ${i.company.fax}`].filter(Boolean).join(" / ");
   if (tel) w.text(tel);
 
-  if (c.cashFlow) {
-    // 出さないセクションの合計は 1 枚目に無いので値で入れる(経費合計と同じく、その費用は 0)。
-    const plan = (ref: string | null, value: number) => (ref ? `'${BUSINESS_PLAN_SHEET}'!${ref}` : String(value));
-    // 取得の費用 = 購入価格 + 取得経費の合計(取得経費を出さないときは購入価格だけ)。
-    const acquisition = [plan(priceRef, c.purchase.priceIncl ?? 0), ...(acquisitionRef ? [plan(acquisitionRef, 0)] : [])].join("+");
-    addCashFlowSheet(wb, c.cashFlow, {
-      loan: plan(loanRef, i.inputs.loanAmount ?? 0),
-      revenue: plan(saleRef, c.sale.priceIncl ?? 0),
-      acquisition,
-      renovation: plan(renovationRef, 0),
-      holding: plan(holdingRef, 0),
-      sale: plan(saleTotalRef, 0),
+  if (cashFlow) {
+    const ref = (r: string) => `'${BUSINESS_PLAN_SHEET}'!${r}`;
+    // 取得経費・改装・工事・保有コストを出さないときは、その費用は 0(経費合計と同じ)。借入額は保有コストが無ければ値。
+    const optional = (r: string | null) => (r ? ref(r) : "0");
+    addCashFlowSheet(wb, cashFlow.flow, {
+      loan: loanRef ? ref(loanRef) : String(i.inputs.loanAmount ?? 0),
+      revenue: ref(cashFlow.saleRef),
+      // 取得の費用 = 購入価格 + 取得経費の合計(取得経費を出さないときは購入価格だけ)。
+      acquisition: [ref(cashFlow.priceRef), ...(acquisitionRef ? [ref(acquisitionRef)] : [])].join("+"),
+      renovation: optional(renovationRef),
+      holding: optional(holdingRef),
+      sale: ref(cashFlow.saleTotalRef),
     });
   }
   addStampSheet(wb, c.stampTables, i.inputs.stampShare);

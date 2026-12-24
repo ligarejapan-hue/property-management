@@ -8,13 +8,17 @@ import { DEFAULT_BUSINESS_INPUTS } from "../business-schema";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
 
 describe("物件の販売価格を売却価格の最初の値にする(2026-12-25)", () => {
-  it("DB の値(Decimal の文字)を円にする・0 以下や読めない値は入れない", () => {
-    expect(propertySalePriceOf("46800000.0000")).toBe(46_800_000);
-    expect(propertySalePriceOf({ toString: () => "12345678.9" })).toBe(12_345_678);
+  it("DB の値(万円・Decimal の文字)を円にする・0 以下や読めない値は入れない", () => {
+    expect(propertySalePriceOf("4680.0000")).toBe(46_800_000);
+    expect(propertySalePriceOf("3280.15")).toBe(32_801_500);
+    expect(propertySalePriceOf({ toString: () => "4680" })).toBe(46_800_000);
     expect(propertySalePriceOf(null)).toBeNull();
+    expect(propertySalePriceOf(undefined)).toBeNull();
     expect(propertySalePriceOf("0")).toBeNull();
+    expect(propertySalePriceOf("0.0000")).toBeNull();
     expect(propertySalePriceOf("abc")).toBeNull();
-    expect(propertySalePriceOf("2000000000000")).toBeNull();
+    expect(propertySalePriceOf("200000000")).toBeNull(); // 2兆円 = 1兆円を超える
+    expect(propertySalePriceOf("3280.12345")).toBeNull(); // 小数5桁以上は円の整数にならない
   });
   it("保存した売却価格が空のときだけ入れる(保存した値があればそれ)", () => {
     const empty = businessFormFromInputs(DEFAULT_BUSINESS_INPUTS);

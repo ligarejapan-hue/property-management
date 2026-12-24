@@ -10,7 +10,7 @@ import { roundDiv } from "./proration";
 import { annualPropertyTaxOf } from "./settlement";
 import { pickRateContent, type DealCalc } from "./deal-calc";
 import { contractStamp, stampNote, type Brackets } from "./stamp";
-import { buildCashFlow, type BusinessCashFlow } from "./business-cashflow";
+import { CASH_FLOW_REQUIRED_SECTIONS, buildCashFlow, type BusinessCashFlow } from "./business-cashflow";
 import { BUSINESS_SECTIONS, type BusinessSectionKey } from "../business-sections";
 
 export interface BusinessLine {
@@ -54,8 +54,10 @@ export interface BusinessPlanCalc {
   ownFundsReturn: {
     derivedOwnFunds: number; ownFundsUsed: number; manual: boolean; returnBp: number | null; annualReturnBp: number | null;
   };
-  /** 月ごとの資金繰り。決済日・販売予定日が揃わなければ null。 */
+  /** 月ごとの資金繰り。決済日・販売予定日が揃わない、または出すセクションが足りなければ null。 */
   cashFlow: BusinessCashFlow | null;
+  /** 出すセクションに仕入・販売・収支のどれかが無いので、資金繰りを出さない(案内の文を出す)。 */
+  cashFlowOffBySections: boolean;
   /** 印紙税の表(仕入・販売の契約書に使った表)。Excel の「印紙税の表」のシートに出す。 */
   stampTables: { purchase: StampTableUsed | null; sale: StampTableUsed | null };
   /** OC ありのときだけ。 */
@@ -208,8 +210,10 @@ export function businessPlanCalc(
   const annualReturnBp = returnBp === null || days === null || days <= 0 ? null : Math.trunc((returnBp * 365) / days);
   const ownFundsReturn = { derivedOwnFunds, ownFundsUsed, manual: i.ownFunds !== null, returnBp, annualReturnBp };
 
-  // 月ごとの資金繰り(出さないセクションの費用は入れない=経費合計と同じ決まり)
-  const cashFlow = days === null ? null : buildCashFlow({
+  // 月ごとの資金繰り。仕入・販売・収支を出すときだけ(書類に無い購入価格・売上で表を作らない)。
+  // 取得経費・改装・保有コスト・販売の費用で出さないセクションの費用は 0(経費合計と同じ決まり)。
+  const cashFlowOffBySections = !CASH_FLOW_REQUIRED_SECTIONS.every((k) => sections.includes(k));
+  const cashFlow = days === null || cashFlowOffBySections ? null : buildCashFlow({
     settlementDate, saleDate: i.saleDate, renovationMonths: i.renovationMonths,
     loan: i.loanAmount ?? 0, revenue: salePrice ?? 0,
     acquisition: (price ?? 0) + counted("acquisition", acquisition.total),
@@ -221,7 +225,7 @@ export function businessPlanCalc(
   return {
     kindBase: dc.kindBase, areaSqm: areaSqm ?? null, purchase, acquisition, renovation, holding, sale, profit,
     financing: { ownFunds: i.ownFunds, loanAmount: i.loanAmount, loanMonths: i.loanMonths, repayment: i.repayment },
-    ownFundsReturn, cashFlow, stampTables: { purchase: used(stampTable, dc.baseDate), sale: used(saleStampTable, saleBaseDate) },
+    ownFundsReturn, cashFlow, cashFlowOffBySections, stampTables: { purchase: used(stampTable, dc.baseDate), sale: used(saleStampTable, saleBaseDate) },
     oc, brokerageCap: { purchase: cap(price, dc.baseDate), sale: cap(salePrice, saleBaseDate) }, missing,
   };
 }

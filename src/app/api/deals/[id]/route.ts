@@ -67,7 +67,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     }) : [];
     const relatedDeals = summarizePropertyDeals(related).map((d, i) => ({ ...d, price: related[i].price === null ? null : Number(related[i].price) }));
     const parcelOptions = p && canOpenProperty && !supportsUnitFields(p.propertyType) ? dealParcelOptions(p, { always: !!readTargetParcels(row.targetParcels) }) : [];
-    // 物件の販売価格(事業計画書の「売却価格」が空のときの最初の値・物件を見られる人だけ・円未満は切り捨て・2026-12-25)。
+    // 物件の販売価格(事業計画書の「売却価格」が空のときの最初の値・物件を見られる人だけ・保存は万円なので円にして返す・2026-12-25)。
     const propertySalePrice = p && canOpenProperty ? propertySalePriceOf(p.salePrice) : null;
     return NextResponse.json({ deal: toDealView(row), canOpenProperty, canChangeStatus, canChangeAssignee, canMoveCaseStatus, canDelete, relatedDeals, parcelOptions, propertySalePrice }, { headers: NO_STORE });
   } catch (error) {

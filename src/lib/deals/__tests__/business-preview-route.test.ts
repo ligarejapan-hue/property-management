@@ -17,6 +17,7 @@ import { jsonRequest as json, DEAL_ID, DEAL_PERMS } from "./route-mocks";
 import { POST } from "../../../app/api/deals/[id]/business-plan/preview/route";
 import { INITIAL_RATE_TABLES } from "../rate-tables";
 import { DEFAULT_BUSINESS_INPUTS } from "../business-schema";
+import { CASH_FLOW_SECTIONS_NOTE } from "../calc/business-cashflow";
 
 type Fn = ReturnType<typeof vi.fn>;
 const pm = prismaMock as never as { deal: { findUnique: Fn; updateMany: Fn }; dealRateTable: { findMany: Fn }; dealSettings: { findUnique: Fn } };
@@ -62,6 +63,20 @@ describe("POST /api/deals/[id]/business-plan/preview", () => {
     });
     const body = await (await POST(json("POST", { businessPlan }), ctx)).json();
     expect(body.sections).not.toContain("holding");
+  });
+  it("月ごとの資金繰り: 全部出す表なら出す・販売を外した種別では出さず案内(PDF と同じ決まり)", async () => {
+    const on = await (await POST(json("POST", { businessPlan }), ctx)).json();
+    expect(on.calc.cashFlow).not.toBeNull();
+    expect(on.html).toContain("その月の出入り");
+    pm.dealSettings.findUnique.mockResolvedValue({
+      representativeTitle: null, representativeName: null, bankAccount: {}, propertyKinds: [], version: 1, updatedAt: new Date(),
+      sectionMatrix: { unit: { sale: false } },
+    });
+    const off = await (await POST(json("POST", { businessPlan }), ctx)).json();
+    expect(off.calc.cashFlow).toBeNull();
+    expect(off.calc.cashFlowOffBySections).toBe(true);
+    expect(off.html).toContain(CASH_FLOW_SECTIONS_NOTE);
+    expect(off.html).not.toContain("その月の出入り");
   });
   it("仲介の取引では使えない(422)・形の違う入力は 422", async () => {
     pm.deal.findUnique.mockResolvedValue({ ...row, businessType: "brokerage", tradeSide: "both" });

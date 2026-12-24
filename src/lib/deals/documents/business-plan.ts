@@ -1,7 +1,7 @@
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
 import { OWN_FUNDS_NOTE, businessPlanCalc, type BusinessLine, type BusinessPlanCalc } from "../calc/business-plan";
 import { computeDealCalc } from "../calc/deal-calc";
-import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS } from "../calc/business-cashflow";
+import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS, CASH_FLOW_SECTIONS_NOTE } from "../calc/business-cashflow";
 import { yen } from "../calc/format";
 import type { PropertyKindDef } from "../constants";
 import type { RateTableRow } from "../rate-tables";
@@ -125,7 +125,7 @@ const ymJa = (ym: string) => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7
  */
 function cashFlowHtml(c: BusinessPlanCalc): SafeHtml {
   const cf = c.cashFlow;
-  if (!cf) return html`<h2>月ごとの資金繰り</h2><p class="remarks">${CASH_FLOW_MISSING_NOTE}</p>`;
+  if (!cf) return html`<h2>月ごとの資金繰り</h2><p class="remarks">${c.cashFlowOffBySections ? CASH_FLOW_SECTIONS_NOTE : CASH_FLOW_MISSING_NOTE}</p>`;
   const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   return html`<div style="break-before:page;page-break-before:always"></div>
 <h2>月ごとの資金繰り</h2>
