@@ -121,7 +121,7 @@ const ME = session.current.id;
 const OTHER = "00000000-0000-4000-8000-0000000000aa";
 /** テスト用のパスワード(本物ではない)。 */
 const PW = "test-pass-1234";
-const PW_HASH = hashSync(PW, 4);
+const PW_HASH = hashSync(PW, 10);
 
 function jsonReq(method: string, body?: unknown): Request {
   return new Request("http://localhost/api/me/api-tokens", {
@@ -317,7 +317,7 @@ describe("発行・作り直しは今のパスワードを確かめる(@codex #9
     const created = await (await createPOST(jsonReq("POST", { name: "A", currentPassword: PW }) as never)).json();
     const id = created.data.token.id as string;
     // 別の画面でパスワードが変わり(同じ取引でトークンも無効に)、そのあとで古いログインが押した
-    users.get(ME)!.passwordHash = hashSync("new-pass-5678", 4);
+    users.get(ME)!.passwordHash = hashSync("new-pass-5678", 10);
     store.rows[0].revokedAt = new Date();
     expect((await createPOST(jsonReq("POST", { name: "B", currentPassword: PW }) as never)).status).toBe(400);
     expect((await regeneratePOST(jsonReq("POST", { currentPassword: PW }) as never, ctx(id))).status).toBe(400);
