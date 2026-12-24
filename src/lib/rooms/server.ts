@@ -185,6 +185,14 @@ export function isModelHeader(format: RoomModelFormat, head: Buffer): boolean {
   }
 }
 
+/** 中身の先頭から 3D の形式を決める(ファイル名に拡張子が無いとき・iPhone のショートカット)。分からなければ null。 */
+export function modelFormatFromHeader(head: Buffer): RoomModelFormat | null {
+  for (const format of ["glb", "usdz", "ply", "spz"] as const) {
+    if (isModelHeader(format, head)) return format;
+  }
+  return null;
+}
+
 /** バイトの範囲 [start, end](end を含む)を、分けて置いたどの部分のどこからどこまで読むかに直す。 */
 export function planChunkSlices(
   fileSize: number,

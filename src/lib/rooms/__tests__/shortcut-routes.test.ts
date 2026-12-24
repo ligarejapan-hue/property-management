@@ -295,7 +295,8 @@ describe("GET /api/shortcut/properties(物件の一覧)", () => {
     const where = db.property.findMany.mock.calls[0][0].where;
     expect(where.AND).toBeUndefined();
     const body = await (await properties.GET(getReq(GOOD))).json();
-    expect(body.menu).toEqual({});
+    // 1件も無いときも menu は空にしない(理由の1行・値は空)。
+    expect(Object.values(body.menu)).toEqual([""]);
   });
 
   it("現地担当が探すときは、見える範囲と探す言葉の両方で絞る", async () => {
@@ -314,6 +315,25 @@ describe("GET /api/shortcut/properties(物件の一覧)", () => {
     db.property.findMany.mockResolvedValue([]);
     await properties.GET(getReq());
     expect(db.property.findMany.mock.calls[0][0].where.AND).toEqual([{ OR: [{ createdBy: "u-field" }, { assignedTo: "u-field" }] }]);
+  });
+
+  it("失敗のときも menu を返す(理由の文の1行・値は空)=ショートカットの一覧に理由が出る", async () => {
+    const res = await properties.GET(getReq("pmt_wrong"));
+    expect(res.status).toBe(401);
+    const json = await res.json();
+    expect(json.menu).toEqual({ "トークンが正しくないか、無効になっています": "" });
+    expect(json.message).toBe("トークンが正しくないか、無効になっています");
+    expect(json.url).toBe("");
+    expect(json.data).toEqual([]);
+    expect(json.error.code).toBe("UNAUTHORIZED");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("探す言葉なしで1件も無いときも、menu は空にしない", async () => {
+    db.property.findMany.mockResolvedValue([]);
+    const json = await (await properties.GET(getReq())).json();
+    expect(Object.values(json.menu)).toEqual([""]);
+    expect(Object.keys(json.menu)[0]).toContain("送れる物件がありません");
   });
 
   it("トークンが違う → 401・物件を見る権限が無い → 403", async () => {

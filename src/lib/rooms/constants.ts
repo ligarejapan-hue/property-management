@@ -29,7 +29,7 @@ export const MAX_FLOORPLAN_PAGE_EDGE = 4096;
 export const ROOM_FILE_KIND = {
   floorplanPdf: "floorplan_pdf",
   floorplanPage: "floorplan_page",
-  /** 3D(Scaniverse など)。置き場には 8MB ずつに分けて置く(下の ROOM_UPLOAD_CHUNK_BYTES)。 */
+  /** 3D(Polycam・Scaniverse など)。置き場には 8MB ずつに分けて置く(下の ROOM_UPLOAD_CHUNK_BYTES)。 */
   model: "model",
   /** 3D を送っている途中(全部届いたら model に変える・1日たったら掃除する)。 */
   modelUpload: "model_upload",

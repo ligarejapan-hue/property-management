@@ -4,7 +4,7 @@
  * 物件の「間取り・3D」タブ(2026-12-18 発注者)。
  * 第1弾=部屋と間取り図(PanoRoom の PDF)。部屋名は手入力・面積は PDF から読み取る(読めなければ手入力)・
  * 帖数=面積÷1.62 を小数第1位で切り捨て・物件ごとの合計・注記。
- * 第2弾=3D(Scaniverse など・GLB/USDZ/PLY/SPZ)。部屋の編集の中で入れる・回して見る・ダウンロード・削除。
+ * 第2弾=3D(Polycam・Scaniverse など・GLB/USDZ/PLY/SPZ)。部屋の編集の中で入れる・回して見る・ダウンロード・削除。
  * 写真と動画・公開リンクは続きで足す。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -64,6 +64,7 @@ import {
   fetchRooms,
   floorplanFileError,
   modelFileError,
+  moveModel,
   reorderRoomMedia,
   reorderRooms,
   updateRoom,
@@ -92,6 +93,14 @@ function mediaCount(room: RoomDto, kind: "photo" | "video"): number {
 }
 
 /** 部屋の一覧に出す 3D の札(🧊=形のある 3D・🌐=スプラット)。 */
+/** 部屋名の出し方(名前が入っていない部屋)。 */
+function roomLabel(name: string): string {
+  return name.trim() === "" ? "名前なしの部屋" : name;
+}
+
+const MOVE_SELECT_CLASS =
+  "min-w-0 max-w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
+
 function modelChip(m: RoomModelDto): string {
   return `${m.format === "ply" || m.format === "spz" ? "🌐" : "🧊"} 3D(${ROOM_MODEL_FORMATS[m.format].label})`;
 }
@@ -107,6 +116,8 @@ function RoomModelsSection({
   onRoom,
   onBusy,
   onError,
+  onNotice,
+  otherRooms = [],
   readOnly = false,
 }: {
   propertyId: string;
@@ -115,9 +126,18 @@ function RoomModelsSection({
   onRoom: (room: RoomDto) => Promise<void>;
   onBusy: (text: string | null) => void;
   onError: (message: string | null) => void;
+  /** できたことのお知らせ(「○○へ移しました」)。 */
+  onNotice?: (message: string | null) => void;
+  /** 3D を移せる先(同じ物件の、この部屋以外の部屋)。 */
+  otherRooms?: ReadonlyArray<{ id: string; name: string }>;
   readOnly?: boolean;
 }) {
   const models = room?.models ?? [];
+  const [moveFileId, setMoveFileId] = useState("");
+  const [moveRoomId, setMoveRoomId] = useState("");
+  // 選んでいたものが消えた・移ったときは、今あるものの先頭に戻す。
+  const moveFile = models.find((m) => m.id === moveFileId) ?? models[0] ?? null;
+  const moveTarget = otherRooms.find((r) => r.id === moveRoomId) ?? null;
   const viewable = models.filter((m) => m.format !== "usdz");
   const [shownId, setShownId] = useState<string | null>(viewable[0]?.id ?? null);
   const [progress, setProgress] = useState<{ name: string; sent: number; total: number } | null>(null);
@@ -168,9 +188,27 @@ function RoomModelsSection({
     }
   };
 
+  const move = async () => {
+    if (!room || !moveFile || !moveTarget) return;
+    onBusy("3D を移しています…");
+    onError(null);
+    onNotice?.(null);
+    try {
+      await onRoom(await moveModel(propertyId, room.id, moveFile.id, moveTarget.id));
+      if (shownId === moveFile.id) setShownId(null);
+      onNotice?.(`「${moveFile.fileName}」を「${roomLabel(moveTarget.name)}」へ移しました`);
+      setMoveFileId("");
+      setMoveRoomId("");
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "移せませんでした");
+    } finally {
+      onBusy(null);
+    }
+  };
+
   return (
     <div className={readOnly ? "" : "border-t border-gray-200 pt-3 dark:border-gray-700"}>
-      {!readOnly && <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">3D(Scaniverse など)</span>}
+      {!readOnly && <span className="mb-2 block text-xs font-bold text-gray-700 dark:text-gray-300">3D(Polycam・Scaniverse など)</span>}
       {!room ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">部屋を一度保存すると、3D を入れられます。</p>
       ) : (
@@ -227,6 +265,46 @@ function RoomModelsSection({
                 </li>
               ))}
             </ul>
+          )}
+          {!readOnly && models.length > 0 && otherRooms.length > 0 && (
+            <div className="rounded-md border border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
+              <span className="mb-1 block font-bold text-gray-700 dark:text-gray-300">3D を別の部屋へ移す</span>
+              <p className="mb-2 text-gray-500 dark:text-gray-400">違う部屋に入れてしまったときに使います(同じ物件の部屋だけ)。</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {models.length > 1 && (
+                  <select
+                    aria-label="移す 3D"
+                    className={MOVE_SELECT_CLASS}
+                    value={moveFile?.id ?? ""}
+                    onChange={(e) => setMoveFileId(e.target.value)}
+                    disabled={busy}
+                  >
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fileName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  aria-label="移し先の部屋"
+                  className={MOVE_SELECT_CLASS}
+                  value={moveTarget?.id ?? ""}
+                  onChange={(e) => setMoveRoomId(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">移し先の部屋を選ぶ</option>
+                  {otherRooms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {roomLabel(r.name)}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="secondary" size="sm" onClick={() => void move()} disabled={busy || !moveFile || !moveTarget}>
+                  移す
+                </Button>
+              </div>
+            </div>
           )}
           {readOnly ? null : progress ? (
             <div className="rounded-md border border-gray-200 px-3 py-2 text-xs dark:border-gray-700" role="status">
@@ -667,9 +745,12 @@ function RoomEditDialog({
   onClose,
   onChanged,
   onOpenPage,
+  rooms,
 }: {
   propertyId: string;
   target: EditTarget;
+  /** この物件の部屋(3D の移し先を選ぶ)。 */
+  rooms: ReadonlyArray<RoomDto>;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onOpenPage: (room: RoomDto, index: number) => void;
@@ -940,6 +1021,8 @@ function RoomEditDialog({
             }}
             onBusy={setBusy}
             onError={setError}
+            onNotice={setNotice}
+            otherRooms={rooms.filter((r) => r.id !== room?.id)}
           />
 
           <RoomMediaSection
@@ -1238,6 +1321,7 @@ export default function RoomsTab({ propertyId, canWrite }: { propertyId: string;
         <RoomEditDialog
           propertyId={propertyId}
           target={edit}
+          rooms={rooms}
           onClose={() => setEdit(null)}
           onChanged={load}
           onOpenPage={(room, index) => setViewer({ room, index })}

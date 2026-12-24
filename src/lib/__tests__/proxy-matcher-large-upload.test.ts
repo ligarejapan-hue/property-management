@@ -27,6 +27,8 @@ describe("proxy の matcher", () => {
     "/api/import/detect",
     "/api/report-inbox",
     "/api/properties/0b6f6c1e-0000-4000-8000-000000000000/rooms/0b6f6c1e-0000-4000-8000-000000000001/floorplan",
+    // iPhone のショートカットから 3D を受け取る口(300MB まで・2026-12-25)
+    "/api/shortcut/models",
   ])("大きいPDFを受け取る口は proxy を通さない: %s", (p) => {
     expect(re.test(p)).toBe(false);
   });
@@ -53,6 +55,12 @@ describe("proxy の matcher", () => {
     "/api/properties/abc/rooms/r1",
     "/api/properties/abc/rooms/r1/floorplan/pages",
     "/api/properties/abc/rooms/files/f1",
+    "/api/shortcut/rooms",
+    "/api/shortcut/properties",
+    "/api/shortcut/floorplans",
+    "/api/shortcut/models/x",
+    "/api/shortcut/models-other",
+    "/x/api/shortcut/models",
   ])("それ以外の画面・API は今までどおり proxy を通る: %s", (p) => {
     expect(re.test(p)).toBe(true);
   });
@@ -107,6 +115,53 @@ describe("nginx の見本(アプリ全体を nginx で出す構成)も、8つの
     const { TIMEOUT_MS } = await import("@/lib/pdf-compress/run");
     const { OCR_TIMEOUT_MS } = await import("@/lib/pdf-split/run");
     expect(300 * 1000).toBeGreaterThan(TIMEOUT_MS + OCR_TIMEOUT_MS);
+  });
+});
+
+describe("iPhone のショートカットから 3D を受け取る口は、本文を読む前にトークン・大きさ・権限・部屋を確かめる", () => {
+  const route = readFileSync(path.join(process.cwd(), "src/app/api/shortcut/models/route.ts"), "utf8");
+  const lib = readFileSync(path.join(process.cwd(), "src/lib/rooms/shortcut-model.ts"), "utf8");
+
+  it("トークン → Content-Length → 権限・物件 → 部屋 → 本文 の順", () => {
+    const body = route.slice(route.indexOf("export async function POST"));
+    const order = [
+      "resolveApiTokenSession(request.headers)",
+      "declaredModelSize(request.headers)",
+      "requireRoomPropertyFor(",
+      "parseShortcutRoomTarget(",
+      "receiveShortcutModel(request.body",
+    ].map((s) => body.indexOf(s));
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // 本文に触るのは receiveShortcutModel だけ(その1回だけ)。
+    expect(body.split("request.body").length - 1).toBe(1);
+  });
+
+  it("本文を一度に全部読む呼び方は使わない(8MB ずつ流す)", () => {
+    for (const src of [route, lib]) {
+      for (const bad of [".arrayBuffer(", ".formData(", ".json(", ".text(", ".blob(", ".bytes("]) {
+        expect(src.includes(bad), bad).toBe(false);
+      }
+    }
+    expect(lib).toContain("body.getReader()");
+    expect(lib).toContain("expectedChunkLength(fileSize, index)");
+  });
+
+  it("この口はログインの cookie では守られない=route がトークンを確かめる(公開の道には足さない)", async () => {
+    const { isPublicPath } = await import("@/proxy");
+    // proxy そのものを通らないので、公開の道の一覧に足す必要は無い(足すと、意味の無い行が残る)。
+    expect(isPublicPath("/api/shortcut/models")).toBe(false);
+    expect(isPublicPath("/api/shortcut/rooms")).toBe(true);
+  });
+
+  it("nginx の見本: 専用の location で 310MB・溜めずに流す・待ち 900 秒", () => {
+    const conf = readFileSync(path.join(process.cwd(), "deploy/nginx/property-management.conf.example"), "utf8");
+    const m = /location = \/api\/shortcut\/models \{([\s\S]*?)\n    \}/.exec(conf);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/client_max_body_size 310m;/);
+    expect(m![1]).toMatch(/proxy_request_buffering\s+off;/);
+    expect(m![1]).toMatch(/proxy_read_timeout\s+900s;/);
+    expect(m![1]).toMatch(/proxy_send_timeout\s+900s;/);
   });
 });
 

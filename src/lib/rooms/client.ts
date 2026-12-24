@@ -210,6 +210,11 @@ async function uploadChunked(roomBase: string, file: File, opts: ChunkedUploadOp
   }
 }
 
+/** 3D を、同じ物件の別の部屋へ移す。返るのは、移す前の部屋(3D が1つ減ったもの)。 */
+export function moveModel(propertyId: string, roomId: string, fileId: string, toRoomId: string): Promise<RoomDto> {
+  return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/models/${encodeURIComponent(fileId)}`, json("PATCH", { roomId: toRoomId }));
+}
+
 export function deleteModel(propertyId: string, roomId: string, fileId: string): Promise<RoomDto> {
   return call(`${base(propertyId)}/${encodeURIComponent(roomId)}/models/${encodeURIComponent(fileId)}`, {
     method: "DELETE",
