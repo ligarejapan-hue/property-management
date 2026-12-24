@@ -12,7 +12,7 @@
  *   順番は「トークン → Content-Length → 本文」(大きい本文を読む前に断る)。
  */
 import { randomUUID } from "node:crypto";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { ApiError, apiResponse, handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
@@ -54,6 +54,18 @@ async function appBaseUrl(): Promise<string | null> {
     // 読めなくても登録は成功させる(URL は道だけになる)
   }
   return process.env.NEXTAUTH_URL ?? null;
+}
+
+/** 失敗の返事にも、一番上に message(理由の文)と url(空)を足す。status とヘッダはそのまま。 */
+async function withShortcutMessage(res: NextResponse): Promise<NextResponse> {
+  const body: unknown = await res.json().catch(() => null);
+  const error = body && typeof body === "object" ? (body as { error?: { message?: unknown } }).error : undefined;
+  const message = typeof error?.message === "string" && error.message !== "" ? error.message : "送れませんでした。もう一度お試しください";
+  const out = NextResponse.json({ ...(body && typeof body === "object" ? body : {}), message, url: "" }, { status: res.status });
+  const retryAfter = res.headers.get("Retry-After");
+  if (retryAfter) out.headers.set("Retry-After", retryAfter);
+  out.headers.set("Cache-Control", "no-store");
+  return out;
 }
 
 export async function POST(request: NextRequest) {
@@ -148,23 +160,17 @@ export async function POST(request: NextRequest) {
       detail: { propertyId, pageCount, areaCount: candidates.length, replaced: false, viaApiToken: true },
     });
 
+    const url = shortcutPropertyUrl(await appBaseUrl(), propertyId);
+    const message = shortcutResultMessage(roomName, best);
+    // ⚠message・url は一番上にも置く(成功でも失敗でも必ずある)。iPhone のショートカットは、返事に無いキー
+    //   (成功のときの error.message など)を読むと「キーパスを評価できません」で止まるため(2026-12-25 実機)。
     const res = apiResponse(
-      {
-        data: {
-          propertyId,
-          roomId,
-          roomName,
-          ...shortcutAreaFigures(best),
-          pageCount,
-          url: shortcutPropertyUrl(await appBaseUrl(), propertyId),
-          message: shortcutResultMessage(roomName, best),
-        },
-      },
+      { data: { propertyId, roomId, roomName, ...shortcutAreaFigures(best), pageCount, url, message }, message, url },
       201,
     );
     res.headers.set("Cache-Control", "no-store");
     return res;
   } catch (error) {
-    return handleApiError(error);
+    return withShortcutMessage(handleApiError(error));
   }
 }

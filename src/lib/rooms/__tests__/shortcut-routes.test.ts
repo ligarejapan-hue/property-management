@@ -159,6 +159,9 @@ describe("POST /api/shortcut/floorplans(間取り図を送る)", () => {
     const body = await res.json();
     expect(body.data).toMatchObject({ areaSqm: null, tatami: null, pageCount: 1 });
     expect(body.data.message).toContain("面積は読み取れませんでした");
+    // 成功でも、一番上に同じ message と url がある
+    expect(body.message).toBe(body.data.message);
+    expect(body.url).toBe(body.data.url);
   }, 30_000);
 
   it("トークンが無い・違う → 401(本文を読まない・何も作らない)", async () => {
@@ -196,7 +199,12 @@ describe("POST /api/shortcut/floorplans(間取り図を送る)", () => {
   it("物件の番号が空(探して見つからなかった行を選んだ)→ 422・何も置かない", async () => {
     const res = await floorplans.POST(post({ propertyId: "", roomName: "LDK", file: new Blob([new Uint8Array(SAMPLE)]) }));
     expect(res.status).toBe(422);
-    expect((await res.json()).error.message).toContain("物件が選ばれていません");
+    const body = await res.json();
+    expect(body.error.message).toContain("物件が選ばれていません");
+    // 失敗でも、一番上に message(理由)と url(空)がある=ショートカットはキー message だけ読めばよい
+    expect(body.message).toBe(body.error.message);
+    expect(body.url).toBe("");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
