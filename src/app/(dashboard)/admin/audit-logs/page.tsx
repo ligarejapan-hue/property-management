@@ -59,6 +59,7 @@ const ACTION_LABELS: Record<string, string> = {
   room_floorplan_delete: "間取り図を削除",
   room_model_upload: "3D を登録(間取り・3D)",
   room_model_delete: "3D を削除(間取り・3D)",
+  room_model_move: "3D を別の部屋へ移す(間取り・3D)",
   room_photo_upload: "部屋の写真を登録(間取り・3D)",
   room_photo_delete: "部屋の写真を削除(間取り・3D)",
   room_video_upload: "部屋の動画を登録(間取り・3D)",

@@ -296,6 +296,10 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // iPhone のショートカット(API トークン)からか。どれも数かはい/いいえだけ(部屋名・ファイル名は載せない)。
   room_create: new Set(["hasArea", "viaApiToken"]),
   room_floorplan_upload: new Set(["pageCount", "areaCount", "replaced", "viaApiToken"]),
+  // 3D を入れた・別の部屋へ移した(2026-12-25)。fileId/fromRoomId/toRoomId=UUID・format=glb など・fileSize=バイト数・
+  // viaApiToken=iPhone のショートカットからか。ファイル名・部屋名は載せない。
+  room_model_upload: new Set(["fileId", "format", "fileSize", "viaApiToken"]),
+  room_model_move: new Set(["fileId", "fromRoomId", "toRoomId"]),
   // 物件住所宛DM CSV: excludedAgent=所有者が業者(名簿・国交省の一覧)と同じ名前で外した物件数(2026-11-09・件数のみ)。
   property_address_dm_csv_export: new Set(["excludedAgent", "excludedGaiji", "excludedPublic"]),
   dm_sent_confirm: new Set(["batchId", "sentOn"]),

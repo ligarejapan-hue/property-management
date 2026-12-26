@@ -5,6 +5,7 @@
  *   chunk    PUT  本文=そのままのバイト列(0番目は先頭の印で形式を確かめる)
  *   complete POST 全部届いたかを確かめ(動画は撮った場所を消し)、「送っている途中」から完成に変える
  *   remove   DELETE(?upload=1 は送っている途中のものだけ)
+ *   move     PATCH { roomId }(3D を同じ物件の別の部屋へ移す・2026-12-25)
  * ⚠ログ・監査にファイル名は出さない。
  */
 import type { NextRequest } from "next/server";
@@ -136,7 +137,7 @@ function startSchema(c: CategoryConfig) {
 }
 
 /** この物件の、送っている途中のまま1日たったもの(3D も動画も)を tx の中で消し、置き場の名前を返す。 */
-async function sweepStaleUploads(
+export async function sweepStaleUploads(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
   propertyId: string,
 ): Promise<FileKeysRow[]> {
@@ -529,6 +530,66 @@ export async function nextMediaSortOrder(
     _max: { sortOrder: true },
   });
   return (max._max.sortOrder ?? -1) + 1;
+}
+
+const moveSchema = z.object({ roomId: z.string() }).strict();
+
+/**
+ * 3D を、同じ物件の別の部屋へ移す(2026-12-25 発注者・iPhone のショートカットで違う部屋に入れたときに直す)。
+ * - 移せるのは完成した 3D だけ(送っている途中のものは移さない)。
+ * - 行の部屋の番号だけを変える。置き場の名前(storageKey)は変えない=ファイルは動かさない。
+ * - 移し先が 1部屋の上限(10個)なら断る。物件の合計は変わらない。
+ */
+export async function moveModelToRoom(request: NextRequest, params: FileParams) {
+  const c: CategoryConfig = CHUNKED_CATEGORIES.model;
+  const notFound = () => new ApiError(404, "3D が見つかりません(ほかの操作で削除された可能性があります)", "NOT_FOUND");
+  try {
+    const { id, roomId, fileId } = params;
+    const { session } = await requireRoomProperty(id, "write");
+    if (!isUuid(roomId)) throw roomNotFound();
+    if (!isUuid(fileId)) throw notFound();
+    const parsed = moveSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) throw new ApiError(422, "移し先の部屋を選んでください", "VALIDATION_ERROR");
+    const toRoomId = parsed.data.roomId;
+    const targetNotFound = () =>
+      new ApiError(404, "移し先の部屋が見つかりません(ほかの操作で削除された可能性があります)", "NOT_FOUND");
+    if (!isUuid(toRoomId)) throw targetNotFound();
+    if (toRoomId === roomId) throw new ApiError(422, "今と同じ部屋です。別の部屋を選んでください", "VALIDATION_ERROR");
+
+    await prisma.$transaction(async (tx) => {
+      await lockPropertyRecordForWrite(tx, id, session);
+      const room = await tx.propertyRoom.findFirst({ where: { id: roomId, propertyId: id }, select: { id: true } });
+      if (!room) throw roomNotFound();
+      // ⚠移し先も同じ物件の部屋だけ(propertyId も条件)。
+      const target = await tx.propertyRoom.findFirst({ where: { id: toRoomId, propertyId: id }, select: { id: true } });
+      if (!target) throw targetNotFound();
+      const count = await tx.propertyRoomFile.count({ where: { roomId: toRoomId, kind: { in: c.countKinds } } });
+      if (count >= c.maxPerRoom) {
+        throw new ApiError(422, `移し先の部屋は 3D がいっぱいです(1部屋 ${c.maxPerRoom}個まで)`, "VALIDATION_ERROR");
+      }
+      const res = await tx.propertyRoomFile.updateMany({
+        where: { id: fileId, roomId, propertyId: id, kind: c.kind },
+        data: { roomId: toRoomId },
+      });
+      if (res.count !== 1) throw notFound();
+      const now = new Date();
+      await tx.propertyRoom.update({ where: { id: roomId }, data: { updatedAt: now } });
+      await tx.propertyRoom.update({ where: { id: toRoomId }, data: { updatedAt: now } });
+    });
+
+    await writeAuditLog({
+      userId: session.id,
+      action: "room_model_move",
+      targetTable: "property_rooms",
+      targetId: toRoomId,
+      detail: { propertyId: id, fileId, fromRoomId: roomId, toRoomId },
+    });
+    const dto = await loadRoomDto(roomId);
+    if (!dto) throw roomNotFound();
+    return apiResponse({ data: dto });
+  } catch (error) {
+    return handleApiError(error);
+  }
 }
 
 export async function deleteChunkedFile(category: ChunkedCategory, request: NextRequest, params: FileParams, route: string) {

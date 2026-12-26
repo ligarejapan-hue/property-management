@@ -9,6 +9,7 @@
 import { containsVariants } from "@/lib/notation";
 import { coarsePropertyLocation } from "@/lib/sale-dm-letter/tags";
 import { areaStringFromCents, tatamiFromCents } from "./area";
+import { formatBytes } from "./constants";
 
 /**
  * ショートカットから受け取る PDF の上限。
@@ -77,18 +78,54 @@ export function toShortcutPropertyItems(rows: ShortcutPropertyRow[]): ShortcutPr
   return rows.map((r) => ({ id: r.id, title: shortcutPropertyTitle(r), town: coarsePropertyLocation(r.address) }));
 }
 
-/** 名前 → 物件の id(名前が重なったら後ろに (2)(3)… を付ける)。並びは一覧と同じ。 */
-export function shortcutPropertyMenu(items: ShortcutPropertyItem[]): Record<string, string> {
+/** 名前 → 値(名前が重なったら後ろに (2)(3)… を付ける)。並びは渡した順。 */
+function uniqueMenu(pairs: ReadonlyArray<readonly [title: string, value: string]>): Record<string, string> {
   const menu: Record<string, string> = {};
   const seen = new Map<string, number>();
-  for (const it of items) {
-    const n = (seen.get(it.title) ?? 0) + 1;
-    seen.set(it.title, n);
-    let key = n === 1 ? it.title : `${it.title} (${n})`;
+  for (const [title, value] of pairs) {
+    const n = (seen.get(title) ?? 0) + 1;
+    seen.set(title, n);
+    let key = n === 1 ? title : `${title} (${n})`;
     while (key in menu) key = `${key}′`;
-    menu[key] = it.id;
+    menu[key] = value;
   }
   return menu;
+}
+
+/** 名前 → 物件の id(名前が重なったら後ろに (2)(3)… を付ける)。並びは一覧と同じ。 */
+export function shortcutPropertyMenu(items: ShortcutPropertyItem[]): Record<string, string> {
+  return uniqueMenu(items.map((it) => [it.title, it.id] as const));
+}
+
+// ---------------------------------------------------------------
+// 3D を送る(2026-12-25 発注者)
+// ---------------------------------------------------------------
+
+/** 「リストから選択」の最後に出す「新しい部屋を足す」の値(部屋の番号の代わり)。 */
+export const SHORTCUT_NEW_ROOM = "new";
+export const SHORTCUT_NEW_ROOM_LABEL = "＋ 新しい部屋を足す";
+/** 名前の入っていない部屋の出し方。 */
+export const SHORTCUT_UNNAMED_ROOM = "名前なしの部屋";
+
+/** 部屋名 → 部屋の id(同じ名前は (2)(3)…)。最後に「新しい部屋を足す」(値は SHORTCUT_NEW_ROOM)。 */
+export function shortcutRoomMenu(rooms: ReadonlyArray<{ id: string; name: string }>): Record<string, string> {
+  return uniqueMenu([
+    ...rooms.map((r) => [r.name.trim() === "" ? SHORTCUT_UNNAMED_ROOM : r.name.trim(), r.id] as const),
+    [SHORTCUT_NEW_ROOM_LABEL, SHORTCUT_NEW_ROOM] as const,
+  ]);
+}
+
+/** 失敗したときに「リストから選択」へ出す1行(理由の文 → 値は空=送るときに止まる)。 */
+export function shortcutErrorMenu(message: string): Record<string, string> {
+  return { [message]: "" };
+}
+
+/** 3D を登録したときに通知へ出す1行。 */
+export function shortcutModelMessage(roomName: string, formatLabel: string, fileSize: number, createdRoom: boolean): string {
+  const name = roomName.trim() === "" ? SHORTCUT_UNNAMED_ROOM : roomName.trim();
+  return createdRoom
+    ? `新しい部屋「${name}」を足して、3D(${formatLabel}・${formatBytes(fileSize)})を登録しました`
+    : `「${name}」に 3D(${formatLabel}・${formatBytes(fileSize)})を登録しました`;
 }
 
 /** 面積の表示(㎡ と 帖)。面積が無ければ両方 null。 */

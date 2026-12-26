@@ -47,6 +47,9 @@ const PUBLIC_EXACT_PATHS = [
   // ⚠受け取る PDF は 8MB まで=門番の先読み(10MB)の内側(src/lib/rooms/shortcut.ts)。
   "/api/shortcut/properties",
   "/api/shortcut/floorplans",
+  // 3D を送るショートカット(2026-12-25): 部屋の一覧。3D を受け取る口(/api/shortcut/models)は、本文が
+  // 大きい(300MB まで)ので、下の LARGE_UPLOAD_API_PATTERN で proxy そのものから外してある。
+  "/api/shortcut/rooms",
   // 通知 段階1: Service Worker とホーム画面追加の設定。ログイン画面(未ログイン)でも
   // 読む必要がある(共用 PC の通知の後片付け・iPhone のホーム画面追加)。中身は静的・PII なし。
   "/sw.js",
@@ -103,8 +106,11 @@ export default async function proxy(request: NextRequest) {
  */
 // ⚠まとめてある PDF の分け方の案(split-analyze)と、分けて保存(split)も同じ大きさの PDF を受け取る(2026-10-28)。
 // ⚠部屋の間取り図の PDF(20MB まで・2026-12-18)も同じ。
+// ⚠iPhone のショートカットから 3D を受け取る口(api/shortcut/models・300MB まで・2026-12-25)も同じ。
+//   ここはログインの cookie ではなく API トークンで入る。route が「トークン → Content-Length →
+//   権限・物件・部屋 → 本文」の順で確かめ、本文は 8MB ずつ流して置く(一度にメモリへ載せない)。
 export const LARGE_UPLOAD_API_PATTERN =
-  "api/properties/[^/]+/attachments$|api/properties/[^/]+/attachments/scan$|api/properties/[^/]+/attachments/split$|api/properties/[^/]+/attachments/split-analyze$|api/import/paste$|api/import/paste/commit$|api/import/detect$|api/report-inbox$|api/properties/[^/]+/rooms/[^/]+/floorplan$";
+  "api/properties/[^/]+/attachments$|api/properties/[^/]+/attachments/scan$|api/properties/[^/]+/attachments/split$|api/properties/[^/]+/attachments/split-analyze$|api/import/paste$|api/import/paste/commit$|api/import/detect$|api/report-inbox$|api/properties/[^/]+/rooms/[^/]+/floorplan$|api/shortcut/models$";
 /**
  * お客様の書類提出の受け口(ログインなし)。8MB を超える PDF を 30MB まで受け取って縮める(2026-11-06 発注者)。
  * proxy を通すと本文が 10MB で切られるので外す。route が本文を読む前に署名と Content-Length を確かめる
@@ -114,6 +120,6 @@ export const SUBMIT_UPLOAD_PATTERN = "submit/[^/]+/upload$";
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|uploads/|api/properties/[^/]+/attachments$|api/properties/[^/]+/attachments/scan$|api/properties/[^/]+/attachments/split$|api/properties/[^/]+/attachments/split-analyze$|api/import/paste$|api/import/paste/commit$|api/import/detect$|api/report-inbox$|api/properties/[^/]+/rooms/[^/]+/floorplan$|submit/[^/]+/upload$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|uploads/|api/properties/[^/]+/attachments$|api/properties/[^/]+/attachments/scan$|api/properties/[^/]+/attachments/split$|api/properties/[^/]+/attachments/split-analyze$|api/import/paste$|api/import/paste/commit$|api/import/detect$|api/report-inbox$|api/properties/[^/]+/rooms/[^/]+/floorplan$|api/shortcut/models$|submit/[^/]+/upload$).*)",
   ],
 };

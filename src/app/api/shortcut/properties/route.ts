@@ -11,18 +11,20 @@
  */
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { ApiError, apiResponse, getUserPermissions, handleApiError } from "@/lib/api-helpers";
+import { ApiError, apiResponse, getUserPermissions } from "@/lib/api-helpers";
 import { hasPermission } from "@/lib/permissions";
 import { resolveApiTokenSession } from "@/lib/api-token/server";
 import { propertyVisibilityScopeWhere } from "@/lib/property-list-query";
 import {
   SHORTCUT_PROPERTY_LIMIT,
   normalizeShortcutSearch,
+  shortcutErrorMenu,
   shortcutNoMatchLabel,
   shortcutPropertyMenu,
   shortcutSearchWhere,
   toShortcutPropertyItems,
 } from "@/lib/rooms/shortcut";
+import { shortcutErrorResponse } from "@/lib/rooms/shortcut-response";
 
 export async function GET(request: NextRequest) {
   try {
@@ -41,11 +43,16 @@ export async function GET(request: NextRequest) {
       take: SHORTCUT_PROPERTY_LIMIT,
     });
     const items = toShortcutPropertyItems(rows);
-    const menu = q && items.length === 0 ? { [shortcutNoMatchLabel(q)]: "" } : shortcutPropertyMenu(items);
+    // ⚠1件も無いときも menu は空にしない(「リストから選択」が空だと、ショートカットが分かりにくい形で止まる)。
+    const menu =
+      items.length > 0
+        ? shortcutPropertyMenu(items)
+        : shortcutErrorMenu(q ? shortcutNoMatchLabel(q) : "送れる物件がありません(パソコンで物件を確かめてください)");
     const res = apiResponse({ data: items, menu });
     res.headers.set("Cache-Control", "no-store");
     return res;
   } catch (error) {
-    return handleApiError(error);
+    // 失敗のときも menu を返す(理由の文の1行)=ショートカットの「リストから選択」に理由が出る。
+    return shortcutErrorResponse(error, { withMenu: true });
   }
 }
