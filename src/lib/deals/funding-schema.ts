@@ -17,6 +17,8 @@ export const fundingPurchaseSchema = z.object({
   registrationPreservation: yenInt.nullable(),
   registrationMortgage: yenInt.nullable(),
   scrivenerFee: yenInt.nullable(),
+  /** 印紙税(金銭消費貸借契約書)。借入額と契約のしかた(電子契約なら 0)で変わるため手入力(ひな形 2026-12-24)。前に保存した入力に無くても読める。 */
+  loanStamp: yenInt.nullable().default(null),
   loanFeeType: z.enum(["fixed", "rate"]),
   loanFeeFixed: yenInt.nullable(),
   loanFeeRateBp: bp.nullable(),
@@ -26,6 +28,11 @@ export const fundingPurchaseSchema = z.object({
   /** 不動産取得税の目安。自動では見積もらない(設計 §1)。 */
   acquisitionTax: yenInt.nullable(),
   others: z.array(otherCostSchema).max(10),
+  /**
+   * 自己資金の数え方(発注者決定 2026-12-25「両方を切り替え」)。
+   * total = 物件価格と諸費用の全部に充てる額 / price = 物件価格に充てる額だけ(諸費用は別に自己資金で払う・ひな形と同じ)。
+   */
+  ownFundsMode: z.enum(["total", "price"]).default("total"),
   ownFunds: yenInt.nullable(),
   loanAmount: yenInt.nullable(),
   loans: z.array(fundingLoanSchema).max(3),
@@ -39,6 +46,10 @@ export const fundingSaleSchema = z.object({
   surveyFee: yenInt.nullable(),
   /** 解体費(区分は出さない)。 */
   demolitionFee: yenInt.nullable(),
+  /** 残置物の処分費。 */
+  disposalFee: yenInt.nullable().default(null),
+  /** ローンの繰り上げ返済の手数料。 */
+  prepaymentFee: yenInt.nullable().default(null),
   loanBalance: yenInt.nullable(),
   others: z.array(otherCostSchema).max(10),
   /** 取得費。空 = 不明(売却価格の5%で計算)。 */
@@ -65,12 +76,12 @@ export const DEFAULT_FUNDING_INPUTS: FundingInputs = {
   customerName: null,
   stampShare: "full",
   purchase: {
-    registrationTransfer: null, registrationPreservation: null, registrationMortgage: null, scrivenerFee: null,
+    registrationTransfer: null, registrationPreservation: null, registrationMortgage: null, scrivenerFee: null, loanStamp: null,
     loanFeeType: "fixed", loanFeeFixed: null, loanFeeRateBp: null, loanGuarantee: null, fireInsurance: null,
-    acquisitionTax: null, others: [], ownFunds: null, loanAmount: null, loans: [{ annualRateBp: 100, years: 35 }],
+    acquisitionTax: null, others: [], ownFundsMode: "total", ownFunds: null, loanAmount: null, loans: [{ annualRateBp: 100, years: 35 }],
   },
   sale: {
-    mortgageCancellation: null, surveyFee: null, demolitionFee: null, loanBalance: null, others: [],
+    mortgageCancellation: null, surveyFee: null, demolitionFee: null, disposalFee: null, prepaymentFee: null, loanBalance: null, others: [],
     acquisitionCost: null, acquiredOn: null, residentialDeduction: false,
   },
 };

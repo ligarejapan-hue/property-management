@@ -14,6 +14,12 @@ export function stampNote(baseDate: string): string {
     : "本則の税率(軽減措置は2027年3月31日まで)";
 }
 
+/** 書類で実際に使った印紙税の表(基準日と、軽減/本則の説明)。Excel の「印紙税の表」に出す。 */
+export interface StampTableUsed { baseDate: string; note: string; brackets: Brackets["brackets"] }
+
+export const stampTableUsed = (table: Brackets | null, baseDate: string): StampTableUsed | null =>
+  table ? { baseDate, note: stampNote(baseDate), brackets: table.brackets } : null;
+
 /** 金額の区分で税額を引く(upTo は「その金額以下」・null は上限なし)。 */
 export function stampTax(amount: number, table: Brackets): number {
   const hit = table.brackets.find((b) => b.upTo === null || amount <= b.upTo);

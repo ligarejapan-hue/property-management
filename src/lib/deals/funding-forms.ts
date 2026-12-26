@@ -3,18 +3,19 @@ import { fundingInputsSchema, type FundingInputs } from "./funding-schema";
 
 /** 画面で持つ形: 金額・率・年数は入力の文字のまま(打ち間違いを 0 や空に置き換えない)。 */
 const PURCHASE_YEN = [
-  "registrationTransfer", "registrationPreservation", "registrationMortgage", "scrivenerFee", "loanFeeFixed",
+  "registrationTransfer", "registrationPreservation", "registrationMortgage", "scrivenerFee", "loanStamp", "loanFeeFixed",
   "loanGuarantee", "fireInsurance", "acquisitionTax", "ownFunds", "loanAmount",
 ] as const;
-const SALE_YEN = ["mortgageCancellation", "surveyFee", "demolitionFee", "loanBalance", "acquisitionCost"] as const;
+const SALE_YEN = ["mortgageCancellation", "surveyFee", "demolitionFee", "disposalFee", "prepaymentFee", "loanBalance", "acquisitionCost"] as const;
 
 export const PURCHASE_YEN_LABELS: Record<(typeof PURCHASE_YEN)[number], string> = {
   registrationTransfer: "登記費用(所有権移転)", registrationPreservation: "登記費用(保存)", registrationMortgage: "登記費用(抵当権設定)",
-  scrivenerFee: "司法書士報酬", loanFeeFixed: "ローン事務手数料", loanGuarantee: "ローン保証料", fireInsurance: "火災保険",
+  scrivenerFee: "司法書士報酬", loanStamp: "印紙(金銭消費貸借契約書)", loanFeeFixed: "ローン事務手数料", loanGuarantee: "ローン保証料", fireInsurance: "火災保険",
   acquisitionTax: "不動産取得税(目安)", ownFunds: "自己資金", loanAmount: "借入額",
 };
 export const SALE_YEN_LABELS: Record<(typeof SALE_YEN)[number], string> = {
-  mortgageCancellation: "抵当権抹消費用", surveyFee: "測量費", demolitionFee: "解体費", loanBalance: "ローン残債", acquisitionCost: "取得費",
+  mortgageCancellation: "抵当権抹消費用", surveyFee: "測量費", demolitionFee: "解体費", disposalFee: "残置物の処分費",
+  prepaymentFee: "繰り上げ返済の手数料", loanBalance: "ローン残債", acquisitionCost: "取得費",
 };
 
 export interface FundingForm {
@@ -24,6 +25,7 @@ export interface FundingForm {
   purchase: Record<(typeof PURCHASE_YEN)[number], string> & {
     loanFeeType: FundingInputs["purchase"]["loanFeeType"];
     loanFeeRate: string;
+    ownFundsMode: FundingInputs["purchase"]["ownFundsMode"];
     others: { label: string; amount: string }[];
     loans: { rate: string; years: string }[];
   };
@@ -47,6 +49,7 @@ export function fundingFormFromInputs(i: FundingInputs): FundingForm {
       ...pick(i.purchase, PURCHASE_YEN),
       loanFeeType: i.purchase.loanFeeType,
       loanFeeRate: i.purchase.loanFeeRateBp === null ? "" : bpToPercentText(i.purchase.loanFeeRateBp),
+      ownFundsMode: i.purchase.ownFundsMode,
       others: i.purchase.others.map((o) => ({ label: o.label, amount: String(o.amount) })),
       loans: i.purchase.loans.map((l) => ({ rate: bpToPercentText(l.annualRateBp), years: String(l.years) })),
     },
@@ -104,7 +107,7 @@ export function fundingInputsFromForm(f: FundingForm): { value: FundingInputs | 
     mode: f.mode,
     customerName: f.customerName,
     stampShare: f.stampShare,
-    purchase: { ...yenOf(p, PURCHASE_YEN), loanFeeType: p.loanFeeType, loanFeeRateBp, others: pOthers, loans },
+    purchase: { ...yenOf(p, PURCHASE_YEN), loanFeeType: p.loanFeeType, ownFundsMode: p.ownFundsMode, loanFeeRateBp, others: pOthers, loans },
     sale: {
       ...yenOf(s, SALE_YEN), others: sOthers, acquiredOn: s.acquiredOn.trim() === "" ? null : s.acquiredOn.trim(),
       residentialDeduction: s.residentialDeduction,

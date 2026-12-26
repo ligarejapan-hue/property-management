@@ -19,6 +19,8 @@ export interface FundingPlanDocInput {
   issuedOn: string;
   /** 取引の設定のロゴ(data: の URL)。PDF・プレビューだけに使う。 */
   logo?: string | null;
+  /** 取引の担当者の名前(社内のユーザー名)。無ければ出さない。 */
+  assigneeName?: string | null;
   /** 取引の設定の文面(あいさつ文・注意事項)。 */
   text?: DealDocText;
 }
@@ -56,6 +58,8 @@ ${lineRows(p.lines)}
 <h2>資金の内訳</h2>
 <table>
 <tr><th style="width:60%">自己資金</th><td class="num">${money(p.ownFunds)}</td></tr>
+${p.ownFundsForPrice !== null && p.ownFunds !== null ? html`<tr><th>　うち物件価格に充てる額</th><td class="num">${money(p.ownFundsForPrice)}</td></tr>
+<tr><th>　うち諸費用に充てる額</th><td class="num">${money(p.ownFunds - p.ownFundsForPrice)}</td></tr>` : null}
 <tr><th>借入額</th><td class="num">${money(p.loanAmount)}</td></tr>
 </table>
 ${p.loans.length ? html`
@@ -64,6 +68,7 @@ ${p.loans.length ? html`
 <tr><th></th>${p.loans.map((_, i) => html`<th class="num">パターン${i + 1}</th>`)}</tr>
 <tr><th>金利・期間</th>${p.loans.map((l) => html`<td class="num">年${percent(l.annualRateBp)}・${l.years}年</td>`)}</tr>
 <tr><th>月々の返済額</th>${p.loans.map((l) => html`<td class="num">${money(l.monthly)}</td>`)}</tr>
+<tr><th>返済の総額</th>${p.loans.map((l) => html`<td class="num">${money(l.repaymentTotal)}</td>`)}</tr>
 ${housing ? html`<tr><th>管理費・修繕積立金など</th>${p.loans.map(() => html`<td class="num">${money(p.monthlyHousing)}</td>`)}</tr>
 <tr class="total"><th>月々のお支払いの合計</th>${p.loans.map((l) => html`<td class="num">${money(l.monthlyTotal)}</td>`)}</tr>` : null}
 </table>` : null}
@@ -109,7 +114,7 @@ export function renderFundingPlanHtml(i: FundingPlanDocInput): string {
 <h1>${title}</h1>
 <div class="meta">
 <div class="customer">${i.inputs.customerName ?? ""} 様</div>
-<div class="right">作成日 ${dateJa(i.issuedOn)}</div>
+<div class="right">作成日 ${dateJa(i.issuedOn)}${i.assigneeName ? html`<br>担当 ${i.assigneeName}` : null}</div>
 </div>
 ${i.text?.greeting ? html`<p class="greeting">${i.text.greeting}</p>` : null}
 ${propertyRows(i.deal)}
@@ -124,10 +129,12 @@ export function buildFundingPlan(a: {
   deal: DealView; rateRows: RateTableRow[]; kinds: PropertyKindDef[]; inputs: FundingInputs; company: CompanyProfile; today: string;
   /** 取引の設定のロゴ・文面(呼ぶ側が必ず渡す。無ければ null・undefined)。 */
   logo: string | null; text: DealDocText | undefined;
+  /** 取引の担当者の名前(書類の頭に「担当」として出す)。 */
+  assigneeName?: string | null;
 }): { calc: FundingPlanCalc; html: string } {
   const calc = fundingPlanCalc(a.deal, computeDealCalc(a.deal, a.rateRows, a.kinds, a.today), a.inputs, a.rateRows);
   return {
     calc,
-    html: renderFundingPlanHtml({ deal: a.deal, inputs: a.inputs, calc, company: a.company, issuedOn: a.today, logo: a.logo, text: a.text }),
+    html: renderFundingPlanHtml({ deal: a.deal, inputs: a.inputs, calc, company: a.company, issuedOn: a.today, logo: a.logo, text: a.text, assigneeName: a.assigneeName ?? null }),
   };
 }

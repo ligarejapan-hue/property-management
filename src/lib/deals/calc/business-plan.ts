@@ -9,7 +9,7 @@ import { daysInclusive } from "./dates";
 import { roundDiv } from "./proration";
 import { annualPropertyTaxOf } from "./settlement";
 import { pickRateContent, type DealCalc } from "./deal-calc";
-import { contractStamp, stampNote, type Brackets } from "./stamp";
+import { contractStamp, stampTableUsed, type StampTableUsed } from "./stamp";
 import { CASH_FLOW_REQUIRED_SECTIONS, buildCashFlow, type BusinessCashFlow } from "./business-cashflow";
 import { BUSINESS_SECTIONS, type BusinessSectionKey } from "../business-sections";
 
@@ -69,9 +69,6 @@ export interface BusinessPlanCalc {
   brokerageCap: { purchase: number | null; sale: number | null };
   missing: string[];
 }
-
-/** 実際に使った印紙税の表(基準日と、軽減/本則の説明)。 */
-export interface StampTableUsed { baseDate: string; note: string; brackets: Brackets["brackets"] }
 
 /** 自己資金の割合の注記(PDF・Excel で同じ文)。 */
 export const OWN_FUNDS_NOTE =
@@ -219,13 +216,10 @@ export function businessPlanCalc(
     acquisition: (price ?? 0) + counted("acquisition", acquisition.total),
     renovation: counted("renovation", renovation.total), holding: counted("holding", holding.total), sale: counted("sale", sale.total),
   });
-  const used = (table: Brackets | null, date: string): StampTableUsed | null =>
-    table ? { baseDate: date, note: stampNote(date), brackets: table.brackets } : null;
-
   return {
     kindBase: dc.kindBase, areaSqm: areaSqm ?? null, purchase, acquisition, renovation, holding, sale, profit,
     financing: { ownFunds: i.ownFunds, loanAmount: i.loanAmount, loanMonths: i.loanMonths, repayment: i.repayment },
-    ownFundsReturn, cashFlow, cashFlowOffBySections, stampTables: { purchase: used(stampTable, dc.baseDate), sale: used(saleStampTable, saleBaseDate) },
+    ownFundsReturn, cashFlow, cashFlowOffBySections, stampTables: { purchase: stampTableUsed(stampTable, dc.baseDate), sale: stampTableUsed(saleStampTable, saleBaseDate) },
     oc, brokerageCap: { purchase: cap(price, dc.baseDate), sale: cap(salePrice, saleBaseDate) }, missing,
   };
 }

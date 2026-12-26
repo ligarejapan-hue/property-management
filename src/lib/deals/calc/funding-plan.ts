@@ -5,7 +5,7 @@ import type { DealView } from "../view";
 import { capitalGainsEstimate, CAPITAL_GAINS_NOTE } from "./capital-gains";
 import { pickRateContent, type DealCalc } from "./deal-calc";
 import { loanPayment } from "./loan";
-import { contractStamp } from "./stamp";
+import { contractStamp, stampTableUsed, type StampTableUsed } from "./stamp";
 
 export interface FundingLine {
   key: string;
@@ -14,7 +14,7 @@ export interface FundingLine {
   amount: number | null;
 }
 
-export interface FundingLoanResult { annualRateBp: number; years: number; monthly: number; monthlyTotal: number }
+export interface FundingLoanResult { annualRateBp: number; years: number; monthly: number; monthlyTotal: number; /** 返済の総額 = 月々の返済額 × 回数。 */ repaymentTotal: number }
 
 export interface FundingPurchaseResult {
   lines: FundingLine[];
@@ -22,8 +22,10 @@ export interface FundingPurchaseResult {
   /** 必要な資金の合計 = 物件価格 + 諸費用。価格が無ければ null。 */
   total: number | null;
   loanAmount: number;
-  /** 借入額の決め方: 入力 / 自己資金から逆算 / 物件価格。 */
-  loanSource: "input" | "ownFunds" | "price";
+  /** 借入額の決め方: 入力 / 自己資金から逆算 / 物件価格に充てる自己資金から / 物件価格。 */
+  loanSource: "input" | "ownFunds" | "ownFundsForPrice" | "price";
+  /** 自己資金のうち物件価格に充てる額(loanSource が ownFundsForPrice のときだけ。物件価格を超える分は入れない)。 */
+  ownFundsForPrice: number | null;
   /** 自己資金(表示)= 合計 − 借入額。 */
   ownFunds: number | null;
   loans: FundingLoanResult[];
@@ -55,7 +57,12 @@ export interface FundingPlanCalc {
   missing: string[];
   purchase: FundingPurchaseResult;
   sale: FundingSaleResult;
+  /** 売買契約書の印紙に使った表(Excel の「印紙税の表」)。 */
+  stampTable: StampTableUsed | null;
 }
+
+/** 購入の書類の注記(ひな形 2026-12-24)。 */
+export const PURCHASE_ESTIMATE_NOTE = "税金・費用は概算です。最終の金額は、見積り・契約書・借入先の資料でご確認ください。";
 
 const sum = (xs: (number | null)[]) => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
 const otherLines = (xs: { label: string; amount: number }[]): FundingLine[] =>
@@ -93,6 +100,7 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
   const linesBeforeFee: FundingLine[] = [
     ...brokerageLines,
     { key: "stamp", label: "印紙(売買契約書)", amount: stamp },
+    { key: "loanStamp", label: "印紙(金銭消費貸借契約書)", amount: p.loanStamp },
     { key: "registrationTransfer", label: "登記費用(所有権移転)", amount: p.registrationTransfer ?? deal.costs.registrationFee },
     ...(building ? [{ key: "registrationPreservation", label: "登記費用(保存)", amount: p.registrationPreservation }] : []),
     { key: "registrationMortgage", label: "登記費用(抵当権設定)", amount: p.registrationMortgage },
@@ -111,9 +119,16 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
 
   let loanAmount: number;
   let loanSource: FundingPurchaseResult["loanSource"];
+  let ownFundsForPrice: number | null = null;
   if (p.loanAmount !== null) {
     loanAmount = p.loanAmount;
     loanSource = "input";
+  } else if (p.ownFunds !== null && p.ownFundsMode === "price") {
+    // 物件価格に充てる額だけを入れたとき: 借入額 = 物件価格 − その額(ひな形と同じ)。諸費用は別に自己資金で払う。
+    ownFundsForPrice = Math.min(p.ownFunds, price ?? p.ownFunds);
+    loanAmount = price === null ? 0 : price - ownFundsForPrice;
+    loanSource = "ownFundsForPrice";
+    if (price !== null && p.ownFunds > price) pNotes.push("物件価格に充てる自己資金が物件価格を超えているため、物件価格までを入れています。");
   } else if (p.ownFunds !== null) {
     // 定率の事務手数料は借入額で決まるので、逆算のときは除いて循環を断つ(固定額は含める)。
     loanAmount = Math.max(0, (price ?? 0) + costsExFee + fixedFee - p.ownFunds);
@@ -135,8 +150,10 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
   const monthlyHousing = kind === "unit" ? sum([t.managementFee, t.repairReserve, t.otherMonthly]) : null;
   const loans = p.loans.map((l) => {
     const monthly = loanPayment(loanAmount, l.annualRateBp, l.years);
-    return { ...l, monthly, monthlyTotal: monthly + (monthlyHousing ?? 0) };
+    return { ...l, monthly, monthlyTotal: monthly + (monthlyHousing ?? 0), repaymentTotal: monthly * l.years * 12 };
   });
+
+  pNotes.push(PURCHASE_ESTIMATE_NOTE);
 
   // ---- 売却 ----
   const v = inputs.sale;
@@ -149,6 +166,8 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
     { key: "mortgageCancellation", label: "抵当権抹消費用", amount: v.mortgageCancellation ?? deal.costs.cancellationFee },
     { key: "surveyFee", label: "測量費", amount: surveyFee },
     ...(kind !== "unit" ? [{ key: "demolitionFee", label: "解体費", amount: demolition }] : []),
+    { key: "disposalFee", label: "残置物の処分費", amount: v.disposalFee },
+    { key: "prepaymentFee", label: "ローンの繰り上げ返済の手数料", amount: v.prepaymentFee },
     ...otherLines(v.others),
   ];
   const sCostsTotal = sum(sLines.map((l) => l.amount));
@@ -164,7 +183,8 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
   } else if (!cg) {
     sNotes.push("譲渡所得税の表が売却日に当たらないため、目安を出せません。");
   } else {
-    // 譲渡費用: 仲介手数料・印紙・測量費・解体費・その他(抵当権抹消とローン残債は入れない)。
+    // 譲渡費用: 仲介手数料・印紙・測量費・解体費・その他(抵当権抹消・繰り上げ返済の手数料・残置物の処分費・ローン残債は入れない)。
+    if (v.disposalFee) sNotes.push("残置物の処分費は、譲渡所得税の目安の計算では費用に入れていません。");
     const sellingCosts = sum([brokerage, stamp, surveyFee, demolition, ...v.others.map((o) => o.amount)]);
     tax = capitalGainsEstimate({
       salePrice: price, acquisitionCost: v.acquisitionCost, sellingCosts, acquiredOn: v.acquiredOn,
@@ -174,10 +194,11 @@ export function fundingPlanCalc(deal: DealView, dc: DealCalc, inputs: FundingInp
 
   return {
     mode: inputs.mode, kindBase: kind, price, missing,
-    purchase: { lines, costsTotal, total, loanAmount, loanSource, ownFunds, loans, monthlyHousing, notes: pNotes },
+    purchase: { lines, costsTotal, total, loanAmount, loanSource, ownFundsForPrice, ownFunds, loans, monthlyHousing, notes: pNotes },
     sale: {
       lines: sLines, costsTotal: sCostsTotal, loanBalance, settlementReceive, depositOffset, netBeforeTax, tax,
       netAfterTax: tax && netBeforeTax !== null ? netBeforeTax - tax.total : null, taxNote: CAPITAL_GAINS_NOTE, notes: sNotes,
     },
+    stampTable: stampTableUsed(stampTable, dc.baseDate),
   };
 }

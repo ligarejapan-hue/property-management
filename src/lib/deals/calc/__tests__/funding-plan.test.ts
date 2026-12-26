@@ -40,7 +40,7 @@ describe("資金計画表(購入)", () => {
   it("諸費用の行と合計(仲介手数料=税込・印紙・登記は取引の登記費用・精算金=買主が払う向き)", () => {
     const p = run(deal, purchase({})).purchase;
     expect(p.lines.map((l) => l.key)).toEqual([
-      "brokerage", "stamp", "registrationTransfer", "registrationPreservation", "registrationMortgage", "scrivenerFee",
+      "brokerage", "stamp", "loanStamp", "registrationTransfer", "registrationPreservation", "registrationMortgage", "scrivenerFee",
       "loanFee", "loanGuarantee", "fireInsurance", "settlement", "acquisitionTax", "other-0",
     ]);
     expect(amount(p.lines, "brokerage")).toBe(1_056_000);
@@ -61,7 +61,7 @@ describe("資金計画表(購入)", () => {
     const p = run(deal, purchase({ loanAmount: 40_000_000, loans: [{ annualRateBp: 100, years: 35 }, { annualRateBp: 0, years: 35 }] })).purchase;
     expect(p.loanAmount).toBe(40_000_000);
     expect(p.loanSource).toBe("input");
-    expect(p.loans[0]).toEqual({ annualRateBp: 100, years: 35, monthly: 112_914, monthlyTotal: 142_914 });
+    expect(p.loans[0]).toEqual({ annualRateBp: 100, years: 35, monthly: 112_914, monthlyTotal: 142_914, repaymentTotal: 47_423_880 });
     expect(p.loans[1].monthly).toBe(95_238);
     expect(p.monthlyHousing).toBe(30_000);
     // 借入額が必要額を超えるときは知らせる(自己資金はマイナスで出す)。
@@ -118,7 +118,7 @@ describe("資金計画表(売却)", () => {
   it("費用(抹消は取引の抹消費用)・残債・精算金(受け取る向き)から手取り。依頼書の譲渡所得税の目安(長期・取得費不明=5%)", () => {
     const r = run(deal, sale({ loanBalance: 10_000_000, acquiredOn: "2015-03-01" }));
     const s = r.sale;
-    expect(s.lines.map((l) => l.key)).toEqual(["brokerage", "stamp", "mortgageCancellation", "surveyFee"]);
+    expect(s.lines.map((l) => l.key)).toEqual(["brokerage", "stamp", "mortgageCancellation", "surveyFee", "disposalFee", "prepaymentFee"]);
     expect(amount(s.lines, "mortgageCancellation")).toBe(30_000);
     expect(amount(s.lines, "surveyFee")).toBeNull();
     expect(s.costsTotal).toBe(1_096_000);

@@ -88,7 +88,7 @@ export async function POST(request: Request, ctx: Ctx) {
     if (!businessDocOf(docType) && docType !== "funding_plan" && docType !== "business_plan") {
       throw new ApiError(422, `${dealDocumentTitle(docType, "default")}は取引の書類から外したため、出せません`, "DOC_NOT_APPLICABLE");
     }
-    // 担当者の名前は事業計画書の頭の「担当」に出す(社内のユーザー名)。
+    // 担当者の名前は事業計画書・資金計画表の頭の「担当」に出す(社内のユーザー名)。
     const row = await prisma.deal.findUnique({ where: { id }, select: { ...DEAL_DETAIL_SELECT, assignee: { select: { name: true } } } });
     if (!row) throw new ApiError(404, "取引が見つかりません", "NOT_FOUND");
     // 保存してから発行するまでの間に、ほかの人が別の入力を保存していたら、その入力を自分の名前で発行しない(最終レビュー)。
@@ -148,8 +148,9 @@ export async function POST(request: Request, ctx: Ctx) {
     } else {
       const inputs = deal.fundingPlan;
       const text = settings.texts.funding_plan;
-      const { calc, html } = buildFundingPlan({ deal, rateRows, kinds: settings.propertyKinds, inputs, company, today, logo: branding.logo, text });
-      built = { variant: inputs.mode, inputs, calc, html, xlsx: () => buildFundingPlanXlsx({ deal, inputs, calc, company, issuedOn: today, text }) };
+      const assigneeName = row.assignee?.name ?? null;
+      const { calc, html } = buildFundingPlan({ deal, rateRows, kinds: settings.propertyKinds, inputs, company, today, logo: branding.logo, text, assigneeName });
+      built = { variant: inputs.mode, inputs, calc, html, xlsx: () => buildFundingPlanXlsx({ deal, inputs, calc, company, issuedOn: today, text, assigneeName }) };
     }
     if (!isChromiumAvailable()) {
       throw new ApiError(503, "PDF を作る仕組みが使えません(サーバーの設定)", "PDF_UNAVAILABLE");

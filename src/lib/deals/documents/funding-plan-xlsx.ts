@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import type { FundingPlanDocInput } from "./funding-plan";
+import { addStampSheet } from "./stamp-sheet";
 import { YEN, Writer, amountLines, sumOf } from "./xlsx-writer";
 
 /**
@@ -24,8 +25,14 @@ function purchaseSheet(w: Writer, i: FundingPlanDocInput) {
     : w.line("必要な資金の合計", { formula: `B${priceRow}+B${costsRow}`, result: p.total }, { bold: true });
 
   w.heading("資金の内訳");
-  const loanRow = w.line("借入額", p.loanAmount);
-  w.line("自己資金", p.ownFunds === null ? null : { formula: `B${totalRow}-B${loanRow}`, result: p.ownFunds });
+  // 物件価格に充てる額を入れたときは、借入額も数式(物件価格 − その額)にする。
+  const forPrice = c.price !== null ? p.ownFundsForPrice : null;
+  const forPriceRow = forPrice === null ? 0 : w.line("自己資金のうち物件価格に充てる額", forPrice);
+  const loanRow = w.line("借入額", forPrice === null ? p.loanAmount : { formula: `MAX(0,B${priceRow}-B${forPriceRow})`, result: p.loanAmount });
+  const ownRow = w.line("自己資金", p.ownFunds === null ? null : { formula: `B${totalRow}-B${loanRow}`, result: p.ownFunds });
+  if (forPrice !== null && p.ownFunds !== null) {
+    w.line("自己資金のうち諸費用に充てる額", { formula: `B${ownRow}-B${forPriceRow}`, result: p.ownFunds - forPrice });
+  }
 
   if (p.loans.length) {
     w.heading("ローンの比較(元利均等返済)");
@@ -33,9 +40,11 @@ function purchaseSheet(w: Writer, i: FundingPlanDocInput) {
     const rateRow = w.row++;
     const yearsRow = w.row++;
     const monthlyRow = w.row++;
+    const repaymentRow = w.row++;
     w.ws.getCell(`A${rateRow}`).value = "金利(年)";
     w.ws.getCell(`A${yearsRow}`).value = "返済期間(年)";
     w.ws.getCell(`A${monthlyRow}`).value = "月々の返済額";
+    w.ws.getCell(`A${repaymentRow}`).value = "返済の総額";
     const housing = p.monthlyHousing !== null;
     const housingRow = housing ? w.row++ : 0;
     const totalMonthlyRow = housing ? w.row++ : 0;
@@ -55,6 +64,9 @@ function purchaseSheet(w: Writer, i: FundingPlanDocInput) {
       const m = w.ws.getCell(`${col}${monthlyRow}`);
       m.value = { formula: `ROUNDDOWN(PMT(${col}${rateRow}/12,${col}${yearsRow}*12,-$B$${loanRow}),0)`, result: l.monthly };
       m.numFmt = YEN;
+      const rt = w.ws.getCell(`${col}${repaymentRow}`);
+      rt.value = { formula: `${col}${monthlyRow}*${col}${yearsRow}*12`, result: l.repaymentTotal };
+      rt.numFmt = YEN;
       if (housing) {
         const h = w.ws.getCell(`${col}${housingRow}`);
         h.value = p.monthlyHousing;
@@ -124,6 +136,7 @@ export async function buildFundingPlanXlsx(i: FundingPlanDocInput): Promise<Buff
   w.row = 2;
   w.text(`${i.inputs.customerName ?? ""} 様`);
   w.text(`作成日 ${i.issuedOn}`);
+  if (i.assigneeName) w.text(`担当 ${i.assigneeName}`);
   const snap = i.deal.propertySnapshot;
   const name = [snap.buildingName, snap.roomNo].filter(Boolean).join(" ");
   if (name) w.text(`物件名 ${name}`);
@@ -146,6 +159,9 @@ export async function buildFundingPlanXlsx(i: FundingPlanDocInput): Promise<Buff
   if (i.company.address) w.text(i.company.address);
   const tel = [i.company.tel && `TEL ${i.company.tel}`, i.company.fax && `FAX ${i.company.fax}`].filter(Boolean).join(" / ");
   if (tel) w.text(tel);
+
+  // 2枚目: 売買契約書の印紙に使った表(ひな形 2026-12-24・値だけ)。
+  addStampSheet(wb, i.calc.stampTable ? [{ title: "売買契約書", table: i.calc.stampTable }] : [], i.inputs.stampShare);
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
