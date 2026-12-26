@@ -23,6 +23,7 @@ import { lockPropertyRow } from "@/lib/property-record-guard";
 import { summarizePropertyDeals } from "@/lib/property-business-type";
 import { supportsUnitFields } from "@/lib/property-building-name";
 import { dealParcelOptions, readTargetParcels } from "@/lib/deals/target-parcels";
+import { propertySalePriceOf } from "@/lib/deals/business-prefill";
 import { withMailbox } from "@/lib/deals/mailbox";
 import { withDeliveryBox } from "@/lib/deals/delivery-box";
 import { withDealKeys } from "@/lib/deals/deal-keys";
@@ -50,7 +51,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     const p = row.propertyId
       ? await prisma.property.findUnique({
         where: { id: row.propertyId },
-        select: { createdBy: true, assignedTo: true, propertyType: true, lotNumber: true, buildingNumber: true, extraParcels: true },
+        select: { createdBy: true, assignedTo: true, propertyType: true, lotNumber: true, buildingNumber: true, extraParcels: true, salePrice: true },
       })
       : null;
     const canOpenProperty = !!p && hasPermission(perms, "property", "read") && canAccessPropertyRecord(session, p);
@@ -66,7 +67,9 @@ export async function GET(_req: Request, ctx: Ctx) {
     }) : [];
     const relatedDeals = summarizePropertyDeals(related).map((d, i) => ({ ...d, price: related[i].price === null ? null : Number(related[i].price) }));
     const parcelOptions = p && canOpenProperty && !supportsUnitFields(p.propertyType) ? dealParcelOptions(p, { always: !!readTargetParcels(row.targetParcels) }) : [];
-    return NextResponse.json({ deal: toDealView(row), canOpenProperty, canChangeStatus, canChangeAssignee, canMoveCaseStatus, canDelete, relatedDeals, parcelOptions }, { headers: NO_STORE });
+    // 物件の販売価格(事業計画書の「売却価格」が空のときの最初の値・物件を見られる人だけ・保存は万円なので円にして返す・2026-12-25)。
+    const propertySalePrice = p && canOpenProperty ? propertySalePriceOf(p.salePrice) : null;
+    return NextResponse.json({ deal: toDealView(row), canOpenProperty, canChangeStatus, canChangeAssignee, canMoveCaseStatus, canDelete, relatedDeals, parcelOptions, propertySalePrice }, { headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
   }
