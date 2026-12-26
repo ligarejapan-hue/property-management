@@ -388,6 +388,25 @@ describe("業務書類の発行(段5a)", () => {
     expect((await res.json()).error.code).toBe("DOC_TOO_LONG");
     expect(renderHtmlToPdfDocument).toHaveBeenCalledTimes(6);
   });
+  it("精算書: 部屋ごとの内訳つきで入らなければ、内訳を外した形で同じ順に作り直す・それでも入らなければ断る", async () => {
+    const room = { tenant: null, contractType: "ordinary", period: null, rent: 80_000, commonFee: 0, parking: 0, other: 0, deposit: 0, arrears: false, arrearsAmount: 0, manager: null };
+    pm.deal.findUnique.mockResolvedValue({ ...row, hasOc: true, leases: [{ ...room, room: "101" }, { ...room, room: "102" }] });
+    const post = () => POST(json("POST", { docType: "settlement_statement", version: 3 }), ctx);
+    const calls = () => (renderHtmlToPdfDocument as Fn).mock.calls.map((c) => (c[0] as string).includes("部屋ごとの内訳"));
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    expect((await post()).status).toBe(201);
+    expect(calls()).toEqual([true]);
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    for (let i = 0; i < 2; i++) (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+    expect((await post()).status).toBe(201);
+    expect(calls()).toEqual([true, true, false]);
+    (renderHtmlToPdfDocument as Fn).mockClear();
+    for (let i = 0; i < 4; i++) (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));
+    const res = await post();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("DOC_TOO_LONG");
+    expect(calls()).toEqual([true, true, false, false]);
+  });
   it("1ページだけでない書類(媒介契約書)は2ページでもそのまま作る", async () => {
     (renderHtmlToPdfDocument as Fn).mockClear();
     (renderHtmlToPdfDocument as Fn).mockResolvedValueOnce(Buffer.from(TWO));

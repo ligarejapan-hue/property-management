@@ -83,8 +83,11 @@ export interface BusinessDocDef {
    * 発行の道が普通の形 → 9pt →(社内用 internal は)8.5pt の順に作り、それでも 2 ページ以上なら message で断る。
    */
   onePage?: { message: string; internal?: boolean; /** A4 で入らなければ A3 1枚(準備チェックリスト・2026-12-15 発注者)。 */ a3?: boolean };
-  /** 組み立て。html = PDF にするもの(詰め方の段は発行の道が付ける)。maxPages=onePage の書類で認める枚数(既定 1・法人の属性調査書だけ 2)。 */
-  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number };
+  /**
+   * 組み立て。html = PDF にするもの(詰め方の段は発行の道が付ける)。maxPages=onePage の書類で認める枚数(既定 1・法人の属性調査書だけ 2)。
+   * htmlWithoutDetails = onePage の書類で、html が1ページに入らないときに使う、付け足しの内訳を外した形(精算書の部屋ごとの内訳)。
+   */
+  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number; htmlWithoutDetails?: string };
 }
 
 const emptyOptions = z.object({}).strict();
