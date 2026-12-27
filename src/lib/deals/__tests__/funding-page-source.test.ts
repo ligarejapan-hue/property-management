@@ -11,8 +11,8 @@ describe("資金計画表の画面", () => {
     const src = read(FORM);
     expect(src).toContain('aria-label="購入・売却の切り替え"');
     expect(src).toContain("aria-pressed={form.mode === m}");
-    // 切り替えは mode だけを変える(もう一方の入力・お客様名は消さない)。
-    expect(src).toContain("setForm((f) => ({ ...f, mode: m }))");
+    // 切り替えは mode と、当事者の名前のままのお客様名だけを変える(もう一方の入力・手で打ったお客様名は消さない)。
+    expect(src).toContain("setForm((f) => ({ ...f, mode: m, customerName: customerNameAfterSwitch(");
   });
 
   it("ローンの比較は3つまで(3つあれば足すボタンを出さない)", () => {

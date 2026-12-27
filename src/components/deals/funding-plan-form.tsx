@@ -10,6 +10,7 @@ import { yenText } from "@/lib/deals/money-forms";
 import {
   PURCHASE_YEN_LABELS, SALE_YEN_LABELS, fundingFormFromInputs, fundingInputsFromForm, type FundingForm,
 } from "@/lib/deals/funding-forms";
+import { customerNameAfterSwitch, customerNameOf } from "@/lib/deals/funding-customer";
 import type { FundingPlanCalc } from "@/lib/deals/calc/funding-plan";
 import type { BasePropertyKind } from "@/lib/deals/constants";
 import type { DealView } from "@/lib/deals/view";
@@ -37,7 +38,11 @@ type Sale = FundingForm["sale"];
 export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
   deal: DealView; kindBase: BasePropertyKind | null; onSaved: () => Promise<void>; onIssue: (n: IssueNotice | null) => void;
 }) {
-  const [form, setForm] = useState<FundingForm>(() => fundingFormFromInputs(deal.fundingPlan));
+  // お客様名がまだ保存されていなければ、当事者(購入=買主・売却=売主)の名前を最初の値にする(打ち直せる・ひな形 2026-12-24)。
+  const [form, setForm] = useState<FundingForm>(() => {
+    const saved = fundingFormFromInputs(deal.fundingPlan);
+    return saved.customerName ? saved : { ...saved, customerName: customerNameOf(deal.parties, saved.mode) ?? "" };
+  });
   const [preview, setPreview] = useState<{ html: string; calc: FundingPlanCalc } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +113,8 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
 
   const purchase = form.mode === "purchase";
   const building = kindBase !== "land";
+  const partyName = customerNameOf(deal.parties, form.mode);
+  const priceOnly = form.purchase.ownFundsMode === "price";
   const yenField = (label: string, value: string, onChange: (v: string) => void, hint?: string) => (
     <Field label={label} hint={hint}><YenInput label={label} value={value} onChange={onChange} /></Field>
   );
@@ -119,7 +126,7 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
       <fieldset disabled={saving !== false} className="min-w-0 space-y-6">
         <div role="group" aria-label="購入・売却の切り替え" className="inline-flex gap-1">
           {(["purchase", "sale"] as const).map((m) => (
-            <Button key={m} size="sm" variant={form.mode === m ? "primary" : "secondary"} aria-pressed={form.mode === m} onClick={() => setForm((f) => ({ ...f, mode: m }))}>
+            <Button key={m} size="sm" variant={form.mode === m ? "primary" : "secondary"} aria-pressed={form.mode === m} onClick={() => setForm((f) => ({ ...f, mode: m, customerName: customerNameAfterSwitch(f.customerName, deal.parties, f.mode, m) }))}>
               {m === "purchase" ? "購入" : "売却"}
             </Button>
           ))}
@@ -128,6 +135,11 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
         <section className="grid gap-4 sm:grid-cols-2">
           <Field label="お客様名">
             <input value={form.customerName} onChange={(e) => setForm((f) => ({ ...f, customerName: e.target.value }))} maxLength={100} aria-label="お客様名" className={inputCls} />
+            {partyName && form.customerName.trim() !== partyName && (
+              <Button variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, customerName: partyName }))}>
+                {purchase ? "買主" : "売主"}の「{partyName}」を入れる
+              </Button>
+            )}
           </Field>
           <Field label="売買契約書の印紙">
             <select aria-label="売買契約書の印紙" value={form.stampShare} onChange={(e) => setForm((f) => ({ ...f, stampShare: e.target.value as FundingForm["stampShare"] }))} className={inputCls}>
@@ -150,6 +162,7 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
                 {building && yenField(PURCHASE_YEN_LABELS.registrationPreservation, form.purchase.registrationPreservation, (v) => setP("registrationPreservation", v))}
                 {yenField(PURCHASE_YEN_LABELS.registrationMortgage, form.purchase.registrationMortgage, (v) => setP("registrationMortgage", v))}
                 {yenField(PURCHASE_YEN_LABELS.scrivenerFee, form.purchase.scrivenerFee, (v) => setP("scrivenerFee", v))}
+                {yenField(PURCHASE_YEN_LABELS.loanStamp, form.purchase.loanStamp, (v) => setP("loanStamp", v), "借入額で変わります。電子契約なら0")}
                 <Field label="ローン事務手数料の決め方">
                   <select aria-label="ローン事務手数料の決め方" value={form.purchase.loanFeeType} onChange={(e) => setP("loanFeeType", e.target.value as Purchase["loanFeeType"])} className={inputCls}>
                     <option value="fixed">定額</option>
@@ -173,10 +186,20 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
             <section className="space-y-3">
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">資金</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                {yenField(PURCHASE_YEN_LABELS.ownFunds, form.purchase.ownFunds, (v) => setP("ownFunds", v))}
+                <Field label="自己資金の数え方">
+                  <select aria-label="自己資金の数え方" value={form.purchase.ownFundsMode} onChange={(e) => setP("ownFundsMode", e.target.value as Purchase["ownFundsMode"])} className={inputCls}>
+                    <option value="total">諸費用も含めた全部の額</option>
+                    <option value="price">物件価格に充てる額だけ</option>
+                  </select>
+                </Field>
+                {yenField(PURCHASE_YEN_LABELS.ownFunds, form.purchase.ownFunds, (v) => setP("ownFunds", v), priceOnly ? "物件価格に充てる額" : "諸費用も含めた額")}
                 {yenField(PURCHASE_YEN_LABELS.loanAmount, form.purchase.loanAmount, (v) => setP("loanAmount", v), "空なら自動")}
               </div>
-              <p className="text-xs text-gray-500">借入額が空のときは「必要な資金の合計−自己資金」、自己資金も空なら物件価格を借りる計算にします。</p>
+              <p className="text-xs text-gray-500">
+                {priceOnly
+                  ? "借入額が空のときは「物件価格−自己資金」で計算し、諸費用は別に自己資金で払う形にします。自己資金も空なら物件価格を借りる計算にします。"
+                  : "借入額が空のときは「必要な資金の合計−自己資金」、自己資金も空なら物件価格を借りる計算にします。"}
+              </p>
             </section>
 
             <section className="space-y-3">
@@ -218,6 +241,8 @@ export default function FundingPlanForm({ deal, kindBase, onSaved, onIssue }: {
                 {yenField(SALE_YEN_LABELS.mortgageCancellation, form.sale.mortgageCancellation, (v) => setS("mortgageCancellation", v), "空なら取引の抹消費用")}
                 {yenField(SALE_YEN_LABELS.surveyFee, form.sale.surveyFee, (v) => setS("surveyFee", v), "空なら取引の測量費")}
                 {kindBase !== "unit" && yenField(SALE_YEN_LABELS.demolitionFee, form.sale.demolitionFee, (v) => setS("demolitionFee", v))}
+                {yenField(SALE_YEN_LABELS.disposalFee, form.sale.disposalFee, (v) => setS("disposalFee", v))}
+                {yenField(SALE_YEN_LABELS.prepaymentFee, form.sale.prepaymentFee, (v) => setS("prepaymentFee", v), "借入先で変わります")}
                 {yenField(SALE_YEN_LABELS.loanBalance, form.sale.loanBalance, (v) => setS("loanBalance", v))}
               </div>
               <OtherRows rows={form.sale.others} onChange={(rows) => setS("others", rows)} />

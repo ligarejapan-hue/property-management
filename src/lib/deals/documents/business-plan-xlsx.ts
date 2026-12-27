@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import type { CompanyProfile } from "@/lib/sales-sheet/company-profile-store";
-import { OWN_FUNDS_NOTE, type BusinessPlanCalc, type StampTableUsed } from "../calc/business-plan";
+import { OWN_FUNDS_NOTE, type BusinessPlanCalc } from "../calc/business-plan";
+import type { StampTableUsed } from "../calc/stamp";
 import { CASH_FLOW_MISSING_NOTE, CASH_FLOW_OVERFLOW_NOTE, CASH_FLOW_ROWS, CASH_FLOW_SECTIONS_NOTE, type BusinessCashFlow, type CashFlowRowKey } from "../calc/business-cashflow";
 import {
   BUSINESS_VARIANT_LABELS, COMPARABLE_KIND_LABELS, REPAYMENT_LABELS, type BusinessInputs,
@@ -8,6 +9,9 @@ import {
 import type { BusinessSectionKey } from "../business-sections";
 import type { DealView } from "../view";
 import { PERCENT, YEN, Writer, amountLines, sumOf, type XlsxValue } from "./xlsx-writer";
+import { STAMP_SHEET, addStampSheet, type StampGroup } from "./stamp-sheet";
+
+export { STAMP_SHEET };
 
 /**
  * 事業計画書の Excel(設計 §4.8・計画 段4後半の読み替え 1〜2)。出すセクションは画面・PDF と同じ。
@@ -30,7 +34,6 @@ export interface BusinessPlanXlsxInput {
 
 export const BUSINESS_PLAN_SHEET = "事業計画書";
 export const CASH_FLOW_SHEET = "月ごとの資金繰り";
-export const STAMP_SHEET = "印紙税の表";
 const f = (formula: string, result: number): XlsxValue => ({ formula, result });
 
 /** 月ごとの資金繰りが引く、1枚目のセル(無いセクションは値)。 */
@@ -238,7 +241,7 @@ export async function buildBusinessPlanXlsx(i: BusinessPlanXlsxInput): Promise<B
       sale: ref(cashFlow.saleTotalRef),
     });
   }
-  addStampSheet(wb, c.stampTables, i.inputs.stampShare);
+  addStampSheet(wb, stampGroups(c.stampTables), i.inputs.stampShare);
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -337,43 +340,12 @@ function addCashFlowSheet(wb: ExcelJS.Workbook, cf: BusinessCashFlow, refs: Plan
 }
 
 /** 3枚目「印紙税の表」。この計画で使った表(仕入・販売の契約書)を値だけで出す。同じ表なら1つにまとめる。 */
-function addStampSheet(wb: ExcelJS.Workbook, t: BusinessPlanCalc["stampTables"], share: BusinessInputs["stampShare"]) {
-  const ws = wb.addWorksheet(STAMP_SHEET);
-  ws.getColumn(1).width = 36;
-  ws.getColumn(2).width = 16;
-  ws.getCell("A1").value = "不動産売買契約書の印紙税(この計画で使った表)";
-  ws.getCell("A1").font = { bold: true, size: 14 };
-  ws.getCell("A2").value = "取引の設定の税率の表から、契約書の基準日で引いた表です。";
-  let row = 3;
-  if (share === "half") ws.getCell(`A${row++}`).value = "印紙は折半のため、計画にはこの額の半分(円未満切り捨て)を入れています。";
+function stampGroups(t: BusinessPlanCalc["stampTables"]): StampGroup[] {
   const same = (a: StampTableUsed | null, b: StampTableUsed | null) =>
     !!a && !!b && a.note === b.note && JSON.stringify(a.brackets) === JSON.stringify(b.brackets);
-  const groups: { title: string; table: StampTableUsed }[] = [];
-  if (t.purchase && same(t.purchase, t.sale)) groups.push({ title: "仕入・販売の契約書", table: t.purchase });
-  else {
-    if (t.purchase) groups.push({ title: "仕入の契約書", table: t.purchase });
-    if (t.sale) groups.push({ title: "販売の契約書", table: t.sale });
-  }
-  if (!groups.length) {
-    ws.getCell(`A${row + 1}`).value = "使える印紙税の表がありません(取引の設定の税率の表を確かめてください)。";
-    return;
-  }
-  for (const g of groups) {
-    row++;
-    ws.getCell(`A${row}`).value = `${g.title}(基準日 ${g.table.baseDate}):${g.table.note}`;
-    ws.getCell(`A${row++}`).font = { bold: true };
-    ws.getCell(`A${row}`).value = "契約金額(この金額以下・円)";
-    ws.getCell(`B${row}`).value = "印紙税(円)";
-    ws.getCell(`A${row}`).font = { bold: true };
-    ws.getCell(`B${row++}`).font = { bold: true };
-    for (const b of g.table.brackets) {
-      const a = ws.getCell(`A${row}`);
-      a.value = b.upTo === null ? "それより上" : b.upTo;
-      if (b.upTo !== null) a.numFmt = YEN;
-      const tax = ws.getCell(`B${row++}`);
-      tax.value = b.tax;
-      tax.numFmt = YEN;
-    }
-    ws.getCell(`A${row++}`).value = "※1万円未満は非課税(0円)です。";
-  }
+  if (t.purchase && same(t.purchase, t.sale)) return [{ title: "仕入・販売の契約書", table: t.purchase }];
+  return [
+    ...(t.purchase ? [{ title: "仕入の契約書", table: t.purchase }] : []),
+    ...(t.sale ? [{ title: "販売の契約書", table: t.sale }] : []),
+  ];
 }
