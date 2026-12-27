@@ -1,4 +1,4 @@
-import { CROSSCHECK_DOC_FIELDS, docUsesField, normalizeDate, type CrosscheckDocument, type IssuedDocFacts } from "./crosscheck";
+import { CHANGE_DATE_DOCS, CROSSCHECK_DOC_FIELDS, docUsesField, normalizeDate, type CrosscheckDocument, type IssuedDocFacts } from "./crosscheck";
 import { dealDocumentTitle } from "./documents/issue";
 import { jstDateString } from "./datetime";
 import type { DealView } from "./view";
@@ -21,8 +21,8 @@ export function buildCrosscheckFacts(
 ): CrosscheckDocument {
   const out: CrosscheckDocument = {};
   if (docUsesField("price", docType, options)) out.price = deal.price;
-  // 賃貸人変更のお知らせの日付は発行のときに選ぶ変更日(inputSnapshot に残る)。
-  if (docUsesField("settlementDate", docType, options) && docType !== "landlord_change_notice") {
+  // 賃貸人変更のお知らせ・管理会社への通知の日付は発行のときに選ぶ変更日(inputSnapshot に残る)。
+  if (docUsesField("settlementDate", docType, options) && !CHANGE_DATE_DOCS[docType]) {
     out.settlementDate = deal.settlementAt ? jstDateString(new Date(deal.settlementAt)) : null;
   }
   if (CROSSCHECK_DOC_FIELDS.activeRights.includes(docType) && registry) out.activeRights = registry.activeRights;
@@ -67,7 +67,7 @@ export function readIssuedFacts(r: IssuedDocRow): IssuedDocFacts {
     title: dealDocumentTitle(r.docType, r.variant), issuedAt: r.issuedAt.toISOString(),
     ...legacyFacts(r.docType, calc), ...readFacts(calc[CROSSCHECK_FACTS_KEY]),
   };
-  if (r.docType === "landlord_change_notice") {
+  if (CHANGE_DATE_DOCS[r.docType]) {
     const on = obj(obj(r.inputSnapshot).options).changeOn;
     if (typeof on === "string") out.settlementDate = normalizeDate(on) ?? on;
     else if (on === null) out.settlementDate = null;

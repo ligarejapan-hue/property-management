@@ -388,6 +388,16 @@ describe("表記の違い(異体字)", () => {
   });
 });
 
+describe("管理会社への通知・敷金の引継ぎ確認書の日付(2026-12-27)", () => {
+  const issued = (docType: string) => doc({ documentId: docType, docType, title: docType, settlementDate: "2026-12-01" });
+  it("管理会社への通知は決済日と違っても不一致にしない・敷金の引継ぎ確認書は不一致にする", () => {
+    const a = buildCrosscheck(base({ documents: [issued("manager_change_notice"), issued("landlord_change_notice")] }));
+    expect(a.items.filter((x) => x.status === "kind_differs").map((x) => x.key).sort()).toEqual(["landlord_change_date", "manager_change_date"]);
+    expect(a.mismatchCount).toBe(0);
+    expect(buildCrosscheck(base({ documents: [issued("deposit_handover")] })).mismatchCount).toBe(1);
+  });
+});
+
 describe("賃貸人変更のお知らせの変更日", () => {
   const notice = (settlementDate: string | null) => doc({ documentId: "n", docType: "landlord_change_notice", title: "賃貸人変更のお知らせ", settlementDate });
   it("決済日と別の日は不一致でなく種類が違う", () => {

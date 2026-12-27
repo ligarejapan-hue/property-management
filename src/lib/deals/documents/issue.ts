@@ -29,6 +29,10 @@ export const DEAL_DOC_TYPES = {
   tenant_survey: { label: "賃借人属性調査書", variants: { default: "" } },
   landlord_change_notice: { label: "賃貸人変更のお知らせ", variants: { default: "" } },
   handover_checklist: { label: "引継書類チェックリスト", variants: { default: "" } },
+  // 2026-12-27: 賃借人の名前を出したかで版を分ける。
+  rent_roll: { label: "レントロール", variants: { default: "", with_tenant: "賃借人名入り" } },
+  manager_change_notice: { label: "管理会社への通知", variants: { default: "" } },
+  deposit_handover: { label: "敷金の引継ぎ確認書", variants: { default: "" } },
   checklist_contract: { label: "書類確認書(契約時)", variants: { default: "" } },
   settlement_guide_seller: { label: "残金決済のご案内(売主様)", variants: { default: "" } },
   checklist_settlement: { label: "書類確認書(決済時)", variants: { default: "" } },

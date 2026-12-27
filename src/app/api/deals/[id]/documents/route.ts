@@ -133,7 +133,7 @@ export async function POST(request: Request, ctx: Ctx) {
       }
       built = {
         variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, htmlWithoutDetails: out.htmlWithoutDetails, onePage: businessDoc.onePage, maxPages: out.maxPages,
-        xlsx: () => buildValuesXlsx({ title: businessDoc.label, dealNo: deal.dealNo, issuedOn: today, rows: out.rows, issuerName: out.issuerName ?? company.nameJa }),
+        xlsx: () => buildValuesXlsx({ title: businessDoc.label, dealNo: deal.dealNo, issuedOn: today, rows: out.rows, issuerName: out.issuerName ?? company.nameJa, table: out.table }),
       };
     } else if (docType === "business_plan") {
       const inputs = deal.businessPlan;
