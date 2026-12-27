@@ -3,6 +3,7 @@ import {
   assessmentsSchema, costsSchema, settlementTermsSchema, leaseSchema, overridesSchema, dealUpdateSchema,
   DEFAULT_ASSESSMENTS, DEFAULT_COSTS, DEFAULT_TERMS,
 } from "../schemas";
+import { textify, untextify } from "../money-forms";
 import { readAssessments, readCosts, readLeases, readOverrides, readTerms } from "../inputs";
 
 const lease = {
@@ -21,6 +22,25 @@ describe("段2の入力の検証", () => {
     expect(() => assessmentsSchema.parse({ rows: [{ building: 1, land: 1, shareNum: 3, shareDen: 2 }], landRatioBp: 10000 })).toThrow();
     expect(() => leaseSchema.parse({ ...lease, rent: -1 })).toThrow();
     expect(() => leaseSchema.parse({ ...lease, rent: 1.5 })).toThrow();
+  });
+  it("部屋のレントロールの欄(2026-12-27): 入れていれば残り、画面の保存を通っても消えない", () => {
+    const full = { ...lease, area: 45.67, layout: "1LDK", movedInOn: "2025-04-01", assumedRent: 85_000, guarantor: "架空保証" };
+    expect(readLeases([full])).toEqual([full]);
+    expect(dealUpdateSchema.parse({ version: 1, leases: [full] }).leases).toEqual([full]);
+    const { value } = untextify(textify(readLeases([full])[0], ["rent"]), ["rent"], () => "賃料");
+    expect(leaseSchema.parse(value)).toEqual(full);
+  });
+  it("部屋のレントロールの欄が空なら鍵ごと持たない(この欄を知らない前の版へ戻しても、部屋が消えない)", () => {
+    const blank = { ...lease, area: null, layout: "　", movedInOn: null, assumedRent: null, guarantor: null };
+    expect(Object.keys(leaseSchema.parse(blank)).sort()).toEqual(Object.keys(lease).sort());
+    expect(Object.keys(leaseSchema.parse(lease)).sort()).toEqual(Object.keys(lease).sort());
+    expect(leaseSchema.parse({ ...lease, assumedRent: 0 })).toEqual({ ...lease, assumedRent: 0 });
+  });
+  it("部屋の広さは小数2桁まで・入居日は実在する日・知らない鍵は受け付けない", () => {
+    for (const area of [0.01, 19.99, 45.6, 33.33, 1234.56, 99_999.99]) expect(leaseSchema.safeParse({ ...lease, area }).success).toBe(true);
+    for (const bad of [{ area: 0 }, { area: -1 }, { area: 10.123 }, { movedInOn: "2025-02-30" }, { assumedRent: 1.5 }, { unknown: 1 }]) {
+      expect(leaseSchema.safeParse({ ...lease, ...bad }).success).toBe(false);
+    }
   });
   it("上書きは決まった鍵だけ・一部だけでよい", () => {
     expect(overridesSchema.parse({ brokerageFee: 900_000 })).toEqual({ brokerageFee: 900_000 });

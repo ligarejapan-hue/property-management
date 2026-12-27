@@ -6,7 +6,7 @@ import {
   BANK_ACCOUNT_TYPES, BASE_PROPERTY_KINDS, DEAL_BUSINESS_TYPES, DEAL_PARTY_ROLES, DEAL_PARTY_TYPES,
   DEAL_STATUSES, DEAL_TRADE_SIDES, LAND_RIGHTS,
 } from "./constants";
-import { text, yenInt } from "./schema-parts";
+import { isoDate, text, yenInt } from "./schema-parts";
 import { fundingInputsSchema } from "./funding-schema";
 import { businessInputsSchema } from "./business-schema";
 import { sectionMatrixSchema } from "./business-sections";
@@ -201,7 +201,22 @@ export const leaseSchema = z.object({
   room: text(30), tenant: text(100), contractType: z.enum(["ordinary", "fixed_term"]), period: text(100),
   rent: yenInt, commonFee: yenInt, parking: yenInt, other: yenInt, deposit: yenInt,
   arrears: z.boolean(), arrearsAmount: yenInt, manager: text(100),
-}).strict();
+  // レントロールの欄(2026-12-27)。広さ(㎡・小数2桁まで)・間取り・入居日・空室の想定賃料・保証会社。
+  area: z.number().positive().max(99_999.99).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "小数は2桁までです").nullish(),
+  layout: text(30).optional(),
+  movedInOn: isoDate.nullish(),
+  assumedRent: yenInt.nullish(),
+  guarantor: text(100).optional(),
+}).strict().transform(({ area, layout, movedInOn, assumedRent, guarantor, ...base }) => ({
+  ...base,
+  // 空の欄は鍵ごと持たない: この欄を知らない前の版は、知らない鍵のある部屋を読めずに落とす(readLeases)。
+  // 入れていない部屋は今までと同じ形のまま保存して、前の版へ戻しても消えないようにする。
+  ...(area != null ? { area } : {}),
+  ...(layout != null ? { layout } : {}),
+  ...(movedInOn != null ? { movedInOn } : {}),
+  ...(assumedRent != null ? { assumedRent } : {}),
+  ...(guarantor != null ? { guarantor } : {}),
+}));
 export type Lease = z.output<typeof leaseSchema>;
 export const leasesSchema = z.array(leaseSchema).max(200);
 
