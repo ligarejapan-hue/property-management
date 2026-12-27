@@ -105,7 +105,7 @@ export async function POST(request: Request, ctx: Ctx) {
     const businessDoc = businessDocOf(docType);
     // 担当者の名前は業務書類(書類確認書の頭)にだけ使う。
     // 書類の種類ごとに、保存済みの入力 → 計算と HTML → Excel を作る(保存・版・後片付けは共通)。
-    let built: { variant: string; inputs: object; calc: object; html: string; onePage?: { message: string; internal?: boolean; a3?: boolean }; maxPages?: number; xlsx: () => Promise<Buffer> };
+    let built: { variant: string; inputs: object; calc: object; html: string; htmlWithoutDetails?: string; onePage?: { message: string; internal?: boolean; a3?: boolean }; maxPages?: number; xlsx: () => Promise<Buffer> };
     let docRegistry: BusinessDocContext["registry"];
     if (businessDoc) {
       const bctx: BusinessDocContext = {
@@ -132,7 +132,7 @@ export async function POST(request: Request, ctx: Ctx) {
         throw e;
       }
       built = {
-        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, onePage: businessDoc.onePage, maxPages: out.maxPages,
+        variant: businessDoc.variantOf ? businessDoc.variantOf(parsed) : "default", inputs: { options: parsed }, calc: { settlement: bctx.calc.settlement }, html: out.html, htmlWithoutDetails: out.htmlWithoutDetails, onePage: businessDoc.onePage, maxPages: out.maxPages,
         xlsx: () => buildValuesXlsx({ title: businessDoc.label, dealNo: deal.dealNo, issuedOn: today, rows: out.rows, issuerName: out.issuerName ?? company.nameJa }),
       };
     } else if (docType === "business_plan") {
@@ -166,6 +166,13 @@ export async function POST(request: Request, ctx: Ctx) {
       for (const step of steps.slice(1)) {
         if (pdfPageCount(pdf) <= maxPages) break;
         pdf = await renderHtmlToPdfDocument(onePageDocumentHtml(built.html, step));
+      }
+      // 付け足しの内訳(精算書の部屋ごと)のせいで入らないなら、内訳を外して同じ順に作り直す(内訳のせいで発行できなくしない)。
+      if (built.htmlWithoutDetails) {
+        for (const step of steps) {
+          if (pdfPageCount(pdf) <= maxPages) break;
+          pdf = await renderHtmlToPdfDocument(onePageDocumentHtml(built.htmlWithoutDetails, step));
+        }
       }
       if (pdfPageCount(pdf) > maxPages) throw new ApiError(422, built.onePage.message, "DOC_TOO_LONG");
     } else {
