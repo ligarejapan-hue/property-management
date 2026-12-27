@@ -366,7 +366,7 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
           ? { ...values, keys: keyRows.filter((k) => !keyRowBlank(k)).map((k) => ({ label: k.label.trim(), count: Number(k.count) })), receivedOn: str(values.receivedOn) || null }
           : doc.docType === "power_of_attorney"
             ? { ...values, otherMatter: str(values.otherMatter).trim() || null, signedOn: str(values.signedOn) || null }
-            : doc.docType === "landlord_change_notice"
+            : doc.docType === "landlord_change_notice" || doc.docType === "manager_change_notice"
               ? { ...values, changeOn: str(values.changeOn) || null }
               : doc.docType === "settlement_guide_seller"
                 ? {
@@ -691,6 +691,26 @@ function IssueDialog({ dealId, doc, version, guides, onCancel, onDone }: {
               <textarea value={str(values.payee)} onChange={(e) => set("payee", e.target.value || null)} maxLength={300} rows={2} aria-label="賃料のお振込先" className={inputCls} />
             </Field>
             <p className="text-xs text-gray-500">賃借人のいる部屋ごとに1枚ずつ作ります。売主・買主の押印の欄は空けて出します。</p>
+          </>
+        )}
+        {doc.docType === "manager_change_notice" && (
+          <>
+            <Field label="変更日(初期値は決済日)">
+              <input type="date" value={str(values.changeOn)} onChange={(e) => set("changeOn", e.target.value)} aria-label="変更日" className={inputCls} />
+            </Field>
+            <Field label="賃料などのご送金先">
+              <textarea value={str(values.payee)} onChange={(e) => set("payee", e.target.value || null)} maxLength={300} rows={2} aria-label="賃料などのご送金先" className={inputCls} />
+            </Field>
+            <p className="text-xs text-gray-500">管理会社ごとに1枚ずつ、売主・買主の連名で作ります(OC タブの「管理会社」が宛名です)。押印の欄と、管理会社に書いていただく欄は空けて出します。</p>
+          </>
+        )}
+        {doc.docType === "rent_roll" && (
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={values.showTenant === true} onChange={(e) => set("showTenant", e.target.checked)} />
+              賃借人の名前を出す
+            </label>
+            <p className="text-xs text-gray-500">チェックが無ければ、名前の代わりに「入居中」と出します。渡す相手に名前を見せてよいか確かめてから付けてください。</p>
           </>
         )}
         {CHECKLISTS.has(doc.docType) && (

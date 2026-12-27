@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BusinessDocContext, ValueRow } from "./business/common";
+import type { BusinessDocContext, ValueRow, ValueTable } from "./business/common";
 import { partiesOf, type Choice } from "./business/common";
 import { buildSettlementStatement } from "./business/settlement-statement";
 import {
@@ -16,6 +16,9 @@ import {
   buildHandoverChecklist, buildLandlordChangeNotice, buildOcPurchaseConsult, buildTenantSurvey, landlordChangeDefaults,
   landlordChangeOptionsSchema, occupiedLeases,
 } from "./business/oc-docs";
+import {
+  buildDepositHandover, buildManagerChangeNotice, buildRentRoll, managerNoticeMissing, managerNoticeOptionsSchema, rentRollOptionsSchema,
+} from "./business/oc-transfer-docs";
 import { buildChecklistDoc, checklistDefaults, checklistMissing, checklistOptionsSchema } from "./business/checklist-doc";
 import {
   addresseeChoices, addresseeMissingChoices, buildContractGuide, contractGuideMissing, contractGuideOptionsSchema, defaultAddressee, defaultContractBelongings,
@@ -87,7 +90,7 @@ export interface BusinessDocDef {
    * 組み立て。html = PDF にするもの(詰め方の段は発行の道が付ける)。maxPages=onePage の書類で認める枚数(既定 1・法人の属性調査書だけ 2)。
    * htmlWithoutDetails = onePage の書類で、html が1ページに入らないときに使う、付け足しの内訳を外した形(精算書の部屋ごとの内訳)。
    */
-  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number; htmlWithoutDetails?: string };
+  build(c: BusinessDocContext, options: Record<string, unknown>): { html: string; rows: ValueRow[]; issuerName?: string; maxPages?: number; htmlWithoutDetails?: string; /** Excel の2枚目の一覧の表。 */ table?: ValueTable };
 }
 
 const emptyOptions = z.object({}).strict();
@@ -109,6 +112,8 @@ const tooLong = (what: string) => `1ページに入りません。${what}を短�
 
 /** 賃借人のいる部屋が無ければ、お知らせ・調査書は組み立てられない(空のページになる)。 */
 const needTenants = (c: BusinessDocContext) => (occupiedLeases(c).length ? [] : ["賃借人(賃貸条件)"]);
+
+const needLeases = (c: BusinessDocContext) => (c.deal.leases.length ? [] : ["賃貸条件"]);
 
 /** OC ありの取引だけに出す書類(選ぶもの無し。お知らせは上書きする)。 */
 function ocDef(key: string, label: string, d: Pick<BusinessDocDef, "missing" | "blocking" | "build">): BusinessDocDef {
@@ -380,6 +385,28 @@ export const BUSINESS_DOCS: BusinessDocDef[] = [
     missing: (c) => need([["賃貸条件", c.deal.leases.length ? "ok" : null]]),
     blocking: () => [],
     build: (c) => buildHandoverChecklist(c),
+  }),
+  {
+    ...ocDef("rent_roll", "レントロール", { missing: () => [], blocking: needLeases, build: (c, o) => buildRentRoll(c, rentRollOptionsSchema.parse(o)) }),
+    options: rentRollOptionsSchema as z.ZodType<Record<string, unknown>>,
+    // 名前を出すかは毎回選ぶ(前回の選び方を覚えない)。名前の有無で版を分ける(お客様・銀行に渡した控えを残す)。
+    defaults: () => ({ values: { showTenant: false } }),
+    variantOf: (o) => (o.showTenant ? "with_tenant" : "default"),
+  },
+  {
+    ...ocDef("manager_change_notice", "管理会社への通知", {
+      missing: (c) => [...need([["決済日時(変更日)", c.deal.settlementAt], ["売主", hasParty(c, "seller")], ["買主", hasParty(c, "buyer")]]), ...managerNoticeMissing(c)],
+      blocking: needLeases,
+      build: (c, o) => buildManagerChangeNotice(c, managerNoticeOptionsSchema.parse(o)),
+    }),
+    options: managerNoticeOptionsSchema as z.ZodType<Record<string, unknown>>,
+    // 変更日と送金先の初めの値は、賃貸人変更のお知らせと同じ。
+    defaults: (c) => ({ values: landlordChangeDefaults(c) }),
+  },
+  ocDef("deposit_handover", "敷金の引継ぎ確認書", {
+    missing: (c) => need([["決済日時(引継ぎの日)", c.deal.settlementAt], ["売主", hasParty(c, "seller")], ["買主", hasParty(c, "buyer")]]),
+    blocking: (c) => (c.deal.leases.some((l) => l.deposit > 0) ? [] : ["預り敷金(賃貸条件)"]),
+    build: (c) => buildDepositHandover(c),
   }),
   checklistDef("contract", "checklist_contract", "書類確認書(契約時)"),
   checklistDef("settlement", "checklist_settlement", "書類確認書(決済時)"),

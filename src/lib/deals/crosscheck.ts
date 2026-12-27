@@ -11,7 +11,7 @@ import type { BasePropertyKind } from "./constants";
  */
 
 export type CrosscheckStatus = "match" | "mismatch" | "missing" | "kind_differs" | "notation_differs" | "unverifiable";
-export type CrosscheckItemKey = "price" | "settlement_date" | "landlord_change_date" | "seller" | "mortgage";
+export type CrosscheckItemKey = "price" | "settlement_date" | "landlord_change_date" | "manager_change_date" | "seller" | "mortgage";
 
 export const CROSSCHECK_STATUS_LABELS: Record<CrosscheckStatus, string> = {
   match: "一致", mismatch: "不一致", missing: "片方が未入力", kind_differs: "種類が違う", notation_differs: "表記の違い(異体字)", unverifiable: "確認できない",
@@ -29,6 +29,11 @@ export const SELLER_MISMATCH_MESSAGE = "登記名義人と売主が一致しま�
 export const REGISTRY_STALE_MESSAGE = "謄本が古い可能性があります。決済前に最新の謄本で確認してください";
 export const ACTIVE_MORTGAGE_MESSAGE = "抹消書類の手配を確認してください";
 export const NAME_VARIANT_MESSAGE = "登記の表記(異体字)と違います。書類の表記を登記に合わせるか確認してください";
+/** 日付を発行のときに選ぶ書類(変更日。初めは決済日)と、食い違いの画面での出し方。 */
+export const CHANGE_DATE_DOCS: Readonly<Record<string, { key: "landlord_change_date" | "manager_change_date"; label: string }>> = {
+  landlord_change_notice: { key: "landlord_change_date", label: "賃貸人の変更日" },
+  manager_change_notice: { key: "manager_change_date", label: "管理会社への通知の変更日" },
+};
 export const LANDLORD_DATE_MESSAGE = "変更日が決済日と違います(意図したものか確認)";
 
 /** 謄本の種類。土地のある物件で、どちらが要るかを決める。 */
@@ -185,7 +190,7 @@ export const CROSSCHECK_DOC_FIELDS: Record<"price" | "settlementDate" | "activeR
   ],
   settlementDate: [
     "settlement_statement", "settlement_guide", "settlement_guide_seller", "settlement_guide_parties", "completion_confirmation", "contract_guide",
-    "power_of_attorney", "prep_checklist", "checklist_settlement", "landlord_change_notice",
+    "power_of_attorney", "prep_checklist", "checklist_settlement", "landlord_change_notice", "manager_change_notice", "deposit_handover",
   ],
   activeRights: ["checklist_settlement"],
 };
@@ -362,10 +367,12 @@ function dateItems(i: CrosscheckInput): CrosscheckItem[] {
   const deal = make({ key: "deal", label: "取引の決済日", link: { kind: "tab", tab: "basic" } }, i.settlementDate);
   const docs = documentSources(i.documents, "settlementDate", make);
   // 賃貸人の変更日は、翌月1日など決済日と別の日にすることがある。違っても不一致にしない。
-  const differs = (s: CrosscheckSource) => s.docType === "landlord_change_notice" && deal.state === "value" && s.state === "value" && s.compareKey !== deal.compareKey;
+  const changeDoc = (s: CrosscheckSource) => (s.docType ? CHANGE_DATE_DOCS[s.docType] : undefined);
+  const differs = (s: CrosscheckSource) => !!changeDoc(s) && deal.state === "value" && s.state === "value" && s.compareKey !== deal.compareKey;
   const items = [compareItem("settlement_date", "決済日", [deal, ...docs.sources.filter((s) => !differs(s)), ...legacySource(docs.legacy)], docs.legacy)];
   for (const s of docs.sources.filter(differs)) {
-    const kinds = kindsItem("landlord_change_date", "賃貸人の変更日", LANDLORD_DATE_MESSAGE, deal, s);
+    const def = changeDoc(s)!;
+    const kinds = kindsItem(def.key, def.label, LANDLORD_DATE_MESSAGE, deal, s);
     if (kinds) items.push(kinds);
   }
   return items;

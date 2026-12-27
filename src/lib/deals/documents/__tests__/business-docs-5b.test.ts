@@ -57,7 +57,7 @@ describe("一覧表(段5b)", () => {
   it("委任状・鍵受領書・OC の4種が足され、まとまりを持つ", () => {
     expect(BUSINESS_DOCS.map((d) => d.key)).toEqual([
       "contract_guide", "seller_survey", "buyer_survey", "mediation", "sale_guide", "purchase_guide", "deposit_receipt", "settlement_statement", "settlement_guide", "settlement_guide_seller", "settlement_guide_parties", "balance_receipt", "settlement_receipt", "completion_confirmation",
-      "power_of_attorney", "key_receipt", ...OC_KEYS, "checklist_contract", "checklist_settlement", "prep_checklist",
+      "power_of_attorney", "key_receipt", ...OC_KEYS, "rent_roll", "manager_change_notice", "deposit_handover", "checklist_contract", "checklist_settlement", "prep_checklist",
     ]);
     expect(doc("power_of_attorney").group).toBe("other");
     expect(doc("settlement_statement").group).toBe("settlement");

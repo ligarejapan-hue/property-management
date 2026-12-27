@@ -6,7 +6,7 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, SelectBox, YenInput, inputCls } from "./form-parts";
 import { dealsApi, DealApiError, errorText } from "@/lib/deals/client";
-import { parseYen, textify, untextify, yenText, type Texted } from "@/lib/deals/money-forms";
+import { parseArea, parseYen, textify, untextify, yenText, type Texted } from "@/lib/deals/money-forms";
 import type { DealView } from "@/lib/deals/view";
 import type { DealCalc } from "@/lib/deals/calc/deal-calc";
 import type { Lease, SettlementTerms } from "@/lib/deals/schemas";
@@ -21,16 +21,27 @@ const MONEY_LABELS: Record<MoneyKey, string> = {
   rent: "賃料", commonFee: "共益費", parking: "駐車場代", other: "その他", deposit: "預り敷金(保証金)", arrearsAmount: "滞納の金額",
 };
 /** 金額の欄は入力の文字のまま持つ(打ち間違いを 0 に置き換えない・@codex)。保存のときに読む。 */
-type LeaseForm = Texted<Lease, MoneyKey>;
+type LeaseForm = Omit<Texted<Lease, MoneyKey>, "area" | "assumedRent"> & { area: string; assumedRent: string };
 const EMPTY_LEASE: LeaseForm = {
   room: null, tenant: null, contractType: "ordinary", period: null, rent: "", commonFee: "", parking: "", other: "",
-  deposit: "", arrears: false, arrearsAmount: "", manager: null,
+  deposit: "", arrears: false, arrearsAmount: "", manager: null, area: "", assumedRent: "",
 };
 const num = (s: string) => parseYen(s) ?? 0;
+const toForm = (l: Lease): LeaseForm => ({ ...textify(l, MONEY_KEYS), area: l.area === undefined ? "" : String(l.area), assumedRent: yenText(l.assumedRent ?? null) });
+/** 保存する形にする。広さ・想定賃料は空なら入れない(0 とは区別する)。読めない欄は bad に名前を入れる。 */
+function toLease(f: LeaseForm, i: number): { value: Lease; bad: string[] } {
+  const { area, assumedRent, ...rest } = f;
+  const { value, bad } = untextify(rest as Texted<Lease, MoneyKey>, MONEY_KEYS, (k) => `${i + 1}部屋目の${MONEY_LABELS[k]}`);
+  const a = parseArea(area);
+  const r = parseYen(assumedRent);
+  if (area.trim() !== "" && a === null) bad.push(`${i + 1}部屋目の広さ(小数は2桁まで)`);
+  if (assumedRent.trim() !== "" && r === null) bad.push(`${i + 1}部屋目の想定賃料`);
+  return { value: { ...value, ...(a !== null ? { area: a } : {}), ...(r !== null ? { assumedRent: r } : {}) }, bad };
+}
 
 /** OC(オーナーチェンジ)の賃貸条件。一棟なら部屋ごとに複数行。 */
 export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; calc: DealCalc | null; onSaved: () => Promise<void> }) {
-  const [leases, setLeases] = useState<LeaseForm[]>(() => deal.leases.map((l) => textify(l, MONEY_KEYS)));
+  const [leases, setLeases] = useState<LeaseForm[]>(() => deal.leases.map(toForm));
   const [depositMode, setDepositMode] = useState<SettlementTerms["depositMode"]>(deal.settlementTerms.depositMode);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +53,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
   const deposits = leases.reduce((a, l) => a + num(l.deposit), 0);
 
   const save = async () => {
-    const parsed = leases.map((l, i) => untextify(l, MONEY_KEYS, (k) => `${i + 1}部屋目の${MONEY_LABELS[k]}`));
+    const parsed = leases.map(toLease);
     const bad = parsed.flatMap((p) => p.bad);
     if (bad.length > 0) {
       setError(`${bad.join("・")}は数字で入れてください。保存していません。`);
@@ -70,6 +81,7 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
       <Field label="敷金の扱い">
         <SelectBox label="敷金の扱い" value={depositMode} onChange={(v) => setDepositMode(v as SettlementTerms["depositMode"])} options={[{ value: "offset", label: "残代金と相殺" }, { value: "separate", label: "別途授受" }]} />
       </Field>
+      <p className="text-xs text-gray-500">間取り・広さ・入居日・保証会社・想定賃料は、レントロールに出す欄です。空のままでもかまいません。</p>
       {leases.map((l, i) => (
         <div key={i} className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -83,6 +95,11 @@ export default function DealOcPanel({ deal, calc, onSaved }: { deal: DealView; c
               <Field key={k} label={MONEY_LABELS[k]}><YenInput label={MONEY_LABELS[k]} value={l[k]} onChange={(v) => set(i, { [k]: v })} /></Field>
             ))}
             <Field label="管理会社"><input value={l.manager ?? ""} onChange={(e) => set(i, { manager: txt(e.target.value) })} maxLength={100} aria-label="管理会社" className={inputCls} /></Field>
+            <Field label="間取り"><input value={l.layout ?? ""} onChange={(e) => set(i, { layout: e.target.value || undefined })} maxLength={30} placeholder="例: 1LDK" aria-label="間取り" className={inputCls} /></Field>
+            <Field label="広さ(㎡)"><input inputMode="decimal" value={l.area} onChange={(e) => set(i, { area: e.target.value })} placeholder="例: 25.50" aria-label="広さ(㎡)" className={inputCls} /></Field>
+            <Field label="入居日"><input type="date" value={l.movedInOn ?? ""} onChange={(e) => set(i, { movedInOn: e.target.value || undefined })} aria-label="入居日" className={inputCls} /></Field>
+            <Field label="保証会社"><input value={l.guarantor ?? ""} onChange={(e) => set(i, { guarantor: e.target.value || undefined })} maxLength={100} aria-label="保証会社" className={inputCls} /></Field>
+            <Field label="想定賃料" hint="空室のとき・月額"><YenInput label="想定賃料" value={l.assumedRent} onChange={(v) => set(i, { assumedRent: v })} /></Field>
             <label className="flex items-end gap-2 pb-2 text-sm">
               <input type="checkbox" checked={l.arrears} onChange={(e) => set(i, { arrears: e.target.checked })} />
               滞納あり

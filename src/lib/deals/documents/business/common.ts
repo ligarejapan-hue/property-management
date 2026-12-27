@@ -31,6 +31,9 @@ export interface BusinessDocContext {
 /** Excel(値だけ)の1行。見出しは value 無し。 */
 export type ValueRow = { label: string; value?: string | number | null; heading?: boolean };
 
+/** Excel の2枚目に出す一覧の表(レントロール)。plainNumberColumns=円でない数の列(0始まり)。 */
+export interface ValueTable { name: string; head: string[]; rows: (string | number | null)[][]; plainNumberColumns?: number[] }
+
 export const DASH = "—";
 export const money = (n: number | null | undefined) => (n === null || n === undefined ? DASH : `${yen(n)}円`);
 export const dateJa = (ymd: string) => `${Number(ymd.slice(0, 4))}年${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;

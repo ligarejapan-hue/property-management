@@ -10,6 +10,13 @@ export function parseYen(s: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+/** 広さ(㎡)の入力 → 数。小数は2桁まで。空・0・読めない文字は null。 */
+export function parseArea(s: string): number | null {
+  const t = s.normalize("NFKC").replace(/[,\s]|㎡|m2$/g, "");
+  if (!/^\d{1,5}(\.\d{1,2})?$/.test(t)) return null;
+  return Number(t) > 0 ? Number(t) : null;
+}
+
 export const yenText = (n: number | null) => (n === null ? "" : yen(n));
 
 /** 1/100 % の整数 → 画面の % の文字(1000 → "10"・850 → "8.5")。 */
