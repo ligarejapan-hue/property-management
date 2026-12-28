@@ -193,6 +193,16 @@ export const HOWTO_ENTRIES: HowtoEntry[] = [
     minRole: "field_staff",
   },
   {
+    id: "deal-list-xlsx",
+    title: "取引の一覧を Excel で保存したい",
+    answer:
+      "「取引」の一覧の右上の「Excel で保存」を押します。今の絞り込みに合う取引が、ページをまたいで全部、1行1取引の表になります(契約日・決済日・金額・担当・段取りの済み具合つき)。",
+    keywords: ["取引", "一覧", "Excel", "エクセル", "管理表", "決済管理", "契約管理", "保存", "ダウンロード", "出力"],
+    href: "/deals",
+    hrefLabel: "取引の一覧へ",
+    minRole: "field_staff",
+  },
+  {
     id: "deal-dates",
     title: "契約日・決済日を入れたい",
     answer:

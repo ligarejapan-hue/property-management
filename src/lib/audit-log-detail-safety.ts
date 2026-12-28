@@ -404,6 +404,9 @@ const ACTION_EXTRA_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // 取引の書類の発行(設計 2026-10-23 §4.9)。docType=書類の種類のキー・variant=purchase/sale など・
   // version=版の番号・formats=["pdf","xlsx"]。お客様名・住所・金額は載せない設計。
   deal_document_issue: new Set(["docType", "variant", "version", "formats"]),
+  // 取引の一覧を Excel で保存した(2026-12-28)。count=件数・format=xlsx・status/businessType=絞り込みの選択肢のキー・
+  // assignee=me|other(誰かは載せない)・hasQuery=探す言葉を入れていたか(言葉そのものは載せない)。お客様名・住所・金額は載せない。
+  deal_list_export: new Set(["count", "format", "status", "businessType", "assignee", "hasQuery"]),
   // 新しい版を発行したときに古い版を消した(2026-11-20 発注者「最新版だけ残す」・領収書は消さない)。
   // versions=消した版の番号・keptVersion=残した版・fileErrors=消せなかったファイルの数。お客様名・金額は載せない。
   deal_document_prune: new Set(["docType", "variant", "versions", "keptVersion", "fileErrors"]),
