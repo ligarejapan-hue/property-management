@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { writeAuditLog } from "@/lib/audit";
-import { requireDeal } from "@/lib/deals/guard";
+import { canExportDealList, requireDeal } from "@/lib/deals/guard";
 import { DEAL_DETAIL_SELECT, toDealView } from "@/lib/deals/view";
 import { dealListFilterSchema, dealListParams, dealListWhere } from "@/lib/deals/list-where";
 import { computeDealCalc } from "@/lib/deals/calc/deal-calc";
@@ -14,19 +14,21 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 /**
  * 取引の一覧を Excel で保存する(一覧と同じ絞り込み・ページをまたいで全部・新しい順)。
- * 取引を見られる人なら保存できる(一覧・詳細で見えている内容と同じ)。売主・買主の名前が入るので、保存したことを記録に残す。
+ * 売主・買主の名前がまとめて入るので、取引を見る権限に加えて、物件の一覧の CSV と同じ出力の権限(csv_export・csv_export_personal)を求める。
+ * 権限が無ければ、取引を読む前に 403。保存したことは記録に残す。
  * 記録には件数と絞り込みの種類だけを入れる(探した言葉・名前・住所は入れない)。
  */
 export async function GET(request: Request) {
   try {
-    const { session } = await requireDeal("read");
+    const { session, perms } = await requireDeal("read");
+    if (!canExportDealList(perms)) throw new ApiError(403, "取引の一覧を Excel で保存する権限がありません", "FORBIDDEN");
     const query = dealListFilterSchema.parse(dealListParams(new URL(request.url).searchParams));
     const rows = await prisma.deal.findMany({
       where: dealListWhere(query, session.id),
       select: {
         ...DEAL_DETAIL_SELECT,
         assignee: { select: { name: true } },
-        scheduleItems: { select: { label: true, dueDate: true, completedAt: true, excludedAt: true } },
+        scheduleItems: { select: { label: true, dueDate: true, completedAt: true, excludedAt: true, preIntroduction: true } },
       },
       orderBy: [{ createdAt: "desc" }],
       take: DEAL_LIST_XLSX_MAX + 1,
@@ -45,7 +47,7 @@ export async function GET(request: Request) {
           deal, calc: computeDealCalc(deal, rateRows, settings.propertyKinds, today), kinds: settings.propertyKinds,
           assigneeName: r.assignee?.name ?? null, today,
           schedule: r.scheduleItems.map((i) => ({
-            label: i.label, dueDate: i.dueDate.toISOString().slice(0, 10), completed: i.completedAt !== null, excluded: i.excludedAt !== null,
+            label: i.label, dueDate: i.dueDate.toISOString().slice(0, 10), completed: i.completedAt !== null, excluded: i.excludedAt !== null, preIntroduction: i.preIntroduction,
           })),
         });
       }),

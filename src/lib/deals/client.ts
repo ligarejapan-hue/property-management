@@ -185,7 +185,7 @@ export function dealListXlsxFileName(disposition: string | null): string {
 
 export const dealsApi = {
   list: (params: Record<string, string>) =>
-    call<{ deals: DealListItem[]; total: number; page: number; pageSize: number }>(`/api/deals?${new URLSearchParams(params)}`),
+    call<{ deals: DealListItem[]; total: number; page: number; pageSize: number; canExport?: boolean }>(`/api/deals?${new URLSearchParams(params)}`),
   create: (body: Record<string, unknown>) => call<{ id: string; dealNo: string }>("/api/deals", { method: "POST", body }),
   get: (id: string) => call<DealDetailResponse>(`/api/deals/${id}`),
   /** 物件の謄本(全部事項)の登記の現況(確認用・段5c-2)。 */

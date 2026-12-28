@@ -26,6 +26,8 @@ export default function DealsPage() {
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // 「Excel で保存」は、出力の権限がある人にだけ出す(サーバーの返事で決める)。
+  const [canExport, setCanExport] = useState(false);
 
   useEffect(() => {
     // 条件を続けて変えたとき、古い条件の返事が後から来て上書きしないようにする。
@@ -36,6 +38,7 @@ export default function DealsPage() {
         if (cancelled) return;
         setRows(res.deals);
         setTotal(res.total);
+        setCanExport(res.canExport === true);
         setError(null);
       })
       .catch((e) => {
@@ -75,10 +78,12 @@ export default function DealsPage() {
         description="仲介・買取再販の取引です。取引ごとに資金計画表・事業計画書・業務書類を出せるようになります。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" onClick={saveXlsx} loading={saving} loadingLabel="作っています…" disabled={rows === null || total === 0} title="今の絞り込みに合う取引を、全部 Excel で保存します">
-              <Download className="h-4 w-4" />
-              Excel で保存
-            </Button>
+            {canExport && (
+              <Button variant="secondary" onClick={saveXlsx} loading={saving} loadingLabel="作っています…" disabled={rows === null || total === 0} title="今の絞り込みに合う取引を、全部 Excel で保存します">
+                <Download className="h-4 w-4" />
+                Excel で保存
+              </Button>
+            )}
             <Button onClick={() => router.push("/deals/new")}>
               <Plus className="h-4 w-4" />
               新しい取引

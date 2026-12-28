@@ -5,7 +5,7 @@ import { ApiError, handleApiError, parseJsonBody } from "@/lib/api-helpers";
 import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { canAccessPropertyRecord } from "@/lib/property-access";
-import { requireDeal } from "@/lib/deals/guard";
+import { canExportDealList, requireDeal } from "@/lib/deals/guard";
 import { DEFAULT_TERMS, dealCreateSchema, EMPTY_SNAPSHOT, type SettlementTerms } from "@/lib/deals/schemas";
 import type { DealStatus } from "@/lib/deals/constants";
 import { dealListFilterSchema, dealListParams, dealListWhere } from "@/lib/deals/list-where";
@@ -37,7 +37,7 @@ const listQuery = dealListFilterSchema.extend({
 /** 取引の一覧(新しい順・50件ずつ)。 */
 export async function GET(request: Request) {
   try {
-    const { session } = await requireDeal("read");
+    const { session, perms } = await requireDeal("read");
     const query = listQuery.parse(dealListParams(new URL(request.url).searchParams));
     const where = dealListWhere(query, session.id);
     const [rows, total] = await Promise.all([
@@ -48,7 +48,8 @@ export async function GET(request: Request) {
       prisma.deal.count({ where }),
     ]);
     return NextResponse.json(
-      { deals: rows.map(toDealListItem), total, page: query.page, pageSize: PAGE_SIZE },
+      // canExport=「Excel で保存」を出すか(保存の入口と同じ判定)。
+      { deals: rows.map(toDealListItem), total, page: query.page, pageSize: PAGE_SIZE, canExport: canExportDealList(perms) },
       { headers: NO_STORE },
     );
   } catch (error) {

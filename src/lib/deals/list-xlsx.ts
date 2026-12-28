@@ -27,8 +27,11 @@ const WIDTHS = [12, 26, 30, 12, 16, 20, 20, 14, 12, 14, 12, 12, 10, 14, 14, 12, 
 const YEN_COLS = [8, 9, 10, 14, 15];
 const DATE_COLS = [11, 12, 20];
 
-/** 段取りの1行(対象外にしたものは渡してよい=ここで外す)。dueDate は YYYY-MM-DD。 */
-export interface DealListScheduleItem { label: string; dueDate: string; completed: boolean; excluded: boolean }
+/**
+ * 段取りの1行(対象外にしたものは渡してよい=ここで外す)。dueDate は YYYY-MM-DD。
+ * preIntroduction=作った時点で期限が過ぎていた項目。段取りの画面と同じく「期限が過ぎた」には数えない(まだの作業には入れる)。
+ */
+export interface DealListScheduleItem { label: string; dueDate: string; completed: boolean; excluded: boolean; preIntroduction?: boolean }
 
 export interface DealListXlsxRow {
   dealNo: string; propertyName: string; address: string; kind: string; tradeForm: string; sellers: string; buyers: string;
@@ -70,7 +73,7 @@ export function dealListXlsxRow(a: {
     assignee: a.assigneeName ?? "",
     status: DEAL_STATUS_LABELS[d.status as keyof typeof DEAL_STATUS_LABELS] ?? d.status,
     scheduleProgress: items.length ? `${items.length - open.length}／${items.length}` : "",
-    scheduleOverdue: items.length ? open.filter((i) => i.dueDate < a.today).length : null,
+    scheduleOverdue: items.length ? open.filter((i) => i.dueDate < a.today && !i.preIntroduction).length : null,
     scheduleNextDue: open[0]?.dueDate ?? null,
     scheduleOpen: [...open.slice(0, OPEN_LABELS_MAX).map((i) => i.label), ...(open.length > OPEN_LABELS_MAX ? [`ほか${open.length - OPEN_LABELS_MAX}件`] : [])].join("、"),
   };

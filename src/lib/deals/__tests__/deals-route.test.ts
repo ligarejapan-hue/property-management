@@ -56,6 +56,14 @@ describe("GET /api/deals", () => {
     (getUserPermissions as Fn).mockResolvedValue([]);
     expect((await LIST(new Request("http://x/api/deals"))).status).toBe(403);
   });
+  it("「Excel で保存」を出すか(canExport)は、出力の権限が2つともあるときだけ true", async () => {
+    expect((await (await LIST(new Request("http://x/api/deals"))).json()).canExport).toBe(false);
+    const csv = { resource: "csv_export", action: "read", granted: true };
+    (getUserPermissions as Fn).mockResolvedValue([...DEAL_PERMS, csv]);
+    expect((await (await LIST(new Request("http://x/api/deals"))).json()).canExport).toBe(false);
+    (getUserPermissions as Fn).mockResolvedValue([...DEAL_PERMS, csv, { resource: "csv_export_personal", action: "read", granted: true }]);
+    expect((await (await LIST(new Request("http://x/api/deals"))).json()).canExport).toBe(true);
+  });
   it("絞り込み(状態・事業区分・自分の担当・物件名か住所か番号)", async () => {
     const res = await LIST(new Request("http://x/api/deals?status=contracted&businessType=resale&assignee=me&q=試験&page=2"));
     expect(res.status).toBe(200);

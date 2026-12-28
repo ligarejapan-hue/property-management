@@ -16,12 +16,15 @@ vi.mock("@/lib/prisma", () => ({
 import prismaMock from "@/lib/prisma";
 import { getApiSession, getUserPermissions } from "@/lib/api-helpers";
 import { DEAL_ID, DEAL_PERMS } from "./route-mocks";
+
+const EXPORT_PERMS = [...DEAL_PERMS, { resource: "csv_export", action: "read", granted: true }, { resource: "csv_export_personal", action: "read", granted: true }];
 import { GET } from "../../../app/api/deals/export/route";
 import { DEAL_LIST_XLSX_MAX } from "../list-xlsx";
 import { sanitizeAuditDetail } from "@/lib/audit-log-detail-safety";
 
 type Fn = ReturnType<typeof vi.fn>;
 const pm = prismaMock as never as { deal: { findMany: Fn } };
+const arg0 = () => pm.deal.findMany.mock.calls[0][0];
 
 // すべて架空の値。
 const dbRow = (over: Record<string, unknown> = {}) => ({
@@ -35,8 +38,9 @@ const dbRow = (over: Record<string, unknown> = {}) => ({
   parties: [{ id: "p1", role: "seller", partyType: "individual", name: "試験 売主A", representative: null, address: null, phone: null, shareNum: null, shareDen: null, isSelf: false, sortOrder: 0, version: 1 }],
   assignee: { name: "担当A" },
   scheduleItems: [
-    { label: "精算書を作成", dueDate: new Date("2026-12-18T00:00:00Z"), completedAt: null, excludedAt: null },
-    { label: "司法書士に依頼", dueDate: new Date("2026-11-21T00:00:00Z"), completedAt: new Date("2026-11-21T03:00:00Z"), excludedAt: null },
+    { label: "精算書を作成", dueDate: new Date("2026-12-18T00:00:00Z"), completedAt: null, excludedAt: null, preIntroduction: false },
+    { label: "前からの作業", dueDate: new Date("2026-11-01T00:00:00Z"), completedAt: null, excludedAt: null, preIntroduction: true },
+    { label: "司法書士に依頼", dueDate: new Date("2026-11-21T00:00:00Z"), completedAt: new Date("2026-11-21T03:00:00Z"), excludedAt: null, preIntroduction: false },
   ],
   ...over,
 });
@@ -46,7 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   (getApiSession as Fn).mockResolvedValue({ id: "u-office", role: "office_staff" });
-  (getUserPermissions as Fn).mockResolvedValue(DEAL_PERMS);
+  (getUserPermissions as Fn).mockResolvedValue(EXPORT_PERMS);
   pm.deal.findMany.mockResolvedValue([dbRow()]);
 });
 
@@ -56,6 +60,15 @@ describe("GET /api/deals/export", () => {
     expect((await GET(new Request("http://x/api/deals/export"))).status).toBe(403);
     expect(pm.deal.findMany).not.toHaveBeenCalled();
     expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+  it("取引を見られても、出力の権限(csv_export・csv_export_personal)のどれかが無ければ 403(名前をまとめて持ち出せない)", async () => {
+    for (const missing of ["csv_export", "csv_export_personal", "deal"]) {
+      vi.clearAllMocks();
+      (getUserPermissions as Fn).mockResolvedValue(EXPORT_PERMS.filter((p) => p.resource !== missing));
+      expect((await GET(new Request("http://x/api/deals/export"))).status, missing).toBe(403);
+      expect(pm.deal.findMany, missing).not.toHaveBeenCalled();
+      expect(writeAuditLog, missing).not.toHaveBeenCalled();
+    }
   });
   it("一覧と同じ絞り込みで、ページをまたいで全部(上限+1件まで)を新しい順に読む", async () => {
     const res = await GET(new Request("http://x/api/deals/export?status=contracted&businessType=resale&assignee=me&q=試験&page=3"));
@@ -92,8 +105,10 @@ describe("GET /api/deals/export", () => {
     expect(r.getCell(14).value).toBe(1_100_000);
     expect(r.getCell(15).value).toBeNull();
     expect(r.getCell(16).value).toBe("担当A");
-    expect(r.getCell(18).value).toBe("1／2");
+    expect(r.getCell(18).value).toBe("1／3");
+    // 期限が過ぎた数に、作った時点で過ぎていた「前からの作業」は入れない。
     expect(r.getCell(19).value).toBe(1);
+    expect(arg0().select.scheduleItems.select.preIntroduction).toBe(true);
   });
   it("保存したことを記録に残す(件数と絞り込みの種類だけ・探した言葉や名前は入れない)", async () => {
     await GET(new Request("http://x/api/deals/export?q=試験&assignee=me"));

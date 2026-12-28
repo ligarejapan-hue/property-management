@@ -51,6 +51,9 @@ describe("取引の一覧の Excel の1行", () => {
     expect(r).toMatchObject({ scheduleProgress: "1／4", scheduleOverdue: 1, scheduleNextDue: "2026-12-19", scheduleOpen: "精算書を作成、鍵をそろえる、決済・引渡し" });
     // 期限が今日のものは、過ぎたうちに入れない。
     expect(row(deal(), calc(null), [item("今日の作業", "2026-12-20")]).scheduleOverdue).toBe(0);
+    // 作った時点で期限が過ぎていた項目は、過ぎたうちに入れない(段取りの画面と同じ)。まだの作業・次の期限には入る。
+    const pre = row(deal(), calc(null), [{ ...item("前からの作業", "2026-11-01"), preIntroduction: true }, item("精算書を作成", "2026-12-19")]);
+    expect(pre).toMatchObject({ scheduleProgress: "0／2", scheduleOverdue: 1, scheduleNextDue: "2026-11-01", scheduleOpen: "前からの作業、精算書を作成" });
     // 段取りが無い取引は空(0 件とは書かない)。
     expect(row(deal())).toMatchObject({ scheduleProgress: "", scheduleOverdue: null, scheduleNextDue: null, scheduleOpen: "" });
   });
