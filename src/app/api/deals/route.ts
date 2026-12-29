@@ -1,4 +1,3 @@
-import { containsVariants, searchVariants } from "@/lib/notation";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -6,9 +5,10 @@ import { ApiError, handleApiError, parseJsonBody } from "@/lib/api-helpers";
 import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { canAccessPropertyRecord } from "@/lib/property-access";
-import { requireDeal } from "@/lib/deals/guard";
+import { canExportDealList, requireDeal } from "@/lib/deals/guard";
 import { DEFAULT_TERMS, dealCreateSchema, EMPTY_SNAPSHOT, type SettlementTerms } from "@/lib/deals/schemas";
-import { DEAL_BUSINESS_TYPES, DEAL_STATUSES, type DealStatus } from "@/lib/deals/constants";
+import type { DealStatus } from "@/lib/deals/constants";
+import { dealListFilterSchema, dealListParams, dealListWhere } from "@/lib/deals/list-where";
 import { initialDealStatusForCase, syncCaseStatusFromDeals } from "@/lib/deals/status-link";
 import { syncCaseDatesFromDeals } from "@/lib/deals/case-dates-sync";
 import { lockPropertyRow } from "@/lib/property-record-guard";
@@ -30,35 +30,16 @@ const PAGE_SIZE = 50;
 /** 取引番号がぶつかったとき(同時に作った)に作り直す回数。 */
 const DEAL_NO_ATTEMPTS = 3;
 
-const listQuery = z.object({
-  status: z.enum(DEAL_STATUSES).optional(),
-  businessType: z.enum(DEAL_BUSINESS_TYPES).optional(),
-  assignee: z.union([z.literal("me"), z.string().uuid()]).optional(),
-  q: z.string().trim().min(1).max(100).optional(),
+const listQuery = dealListFilterSchema.extend({
   page: z.coerce.number().int().min(1).max(10000).default(1),
 });
 
 /** 取引の一覧(新しい順・50件ずつ)。 */
 export async function GET(request: Request) {
   try {
-    const { session } = await requireDeal("read");
-    const sp = new URL(request.url).searchParams;
-    const query = listQuery.parse(Object.fromEntries([...sp.entries()].filter(([, v]) => v.trim() !== "")));
-    const where = {
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.businessType ? { businessType: query.businessType } : {}),
-      ...(query.assignee ? { assigneeId: query.assignee === "me" ? session.id : query.assignee } : {}),
-      ...(query.q
-        ? {
-            OR: [
-              ...containsVariants("name", query.q, "insensitive"),
-              { dealNo: { contains: query.q } },
-              ...searchVariants(query.q).map((v) => ({ propertySnapshot: { path: ["buildingName"], string_contains: v, mode: "insensitive" as const } })),
-              ...searchVariants(query.q).map((v) => ({ propertySnapshot: { path: ["address"], string_contains: v, mode: "insensitive" as const } })),
-            ],
-          }
-        : {}),
-    };
+    const { session, perms } = await requireDeal("read");
+    const query = listQuery.parse(dealListParams(new URL(request.url).searchParams));
+    const where = dealListWhere(query, session.id);
     const [rows, total] = await Promise.all([
       prisma.deal.findMany({
         where, select: DEAL_LIST_SELECT, orderBy: [{ createdAt: "desc" }],
@@ -67,7 +48,8 @@ export async function GET(request: Request) {
       prisma.deal.count({ where }),
     ]);
     return NextResponse.json(
-      { deals: rows.map(toDealListItem), total, page: query.page, pageSize: PAGE_SIZE },
+      // canExport=「Excel で保存」を出すか(保存の入口と同じ判定)。
+      { deals: rows.map(toDealListItem), total, page: query.page, pageSize: PAGE_SIZE, canExport: canExportDealList(perms) },
       { headers: NO_STORE },
     );
   } catch (error) {

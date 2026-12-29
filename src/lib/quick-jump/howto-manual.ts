@@ -40,6 +40,7 @@ export const HOWTO_MANUAL_SECTION: Record<string, string> = {
   "mail-settings": "s10",
   // 取引
   "deal-create": "deals",
+  "deal-list-xlsx": "deals",
   "deal-dates": "deals",
   "deal-parties": "deals",
   "deal-money": "deals",

@@ -142,9 +142,50 @@ export interface DealDetailResponse {
   propertySalePrice?: number | null;
 }
 
+/**
+ * 取引の一覧を Excel で受け取る(一覧と同じ絞り込み)。失敗は一覧と同じ文で投げる。
+ * 受け取ったファイルは、その場でブラウザの保存に渡す。
+ */
+export async function downloadDealListXlsx(params: Record<string, string>): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/deals/export?${new URLSearchParams(params)}`);
+  } catch {
+    throw new DealApiError(0, "NETWORK", SERVER_BUSY_MESSAGE);
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new DealApiError(
+      res.status, body?.error?.code ?? "ERROR",
+      body?.error?.message ?? (res.status >= 500 ? SERVER_BUSY_MESSAGE : "通信に失敗しました。もう一度お試しください。"),
+    );
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = dealListXlsxFileName(res.headers.get("Content-Disposition"));
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** 返事の Content-Disposition からファイル名を読む(読めなければ決まった名前)。 */
+export function dealListXlsxFileName(disposition: string | null): string {
+  const m = disposition?.match(/filename\*=UTF-8''([^;]+)/i);
+  if (m) {
+    try {
+      return decodeURIComponent(m[1]);
+    } catch {
+      // 読めない名前は下の決まった名前にする。
+    }
+  }
+  return "取引の一覧.xlsx";
+}
+
 export const dealsApi = {
   list: (params: Record<string, string>) =>
-    call<{ deals: DealListItem[]; total: number; page: number; pageSize: number }>(`/api/deals?${new URLSearchParams(params)}`),
+    call<{ deals: DealListItem[]; total: number; page: number; pageSize: number; canExport?: boolean }>(`/api/deals?${new URLSearchParams(params)}`),
   create: (body: Record<string, unknown>) => call<{ id: string; dealNo: string }>("/api/deals", { method: "POST", body }),
   get: (id: string) => call<DealDetailResponse>(`/api/deals/${id}`),
   /** 物件の謄本(全部事項)の登記の現況(確認用・段5c-2)。 */

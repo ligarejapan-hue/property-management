@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus } from "lucide-react";
+import { Download, Loader2, Plus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Field, SelectBox, inputCls, optionsOf } from "@/components/deals/form-parts";
-import { dealsApi, errorText } from "@/lib/deals/client";
+import { dealsApi, downloadDealListXlsx, errorText } from "@/lib/deals/client";
 import type { DealListItem } from "@/lib/deals/view";
 import { DEAL_BUSINESS_TYPE_LABELS, DEAL_STATUS_LABELS } from "@/lib/deals/constants";
 import { formatJstDateTime } from "@/lib/deals/datetime";
@@ -25,6 +25,9 @@ export default function DealsPage() {
   const [mine, setMine] = useState(false);
   const [q, setQ] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // 「Excel で保存」は、出力の権限がある人にだけ出す(サーバーの返事で決める)。
+  const [canExport, setCanExport] = useState(false);
 
   useEffect(() => {
     // 条件を続けて変えたとき、古い条件の返事が後から来て上書きしないようにする。
@@ -35,6 +38,7 @@ export default function DealsPage() {
         if (cancelled) return;
         setRows(res.deals);
         setTotal(res.total);
+        setCanExport(res.canExport === true);
         setError(null);
       })
       .catch((e) => {
@@ -44,6 +48,19 @@ export default function DealsPage() {
       cancelled = true;
     };
   }, [status, businessType, q, page, mine]);
+
+  // 今の絞り込みに合う取引を、ページをまたいで全部 Excel で保存する(2026-12-28)。
+  const saveXlsx = async () => {
+    setSaving(true);
+    try {
+      await downloadDealListXlsx({ status, businessType, q, ...(mine ? { assignee: "me" } : {}) });
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const lastPage = Math.max(1, Math.ceil(total / 50));
   // 画面の動きの改善 P3-4(M43): 取引を開くときに行の ID と縦の位置だけを覚え、戻ったら位置を戻して光らせる。
@@ -60,10 +77,18 @@ export default function DealsPage() {
         title="取引"
         description="仲介・買取再販の取引です。取引ごとに資金計画表・事業計画書・業務書類を出せるようになります。"
         actions={
-          <Button onClick={() => router.push("/deals/new")}>
-            <Plus className="h-4 w-4" />
-            新しい取引
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport && (
+              <Button variant="secondary" onClick={saveXlsx} loading={saving} loadingLabel="作っています…" disabled={rows === null || total === 0} title="今の絞り込みに合う取引を、全部 Excel で保存します">
+                <Download className="h-4 w-4" />
+                Excel で保存
+              </Button>
+            )}
+            <Button onClick={() => router.push("/deals/new")}>
+              <Plus className="h-4 w-4" />
+              新しい取引
+            </Button>
+          </div>
         }
       />
 
