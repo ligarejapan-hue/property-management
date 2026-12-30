@@ -101,6 +101,63 @@ describe("共有の持分・付記の抹消", () => {
     expect(r.formerOwners).toEqual([{ rank: "1", name: "丙山太郎", share: "2分の1", reason: "transferred" }]);
   });
 
+  it("同じ名前の別の人へ移っても、前の人を「移転済み」として残す（名前の一致で決めない）", () => {
+    const r = analyzeRegistryRights(
+      marked(
+        kouWith(`
+┃１ │所有権移転 │平成３年８月２日 │所有者 杉並区架空一丁目１番１号 ┃
+┃ │ │第１１１１１号 │ 甲 野 一 郎 ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃２ │所有権移転 │令和２年１月５日 │原因 令和１年１２月１日相続 ┃
+┃ │ │第４５６号 │所有者 世田谷区架空九丁目９番９号 ┃
+┃ │ │ │ 甲 野 一 郎 ┃`),
+      ),
+    );
+    expect(r.ownersConfirmed).toBe(true);
+    expect(r.currentOwners).toEqual([{ name: "甲野一郎", address: "世田谷区架空九丁目９番９号", share: null }]);
+    expect(r.formerOwners).toEqual([{ rank: "1", name: "甲野一郎", share: null, reason: "transferred" }]);
+  });
+
+  it("今の名義人の古い氏名が、別の過去の名義人と同じ名前でも、過去の名義人は消えない", () => {
+    const r = analyzeRegistryRights(
+      marked(
+        kouWith(`
+┃１ │所有権移転 │平成３年８月２日 │所有者 杉並区架空一丁目１番１号 ┃
+┃ │ │第１１１１１号 │ 乙 川 二 郎 ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃２ │所有権移転 │令和６年６月２７日 │所有者 東京都目黒区架空二丁目１９番８号 ┃
+┃ │ │第３３３３３号 │ 【乙 川 二 郎】 ┃
+┃ ├────────────────┼───────────┼─────────────────────┨
+┃付記１号 │２番登記名義人氏名変更 │令和７年８月８日 │原因 令和７年７月１日氏名変更 ┃
+┃ │ │第４４４４４号 │氏名 丙 山 二 郎 ┃`),
+      ),
+    );
+    expect(r.currentOwners.map((o) => o.name)).toEqual(["丙山二郎"]);
+    expect(r.formerOwners).toEqual([
+      { rank: "1", name: "乙川二郎", share: null, reason: "transferred" },
+      { rank: "2", name: "乙川二郎", share: null, reason: "renamed" },
+    ]);
+  });
+
+  it("持分の一部だけを移した人は、今の所有者のまま（過去の名義人にしない）", () => {
+    const r = analyzeRegistryRights(
+      marked(
+        kouWith(`
+┃１ │所有権移転 │平成３年８月２日 │所有者 杉並区架空一丁目１番１号 ┃
+┃ │ │第１１１１１号 │ 甲 野 一 郎 ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃２ │所有権一部移転 │令和２年１月５日 │共有者 世田谷区架空一丁目２番３号 ┃
+┃ │ │第４５６号 │ 持分３分の１ ┃
+┃ │ │ │ 丁 田 三 郎 ┃`),
+      ),
+    );
+    expect(r.currentOwners.map((o) => [o.name, o.share])).toEqual([
+      ["甲野一郎", "3分の2"],
+      ["丁田三郎", "3分の1"],
+    ]);
+    expect(r.formerOwners).toEqual([]);
+  });
+
   it("主登記が抹消なら付記も一覧に出す（付記の番号つき）", () => {
     const r = analyzeRegistryRights(
       marked(

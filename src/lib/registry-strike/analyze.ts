@@ -686,8 +686,20 @@ const NAME_ADDRESS_CHANGE = /登記名義人.*(住所|氏名|名称|本店|商�
  * 判断できない形に当たったら理由を返す（所有者は返さない）。
  */
 function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwner[]): RegistryCurrentOwner[] {
-  /** 名義人として出てきた人（順位ごと）。最後まで判定できたときだけ「移転済み」を決める。 */
-  const seen: { rank: string; person: Person }[] = [];
+  /**
+   * 名義から外れた人（外れた順）。最後まで判定できたときだけ「移転済み」として返す。
+   * ⚠ 名前の一致で決めない。同じ名前の別の人（相続人・同姓同名）へ移ることがあるので、
+   *   登記を当てはめる流れの中で「名義人の記録そのもの」が外れた時に記録する。
+   */
+  const left: RegistryFormerOwner[] = [];
+  const leave = (h: Holder, wasSole: boolean) => {
+    left.push({
+      rank: h.fromRank,
+      name: h.name,
+      share: wasSole && isOne(h.share) ? null : shareText(h.share),
+      reason: "transferred",
+    });
+  };
   const live = kou.filter((j) => !j.cancelled && !j.isCancellation);
   const annotationsOf = (rank: string) =>
     live.filter((j) => j.entry.kind === "annotation" && j.entry.mainRank === rank);
@@ -716,9 +728,13 @@ function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwne
     const source = corrections.length > 0 ? corrections[corrections.length - 1].entry : j.entry;
     const persons = personsOf(source.detailCells);
     if (!persons) return fail("所有者の欄を読み取れませんでした。目視で確認してください。");
-    for (const p of persons) seen.push({ rank, person: p });
 
     if (FULL_TRANSFER.test(j.purpose)) {
+      // 全部が移る = それまでの名義人は全員、名義から外れる
+      if (state) {
+        const wasSole = state.length === 1;
+        for (const h of state) leave(h, wasSole);
+      }
       state = [];
       if (persons.length === 1 && persons[0].share === null) {
         addHolder(state, persons[0], frac(1, 1), rank);
@@ -754,6 +770,7 @@ function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwne
         if (moved.n * from.share.d !== from.share.n * moved.d) {
           return fail("持分の移転の割合が合いません。所有者と持分は目視で確認してください。");
         }
+        leave(from, false);
         state = state.filter((h) => h !== from);
       } else {
         const rest = sub(from.share, moved);
@@ -790,22 +807,9 @@ function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwne
     address: h.address,
     share: state!.length === 1 && isOne(h.share) ? null : shareText(h.share),
   }));
-  // 最後まで判定できたときだけ: 今の名義人に残っていない人 = あとの登記で名義が移った人
+  // 最後まで判定できたときだけ: あとの登記で名義から外れた人を返す
   const final = state;
-  const listed = new Set<string>();
-  for (const s of seen) {
-    const k = key(s.person.name);
-    if (final.some((h) => h.aliases.has(k))) continue;
-    const id = s.rank + "/" + k;
-    if (listed.has(id)) continue;
-    listed.add(id);
-    former.push({
-      rank: s.rank,
-      name: s.person.name,
-      share: s.person.share ? shareText(s.person.share) : null,
-      reason: "transferred",
-    });
-  }
+  former.push(...left);
   // 氏名・名称の変更前の記載（同じ人の古い名前）
   for (const h of final) {
     const names = new Set<string>();
