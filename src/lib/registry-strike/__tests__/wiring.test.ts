@@ -14,12 +14,12 @@ const moduleSrcs = ["index.ts", "extract.ts", "analyze.ts", "lines.ts"].map((f) 
 
 describe("registry-pdf parse route: rights の配線", () => {
   it("プレビュー応答に rights を含める", () => {
-    expect(routeSrc).toMatch(/summarizeRegistryRights\(\{\s*pdf:\s*pdfBuffer,\s*text\s*\}\)/);
-    expect(routeSrc).toMatch(/parsed,\s*rights,/);
+    expect(routeSrc).toMatch(/summarizeRegistryRightsWithReason\(\{\s*pdf:\s*pdfBuffer,\s*text\s*\}\)/);
+    expect(routeSrc).toMatch(/parsed,\s*rights: rights && !canSeeHistoryNames \? hideHistoryNames\(rights\) : rights,/);
   });
 
   it("画像だけのPDF（likely_scanned）では作らない", () => {
-    expect(routeSrc).toMatch(/const rights = isLikelyScanned\s*\?\s*null/);
+    expect(routeSrc).toMatch(/const judged = isLikelyScanned\s*\?\s*\{ rights: null, notJudged: null \}/);
   });
 
   it("プレビュー専用: rights を DB 書き込みや AuditLog に使わない", () => {
@@ -35,7 +35,9 @@ describe("registry-strike: 氏名・住所・本文をログに出さない", ()
 
   it("失敗は null にして例外の中身を返さない", () => {
     const index = moduleSrcs[0];
-    expect(index).toMatch(/catch \{\s*\n\s*\/\/[^\n]*\n\s*return null;/);
+    // 理由は page_limit / failed の2つだけ（例外の文・本文は返さない）
+    expect(index).toMatch(/catch \(e\) \{\s*\n\s*\/\/[^\n]*\n\s*return \{ rights: null, notJudged: e instanceof RegistryPdfPageLimitError \? "page_limit" : "failed" \};/);
+    expect(index).not.toMatch(/e\.message|String\(e\)/);
   });
 });
 
@@ -53,5 +55,32 @@ describe("registry-pdf parse route: 全部事項の所有者", () => {
     expect(routeSrc).toMatch(/parsed\.owners = \[\];\s*\n\s*parsed\.warnings = \[\.\.\.parsed\.warnings, FULL_CERTIFICATE_PREVIEW_WARNING\]/);
     // 確認の要る注記がある判定は、下書きとして見せて注意を出す
     expect(routeSrc).toMatch(/parsed\.warnings = \[\.\.\.parsed\.warnings, FULL_CERTIFICATE_REVIEW_WARNING\]/);
+  });
+});
+
+describe("抹消済みの事項の名前は、権限のある人にだけ返す（API 側で確かめる）", () => {
+  it("取込の下見: 謄本を見る権限と所有者を見る権限の両方が無ければ、名前を外して返す", () => {
+    expect(routeSrc).toMatch(
+      /const canSeeHistoryNames =\s*\n\s*hasPermission\(perms, "registry_pdf", "preview"\) && hasPermission\(perms, "owner", "read"\);/,
+    );
+    // 伏せずに rights をそのまま返す書き方に戻さない
+    expect(routeSrc).not.toMatch(/parsed,\s*rights,\s*\n/);
+  });
+
+  it("取込の下見: 全部事項を判定しなかった理由（30ページ超など）を返す", () => {
+    expect(routeSrc).toMatch(/rightsNotJudged: isFullCertificateText\(text\) \? judged\.notJudged : null,/);
+  });
+
+  it("取引の登記の現況: 過去の名義人・権利者・目的の名前は showNames のときだけ", () => {
+    const view = read("src/lib/deals/registry-rights.ts");
+    expect(view).toMatch(/formerOwners: o\.showNames \? \(s\.summary\.formerOwners \?\? \[\]\)\.map\(\(f\) => \(\{ \.\.\.f \}\)\) : \[\],/);
+    expect(view).toMatch(/purpose: o\.showNames \? e\.purpose : maskPurpose\(e\.purpose\), holder: o\.showNames \? e\.holder : null,/);
+    const route = read("src/app/api/deals/[id]/registry-rights/route.ts");
+    expect(route).toMatch(/registryResultView\(state, \{ showNames: hasPermission\(perms, "owner", "read"\) \}\)/);
+  });
+
+  it("抹消済みの一覧は保存しない・監査に名前を入れない（history.ts は読むだけの部品）", () => {
+    const history = read("src/lib/registry-strike/history.ts");
+    expect(history).not.toMatch(/prisma|writeAuditLog|console\./);
   });
 });

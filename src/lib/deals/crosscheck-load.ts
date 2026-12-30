@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { parseRegistryText } from "@/lib/pdf-registry-parser";
 import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
 import { registryIdentityOf } from "@/lib/registry-basic-info";
-import { isFullCertificateText, summarizeRegistryRights, type RegistryRightsSummary } from "@/lib/registry-strike";
+import { isFullCertificateText, summarizeRegistryRights, summarizeRegistryRightsWithReason, type RegistryRightsNotJudged, type RegistryRightsSummary } from "@/lib/registry-strike";
 import type { BasePropertyKind } from "./constants";
 import {
   LANDED_REQUIRED_SIDES, foldNameVariants, isLandedKind, normalizeName, parseShare,
@@ -25,6 +25,8 @@ export interface LandedCertificate {
   identity: string;
   createdAt: string;
   summary: RegistryRightsSummary | null;
+  /** summary が null のときの理由(page_limit = 30ページを超えて判定しなかった)。 */
+  notJudged: RegistryRightsNotJudged | null;
 }
 
 export interface LandedCertificates {
@@ -179,10 +181,8 @@ export async function loadLandedCertificates(propertyId: string, o: LoadOptions)
         side, number: side === "建物" ? id.buildingNumber : id.lotNumber, realEstateNumber: parsed.realEstateNumber, address: parsed.address,
       });
     }
-    certs.push({
-      side, identity, createdAt: at,
-      summary: await summarizeRegistryRights({ pdf: pdf.body, text: pdf.text }),
-    });
+    const judged = await summarizeRegistryRightsWithReason({ pdf: pdf.body, text: pdf.text });
+    certs.push({ side, identity, createdAt: at, summary: judged.rights, notJudged: judged.notJudged });
   }
 
   const coverage = parcelCoverage(expected, certParcels, keys ?? undefined);

@@ -12,17 +12,25 @@ vi.mock("@/lib/storage", () => {
   };
 });
 vi.mock("@/lib/pdf-extract", () => ({ extractTextFromPdf: vi.fn(async (b: Buffer) => b.toString("utf8")) }));
-vi.mock("@/lib/registry-strike", async (orig) => ({
-  ...(await orig<typeof import("@/lib/registry-strike")>()),
-  summarizeRegistryRights: vi.fn(),
-}));
+vi.mock("@/lib/registry-strike", async (orig) => {
+  const summarizeRegistryRights = vi.fn();
+  return {
+    ...(await orig<typeof import("@/lib/registry-strike")>()),
+    summarizeRegistryRights,
+    // 理由つきの入口は、同じモックの結果を包むだけ(テストは今までどおり summarizeRegistryRights を差し替える)
+    summarizeRegistryRightsWithReason: vi.fn(async (input: unknown) => {
+      const rights = (await summarizeRegistryRights(input)) ?? null;
+      return { rights, notJudged: rights ? null : "failed" };
+    }),
+  };
+});
 
 const { parseRegistryText } = vi.hoisted(() => ({ parseRegistryText: vi.fn() }));
 vi.mock("@/lib/pdf-registry-parser", () => ({ parseRegistryText }));
 
 import prismaMock from "@/lib/prisma";
 import * as storageMod from "@/lib/storage";
-import { summarizeRegistryRights } from "@/lib/registry-strike";
+import { summarizeRegistryRights, summarizeRegistryRightsWithReason } from "@/lib/registry-strike";
 import { loadDealRegistryRights, loadDealRegistryRightsForDeal } from "../registry-rights-load";
 import { registryResultView } from "../registry-rights";
 
@@ -175,5 +183,19 @@ describe("取引の画面の登記の現況: 土地のある物件は土地・�
   it("物件が無ければ何も読まない", async () => {
     expect(await loadDealRegistryRightsForDeal(null, "house", null)).toEqual({ status: "none" });
     expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("30ページを超えて判定しなかった謄本", () => {
+  it("「判定できない」に理由(page_limit)を付け、画面の形では pageLimit にする", async () => {
+    findMany.mockResolvedValue([att("a1", "all")]);
+    files.set("a1.pdf", Buffer.from(FULL));
+    (summarizeRegistryRightsWithReason as Fn).mockResolvedValueOnce({ rights: null, notJudged: "page_limit" });
+    const r = await loadDealRegistryRights("p1");
+    expect(r).toEqual({ status: "unreadable", reason: "page_limit" });
+    expect(registryResultView(r, { showNames: false })).toEqual({ status: "unreadable", pageLimit: true });
+    // ほかの失敗は今までどおり(理由なし)
+    (summarizeRegistryRightsWithReason as Fn).mockResolvedValueOnce({ rights: null, notJudged: "failed" });
+    expect(await loadDealRegistryRights("p1")).toEqual({ status: "unreadable" });
   });
 });

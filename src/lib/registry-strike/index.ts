@@ -8,10 +8,13 @@
  * ⚠ 結果には氏名・住所が入る。ログ・AuditLog・エラー文に出さないこと。
  */
 import { analyzeRegistryRights, type RegistryRightsSummary } from "./analyze";
-import { extractStrikeLinesFromPdf } from "./extract";
+import { extractStrikeLinesFromPdf, RegistryPdfPageLimitError } from "./extract";
+import type { RegistryRightsNotJudged } from "./history";
 import { linesFromPlainText } from "./lines";
 
-export type { RegistryRightsSummary } from "./analyze";
+export type { RegistryRightsSummary, RegistryFormerOwner, RegistryCancelledEntry } from "./analyze";
+export { hideHistoryNames, maskPurpose, REGISTRY_PAGE_LIMIT_NOTE, type RegistryRightsNotJudged } from "./history";
+export { REGISTRY_STRIKE_MAX_PAGES } from "./extract";
 
 /**
  * 全部事項（権利部の甲区がある謄本）の文章か。
@@ -46,13 +49,25 @@ export async function summarizeRegistryRights(input: {
   pdf?: Buffer | null;
   text: string;
 }): Promise<RegistryRightsSummary | null> {
+  return (await summarizeRegistryRightsWithReason(input)).rights;
+}
+
+/**
+ * 要約と、判定しなかったときの理由（page_limit = ページの上限を超えた / failed = 読めなかった）。
+ * 画面で「判定していません」と伝えるために使う。理由に本文・氏名は入らない。
+ */
+export async function summarizeRegistryRightsWithReason(input: {
+  pdf?: Buffer | null;
+  text: string;
+}): Promise<{ rights: RegistryRightsSummary | null; notJudged: RegistryRightsNotJudged | null }> {
   try {
-    const lines = input.pdf
-      ? await extractStrikeLinesFromPdf(input.pdf)
-      : linesFromPlainText(input.text);
-    return analyzeRegistryRights(lines);
-  } catch {
+    // PDF があれば図形の下線まで読む。無ければ下線の情報は無い（=下線の判定はしていない）。
+    const rights = input.pdf
+      ? analyzeRegistryRights(await extractStrikeLinesFromPdf(input.pdf), { underlineChecked: true })
+      : analyzeRegistryRights(linesFromPlainText(input.text), { underlineChecked: false });
+    return { rights, notJudged: null };
+  } catch (e) {
     // 本文や氏名を含みうるため、例外の中身は出さない
-    return null;
+    return { rights: null, notJudged: e instanceof RegistryPdfPageLimitError ? "page_limit" : "failed" };
   }
 }

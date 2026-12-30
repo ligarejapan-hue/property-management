@@ -3,11 +3,17 @@ import type { RegistryRightsSummary } from "@/lib/registry-strike";
 import { maskPurpose, registryDocInfo, registryRightsView, type DealRegistryState } from "../registry-rights";
 
 const summary = (p: Partial<RegistryRightsSummary> = {}): RegistryRightsSummary => ({
-  underlineDetected: true, hasKouku: true, hasOtsuku: true, currentOwners: [{ name: "架空 一郎", address: "架空県架空市1-1", share: null }],
+  underlineDetected: true, underlineChecked: true, hasKouku: true, hasOtsuku: true, currentOwners: [{ name: "架空 一郎", address: "架空県架空市1-1", share: null }],
   ownersConfirmed: true,
   activeRights: [{ rank: "2", purpose: "抵当権設定", amount: "金3,000万円", holder: "架空銀行", debtor: "架空 一郎", activeAnnotations: 0 }],
   cautions: [{ section: "甲区", rank: "3", purpose: "差押" }],
-  cancelled: { kouku: 1, otsuku: 1 }, titleHasStruck: false, notes: ["4番の付記は目で確かめてください"], ...p,
+  cancelled: { kouku: 1, otsuku: 1 },
+  formerOwners: [{ rank: "1", name: "架空 前主", share: "2分の1", reason: "transferred" }], formerOwnerCount: 1,
+  cancelledEntries: [
+    { section: "甲区", rank: "4", annotation: null, purpose: "架空四郎持分差押", holder: null },
+    { section: "乙区", rank: "1", annotation: null, purpose: "根抵当権設定", holder: "架空信託銀行" },
+  ],
+  titleHasStruck: false, notes: ["4番の付記は目で確かめてください"], ...p,
 });
 const ok = (s: RegistryRightsSummary): DealRegistryState => ({ status: "ok", attachmentCreatedAt: "2026-10-01T00:00:00.000Z", summary: s });
 
@@ -18,6 +24,14 @@ describe("謄本の登記の現況(段5c-2)", () => {
       status: "ok", attachmentCreatedAt: "2026-10-01T00:00:00.000Z",
       activeRights: [{ rank: "2", purpose: "抵当権設定", amount: "金3,000万円", holder: "架空銀行" }],
       cautions: [{ section: "甲区", rank: "3", purpose: "差押" }], notes: ["4番の付記は目で確かめてください"],
+      struck: {
+        cancelled: { kouku: 1, otsuku: 1 }, formerOwnerCount: 1,
+        formerOwners: [{ rank: "1", name: "架空 前主", share: "2分の1", reason: "transferred" }],
+        entries: [
+          { section: "甲区", rank: "4", annotation: null, purpose: "架空四郎持分差押", holder: null },
+          { section: "乙区", rank: "1", annotation: null, purpose: "根抵当権設定", holder: "架空信託銀行" },
+        ],
+      },
     });
     const hidden = registryRightsView(ok(summary()), { showNames: false });
     expect(hidden.status === "ok" && hidden.activeRights[0].holder).toBeNull();
@@ -61,5 +75,26 @@ describe("謄本の登記の現況(段5c-2)", () => {
     expect(registryDocInfo(ok(summary({ activeRights: [], cautions: [], notes: [] })))).toEqual({ activeRights: 0, caution: null });
     expect(registryDocInfo({ status: "unreadable" })).toEqual({ activeRights: 0, caution: "謄本を確認してください(登記の現況を判定できませんでした)" });
     expect(registryDocInfo({ status: "none" })).toEqual({ activeRights: 0, caution: null });
+  });
+
+  it("抹消済みの事項: 所有者を見られない人には、過去の名義人・権利者・目的の名前を出さない(件数は出す)", () => {
+    const hidden = registryRightsView(ok(summary()), { showNames: false });
+    expect(hidden.status === "ok" && hidden.struck).toEqual({
+      cancelled: { kouku: 1, otsuku: 1 }, formerOwnerCount: 1, formerOwners: [],
+      entries: [
+        { section: "甲区", rank: "4", annotation: null, purpose: "(名義人)持分差押", holder: null },
+        { section: "乙区", rank: "1", annotation: null, purpose: "根抵当権設定", holder: null },
+      ],
+    });
+    const text = JSON.stringify(hidden);
+    for (const name of ["架空 前主", "架空四郎", "架空信託銀行"]) expect(text).not.toContain(name);
+    // 書類確認書に使う形には、抹消済みの事項を入れない(名前を書類へ出さない)
+    expect(JSON.stringify(registryDocInfo(ok(summary())))).not.toContain("前主");
+  });
+
+  it("30ページを超えて判定しなかった謄本は、理由つきの「判定できない」にする", () => {
+    expect(registryRightsView({ status: "unreadable", reason: "page_limit" }, { showNames: true })).toEqual({ status: "unreadable", pageLimit: true });
+    expect(registryRightsView({ status: "unreadable", reason: "failed" }, { showNames: true })).toEqual({ status: "unreadable" });
+    expect(registryRightsView({ status: "unreadable" }, { showNames: false })).toEqual({ status: "unreadable" });
   });
 });
