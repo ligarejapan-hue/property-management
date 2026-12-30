@@ -1,4 +1,5 @@
-import type { RegistryRightsSummary } from "@/lib/registry-strike";
+import type { RegistryFormerOwner, RegistryRightsSummary } from "@/lib/registry-strike/analyze";
+import { maskPurpose as maskRegistryPurpose, type RegistryRightsNotJudged } from "@/lib/registry-strike/history";
 import type { RegistrySide } from "./crosscheck";
 
 /**
@@ -8,7 +9,7 @@ import type { RegistrySide } from "./crosscheck";
  */
 export type DealRegistryState =
   | { status: "none" }
-  | { status: "unreadable" }
+  | { status: "unreadable"; reason?: RegistryRightsNotJudged | null }
   | { status: "ok"; attachmentCreatedAt: string; summary: RegistryRightsSummary };
 
 /** 土地のある物件: 土地・建物(筆・棟)ごとの最新の全部事項。gap=足りない・確かめられない謄本の注意(無ければ null)。 */
@@ -22,13 +23,24 @@ export type RegistryRightsResultView =
 
 export type RegistryRightsView =
   | { status: "none" }
-  | { status: "unreadable" }
+  // pageLimit: 30ページを超える謄本で、下線(抹消事項)の判定をしなかった
+  | { status: "unreadable"; pageLimit?: boolean }
   | {
     status: "ok";
     attachmentCreatedAt: string;
     activeRights: { rank: string; purpose: string; amount: string | null; holder: string | null }[];
     cautions: { section: "甲区" | "乙区"; rank: string; purpose: string }[];
     notes: string[];
+    /** 抹消済みの事項(表示だけ・今の権利の判定には入れない)。名前は「所有者の閲覧」もある人だけ。 */
+    struck: {
+      /** 抹消済みと判定した登記の件数(付記を含む) */
+      cancelled: { kouku: number; otsuku: number };
+      /** 過去の名義人の人数(名前を出せない人にも件数は出す) */
+      formerOwnerCount: number;
+      /** 過去の名義人(名前を出せない人には空) */
+      formerOwners: RegistryFormerOwner[];
+      entries: { section: "甲区" | "乙区"; rank: string; annotation: string | null; purpose: string; holder: string | null }[];
+    };
   };
 
 /**
@@ -36,7 +48,7 @@ export type RegistryRightsView =
  * 名前を出せないときは、目的は「持分」の前を伏せ、注記は件数だけにする。
  */
 // 最後の「持分」より前を丸ごと伏せる(中黒・読点・空白を含む名前も残さない・@codex P1)。
-export const maskPurpose = (p: string) => p.replace(/^[\s\S]+持分/, "(名義人)持分");
+export const maskPurpose = maskRegistryPurpose;
 const genericNotes = (notes: string[]) => (notes.length ? [`謄本に目で確かめてほしい点があります(${notes.length}件)。謄本を開いて確認してください。`] : []);
 
 /** 甲区を読めない謄本は判定できない(自動の項目は出さない)。 */
@@ -45,7 +57,9 @@ const readable = (s: DealRegistryState): s is Extract<DealRegistryState, { statu
 /** 画面に出す形。権利者名・注記・目的の名前は「所有者の閲覧」もある人だけ。債務者・今の所有者は出さない。 */
 export function registryRightsView(s: DealRegistryState, o: { showNames: boolean }): RegistryRightsView {
   if (s.status === "none") return { status: "none" };
-  if (!readable(s)) return { status: "unreadable" };
+  if (!readable(s)) {
+    return s.status === "unreadable" && s.reason === "page_limit" ? { status: "unreadable", pageLimit: true } : { status: "unreadable" };
+  }
   return {
     status: "ok",
     attachmentCreatedAt: s.attachmentCreatedAt,
@@ -54,6 +68,15 @@ export function registryRightsView(s: DealRegistryState, o: { showNames: boolean
     })),
     cautions: s.summary.cautions.map((c) => ({ section: c.section, rank: c.rank, purpose: o.showNames ? c.purpose : maskPurpose(c.purpose) })),
     notes: o.showNames ? [...s.summary.notes] : genericNotes(s.summary.notes),
+    struck: {
+      cancelled: { kouku: s.summary.cancelled?.kouku ?? 0, otsuku: s.summary.cancelled?.otsuku ?? 0 },
+      formerOwnerCount: s.summary.formerOwnerCount ?? 0,
+      formerOwners: o.showNames ? (s.summary.formerOwners ?? []).map((f) => ({ ...f })) : [],
+      entries: (s.summary.cancelledEntries ?? []).map((e) => ({
+        section: e.section, rank: e.rank, annotation: e.annotation,
+        purpose: o.showNames ? e.purpose : maskPurpose(e.purpose), holder: o.showNames ? e.holder : null,
+      })),
+    },
   };
 }
 

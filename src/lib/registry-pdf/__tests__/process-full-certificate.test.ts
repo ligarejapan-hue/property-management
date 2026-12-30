@@ -128,6 +128,7 @@ const FULL_TEXT = "表 題 部\n権 利 部 （ 甲 区 ） （所 有 権 に �
 
 const rights = (owners: RegistryRightsSummary["currentOwners"]): RegistryRightsSummary => ({
   underlineDetected: true,
+  underlineChecked: true,
   hasKouku: true,
   hasOtsuku: false,
   currentOwners: owners,
@@ -135,6 +136,9 @@ const rights = (owners: RegistryRightsSummary["currentOwners"]): RegistryRightsS
   activeRights: [],
   cautions: [],
   cancelled: { kouku: 0, otsuku: 0 },
+  formerOwners: [],
+  formerOwnerCount: 0,
+  cancelledEntries: [],
   titleHasStruck: false,
   notes: [],
 });

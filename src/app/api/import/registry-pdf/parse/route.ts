@@ -18,8 +18,9 @@ import { assertImportJsonBodySize } from "@/lib/import-body-size";
 import {
   hasDeterminedOwners,
   isFullCertificateText,
+  hideHistoryNames,
   ownersFromRights,
-  summarizeRegistryRights,
+  summarizeRegistryRightsWithReason,
 } from "@/lib/registry-strike";
 
 // ⚠**断定しない・貼り直しを命じない**(@codex #421 P2)。
@@ -117,9 +118,14 @@ export async function POST(request: NextRequest) {
     // 全部事項の「今も効力のある登記」の要約（下線＝抹消事項を読む）。表示専用で、
     // 物件・所有者への反映には使わない（反映は別PR）。失敗しても null で続ける。
     // 画像だけのPDFは文字も下線も読めないので作らない。
-    const rights = isLikelyScanned
-      ? null
-      : await summarizeRegistryRights({ pdf: pdfBuffer, text });
+    const judged = isLikelyScanned
+      ? { rights: null, notJudged: null }
+      : await summarizeRegistryRightsWithReason({ pdf: pdfBuffer, text });
+    const rights = judged.rights;
+    // 抹消済みの事項の名前（過去の名義人・消えた権利の権利者）は、謄本を見る権限と所有者を見る
+    // 権限の両方がある人にだけ返す。無い人には件数と、名前を伏せた目的だけ（画面で隠すだけにしない）。
+    const canSeeHistoryNames =
+      hasPermission(perms, "registry_pdf", "preview") && hasPermission(perms, "owner", "read");
 
     // 全部事項の所有者は、判定結果（今の所有者）で確認画面を埋める。所有者事項向けの
     // 読み取りは全部事項では住所の切れ端・旧所有者を拾うため使わない（process.ts と同じ方針）。
@@ -151,7 +157,9 @@ export async function POST(request: NextRequest) {
         embeddedTextLength: text.length,
       },
       parsed,
-      rights,
+      rights: rights && !canSeeHistoryNames ? hideHistoryNames(rights) : rights,
+      // 30ページを超える全部事項は下線の判定をしない（null のままだと「権利部が無い」と見分けられない）
+      rightsNotJudged: isFullCertificateText(text) ? judged.notJudged : null,
     });
   } catch (error) {
     return handleApiError(error);

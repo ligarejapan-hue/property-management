@@ -29,6 +29,7 @@ import {
 } from "@/lib/api-client";
 import ImportSwitcher from "@/components/import/import-switcher";
 import { RegistryRightsCard, shouldShowRegistryRights } from "@/components/import/registry-rights-card";
+import { REGISTRY_PAGE_LIMIT_NOTE } from "@/lib/registry-strike/history";
 import type { RegistryRightsSummary } from "@/lib/registry-strike/analyze";
 import FileDropZone from "@/components/ui/file-drop-zone";
 import HandedFileSlot from "@/components/import/handed-file-slot";
@@ -139,6 +140,8 @@ interface ParseResponse {
    * 古いサーバー・画像だけのPDF・判定失敗では無い/null。
    */
   rights?: RegistryRightsSummary | null;
+  /** 全部事項なのに登記の現況を判定しなかった理由（page_limit = 30ページ超）。古いサーバーでは無い。 */
+  rightsNotJudged?: "page_limit" | "failed" | null;
 }
 
 type Step = "upload" | "extract" | "confirm" | "result";
@@ -375,6 +378,7 @@ function RegistryPdfScreen({ draftEnabled }: { draftEnabled: boolean }) {
   const [warnings, setWarnings] = useState<string[]>(r0?.warnings ?? []);
   // 登記の現況（表示専用）。⚠控え（下書き）には入れない: 読み直せば作れ、氏名・住所を余計に残さない。
   const [rights, setRights] = useState<RegistryRightsSummary | null>(null);
+  const [rightsNotJudged, setRightsNotJudged] = useState<"page_limit" | "failed" | null>(null);
   const [parsing, setParsing] = useState(false);
   const [isLikelyScanned, setIsLikelyScanned] = useState(r0?.isLikelyScanned ?? false);
   // Phase F-2a: parse response の extraction.embeddedTextLength を保持する。
@@ -503,6 +507,7 @@ function RegistryPdfScreen({ draftEnabled }: { draftEnabled: boolean }) {
       );
       setWarnings(parsed.warnings);
       setRights(result.rights ?? null);
+      setRightsNotJudged(result.rightsNotJudged ?? null);
       // 読み直したら選び直しの帯は不要。
       setFromFile(uploadTab === "file" && selectedFile !== null);
       setReselectExpected(null);
@@ -640,6 +645,7 @@ function RegistryPdfScreen({ draftEnabled }: { draftEnabled: boolean }) {
     setOwners([]);
     setWarnings([]);
     setRights(null);
+    setRightsNotJudged(null);
     setIsLikelyScanned(false);
     setTarget("auto");
     setExistingPropertyId("");
@@ -1001,6 +1007,15 @@ function RegistryPdfScreen({ draftEnabled }: { draftEnabled: boolean }) {
 
           {/* 登記の現況（全部事項の下線＝抹消事項を読んだ結果。表示専用） */}
           {shouldShowRegistryRights(rights) && <RegistryRightsCard rights={rights} />}
+          {!rights && rightsNotJudged === "page_limit" && (
+            <p
+              className="rounded-lg border border-amber-200 dark:border-amber-400/20 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+              role="status"
+              data-testid="registry-rights-page-limit"
+            >
+              {REGISTRY_PAGE_LIMIT_NOTE}
+            </p>
+          )}
 
           {/* Registration target */}
           <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">

@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { isFullCertificateText, summarizeRegistryRights } from "@/lib/registry-strike";
+import { isFullCertificateText, summarizeRegistryRightsWithReason } from "@/lib/registry-strike";
 import type { BasePropertyKind } from "./constants";
 import { isLandedKind, registryGapText, type RegistrySide } from "./crosscheck";
 import { loadLandedCertificates } from "./crosscheck-load";
@@ -39,8 +39,10 @@ export async function loadDealRegistryRights(propertyId: string | null): Promise
       if (a.registryCertificateType === "all") return { status: "unreadable" };
       continue;
     }
-    const summary = await summarizeRegistryRights({ pdf: pdf.body, text: pdf.text });
-    return summary ? { status: "ok", attachmentCreatedAt: a.createdAt.toISOString(), summary } : { status: "unreadable" };
+    const { rights: summary, notJudged } = await summarizeRegistryRightsWithReason({ pdf: pdf.body, text: pdf.text });
+    if (summary) return { status: "ok", attachmentCreatedAt: a.createdAt.toISOString(), summary };
+    // 30ページを超えて判定しなかったときだけ理由を付ける(画面で「判定していません」と伝える)。
+    return notJudged === "page_limit" ? { status: "unreadable", reason: "page_limit" } : { status: "unreadable" };
   }
   return { status: "none" };
 }
@@ -73,7 +75,7 @@ export async function loadDealRegistryRightsForDeal(
       side: c.side,
       state: c.summary
         ? { status: "ok" as const, attachmentCreatedAt: c.createdAt, summary: c.summary }
-        : { status: "unreadable" as const },
+        : c.notJudged === "page_limit" ? { status: "unreadable" as const, reason: "page_limit" as const } : { status: "unreadable" as const },
     }));
   return { status: "parts", parts, gap: registryGapText(data.missing, data.uncertain, data.missingParcels) };
 }

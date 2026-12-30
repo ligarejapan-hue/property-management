@@ -12,10 +12,18 @@ vi.mock("@/lib/storage", () => {
   };
 });
 vi.mock("@/lib/pdf-extract", () => ({ extractTextFromPdf: vi.fn(async (b: Buffer) => b.toString("utf8")) }));
-vi.mock("@/lib/registry-strike", async (orig) => ({
-  ...(await orig<typeof import("@/lib/registry-strike")>()),
-  summarizeRegistryRights: vi.fn(),
-}));
+vi.mock("@/lib/registry-strike", async (orig) => {
+  const summarizeRegistryRights = vi.fn();
+  return {
+    ...(await orig<typeof import("@/lib/registry-strike")>()),
+    summarizeRegistryRights,
+    // 理由つきの入口は、同じモックの結果を包むだけ(テストは今までどおり summarizeRegistryRights を差し替える)
+    summarizeRegistryRightsWithReason: vi.fn(async (input: unknown) => {
+      const rights = (await summarizeRegistryRights(input)) ?? null;
+      return { rights, notJudged: rights ? null : "failed" };
+    }),
+  };
+});
 const { parseRegistryText } = vi.hoisted(() => ({ parseRegistryText: vi.fn() }));
 vi.mock("@/lib/pdf-registry-parser", () => ({ parseRegistryText }));
 

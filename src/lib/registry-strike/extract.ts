@@ -17,7 +17,16 @@ import {
 } from "./lines";
 
 /** 読むページの上限（全部事項でも通常は数ページ。異常に大きいPDFで時間を使わない）。 */
-const MAX_PAGES = 30;
+export const REGISTRY_STRIKE_MAX_PAGES = 30;
+const MAX_PAGES = REGISTRY_STRIKE_MAX_PAGES;
+
+/** ページの上限を超えて判定しなかった印（画面で「判定していません」と伝えるため）。本文は持たない。 */
+export class RegistryPdfPageLimitError extends Error {
+  constructor() {
+    super("registry pdf exceeds page limit");
+    this.name = "RegistryPdfPageLimitError";
+  }
+}
 
 export async function extractStrikeLinesFromPdf(buffer: Buffer): Promise<StrikeLine[]> {
   // dynamic import で webpack バンドルを回避（next.config.ts の serverExternalPackages に登録済み）
@@ -34,7 +43,7 @@ export async function extractStrikeLinesFromPdf(buffer: Buffer): Promise<StrikeL
     // 上限を超えるPDFは途中までしか読めない。途中までの履歴で「今の内容」を出すと、
     // 後ろのページの移転・抹消・差押えが抜けた誤った結果になるので、判定しない（呼び出し側で null）。
     if (doc.numPages > MAX_PAGES) {
-      throw new Error("registry pdf exceeds page limit");
+      throw new RegistryPdfPageLimitError();
     }
     const lines: StrikeLine[] = [];
     const pages = doc.numPages;

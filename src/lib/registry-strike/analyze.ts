@@ -55,9 +55,43 @@ export interface RegistryCaution {
   purpose: string;
 }
 
+/**
+ * もう今の名義人ではない人（表示専用。今の所有者・持分の判定には入れない）。
+ * - cancelled: その登記が抹消された（下線、または「N番…抹消」の登記）
+ * - transferred: あとの登記で名義が移った（下線は引かれない）
+ * - renamed: 氏名・名称の変更前の記載（下線）。同じ人の古い名前
+ */
+export interface RegistryFormerOwner {
+  /** 甲区の順位番号（半角数字） */
+  rank: string;
+  name: string;
+  /** その登記に書かれていた持分（例: "2分の1"）。単独・不明は null */
+  share: string | null;
+  reason: "cancelled" | "transferred" | "renamed";
+}
+
+/** 抹消済みと判定した登記（表示専用）。件数は `cancelled` と同じ。 */
+export interface RegistryCancelledEntry {
+  section: "甲区" | "乙区";
+  /** 主登記の順位番号（半角数字） */
+  rank: string;
+  /** 付記の番号（主登記・余白の本登記は null） */
+  annotation: string | null;
+  /** 登記の目的（⚠「〇〇持分全部移転」のように名前が入りうる） */
+  purpose: string;
+  /** 乙区の主登記の権利者（読めたものだけ。複数は「、」区切り）。甲区は null（名前は formerOwners） */
+  holder: string | null;
+}
+
 export interface RegistryRightsSummary {
   /** 下線（抹消の印）を1つでも読めたか。false でも「N番…抹消」からの判定は行う */
   underlineDetected: boolean;
+  /**
+   * 下線を見られる入力だったか（PDF の図形まで読んだ = true）。
+   * テキスト貼り付けなど下線の情報が無い入力は false =「下線の判定はしていない」。
+   * ⚠ `underlineDetected` が false でも、これが true なら「見たうえで下線が無かった」。
+   */
+  underlineChecked: boolean;
   /** 権利部（甲区）を読めたか */
   hasKouku: boolean;
   /** 権利部（乙区）を読めたか（乙区が無い謄本もある） */
@@ -79,6 +113,14 @@ export interface RegistryRightsSummary {
   cautions: RegistryCaution[];
   /** 抹消済みと判定した登記の件数（付記を含む） */
   cancelled: { kouku: number; otsuku: number };
+  /** もう今の名義人ではない人（抹消・移転・変更前の氏名）。⚠氏名が入る。表示専用 */
+  formerOwners: RegistryFormerOwner[];
+  /** formerOwners の人数（名前を伏せて返すときも件数は残す） */
+  formerOwnerCount: number;
+  /** 抹消済みと判定した登記の一覧。⚠目的・権利者に名前が入りうる。表示専用 */
+  cancelledEntries: RegistryCancelledEntry[];
+  /** 名前を伏せて返したとき true（formerOwners は空・権利者は null・目的の名前は伏せ字） */
+  namesHidden?: boolean;
   /** 表題部に変更前の記載（下線）がある */
   titleHasStruck: boolean;
   notes: string[];
@@ -523,6 +565,8 @@ interface Holder {
   share: Frac;
   /** どの順位番号の登記で名義人になったか（付記の住所変更などの当て先） */
   fromRank: string;
+  /** 変更前の氏名・名称（下線の付いた古い名前。表示用） */
+  formerNames: string[];
 }
 
 const key = (s: string) => compact(s);
@@ -541,7 +585,7 @@ function addHolder(state: Holder[], p: Person, share: Frac, rank: string): void 
     same.fromRank = rank;
     return;
   }
-  state.push({ name: p.name, aliases: new Set([key(p.name)]), address: p.address, share, fromRank: rank });
+  state.push({ name: p.name, aliases: new Set([key(p.name)]), address: p.address, share, fromRank: rank, formerNames: [] });
 }
 
 /**
@@ -606,7 +650,9 @@ function applyNameAddressChange(state: Holder[], detail: Cell[], targetRank: str
     if (liveParts.length === 0) {
       // 後の付記で置き換わった途中の値。氏名なら別名として覚えるだけ。
       if (g.field !== "住所" && g.field !== "本店" && g.vals.length > 0) {
-        target.aliases.add(key(clean(g.vals.map((v) => v.raw).join(""))));
+        const mid = clean(g.vals.map((v) => v.raw).join(""));
+        target.aliases.add(key(mid));
+        if (mid) target.formerNames.push(mid);
       }
       continue;
     }
@@ -620,6 +666,7 @@ function applyField(h: Holder, field: string, parts: string[]): void {
     h.address = joinAddress(parts);
   } else {
     const name = clean(parts.join(""));
+    if (h.name && key(h.name) !== key(name)) h.formerNames.push(h.name);
     h.name = name;
     h.aliases.add(key(name));
   }
@@ -638,7 +685,9 @@ const NAME_ADDRESS_CHANGE = /登記名義人.*(住所|氏名|名称|本店|商�
  * 甲区を古い順に当てはめて、今の名義人と持分を出す。
  * 判断できない形に当たったら理由を返す（所有者は返さない）。
  */
-function replayOwners(kou: Judged[], notes: string[]): RegistryCurrentOwner[] {
+function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwner[]): RegistryCurrentOwner[] {
+  /** 名義人として出てきた人（順位ごと）。最後まで判定できたときだけ「移転済み」を決める。 */
+  const seen: { rank: string; person: Person }[] = [];
   const live = kou.filter((j) => !j.cancelled && !j.isCancellation);
   const annotationsOf = (rank: string) =>
     live.filter((j) => j.entry.kind === "annotation" && j.entry.mainRank === rank);
@@ -667,6 +716,7 @@ function replayOwners(kou: Judged[], notes: string[]): RegistryCurrentOwner[] {
     const source = corrections.length > 0 ? corrections[corrections.length - 1].entry : j.entry;
     const persons = personsOf(source.detailCells);
     if (!persons) return fail("所有者の欄を読み取れませんでした。目視で確認してください。");
+    for (const p of persons) seen.push({ rank, person: p });
 
     if (FULL_TRANSFER.test(j.purpose)) {
       state = [];
@@ -740,6 +790,31 @@ function replayOwners(kou: Judged[], notes: string[]): RegistryCurrentOwner[] {
     address: h.address,
     share: state!.length === 1 && isOne(h.share) ? null : shareText(h.share),
   }));
+  // 最後まで判定できたときだけ: 今の名義人に残っていない人 = あとの登記で名義が移った人
+  const final = state;
+  const listed = new Set<string>();
+  for (const s of seen) {
+    const k = key(s.person.name);
+    if (final.some((h) => h.aliases.has(k))) continue;
+    const id = s.rank + "/" + k;
+    if (listed.has(id)) continue;
+    listed.add(id);
+    former.push({
+      rank: s.rank,
+      name: s.person.name,
+      share: s.person.share ? shareText(s.person.share) : null,
+      reason: "transferred",
+    });
+  }
+  // 氏名・名称の変更前の記載（同じ人の古い名前）
+  for (const h of final) {
+    const names = new Set<string>();
+    for (const n of h.formerNames) {
+      if (key(n) === key(h.name) || names.has(key(n))) continue;
+      names.add(key(n));
+      former.push({ rank: h.fromRank, name: n, share: null, reason: "renamed" });
+    }
+  }
   return out;
 }
 
@@ -786,7 +861,52 @@ function holderNames(cells: Cell[] | undefined): string[] {
 
 const CAUTION_RE = /差押|仮差押|仮処分|仮登記|買戻|競売|破産|処分禁止|請求権/;
 
-export function analyzeRegistryRights(lines: StrikeLine[]): RegistryRightsSummary {
+/**
+ * 抹消された甲区の登記に書かれていた名義人（表示用）。読めない欄は出さない（推測しない）。
+ */
+function cancelledOwners(kou: Judged[]): RegistryFormerOwner[] {
+  const out: RegistryFormerOwner[] = [];
+  for (const j of kou) {
+    if (!j.cancelled || j.entry.kind === "annotation") continue;
+    if (!FULL_TRANSFER.test(j.purpose) && !PART_TRANSFER.test(j.purpose)) continue;
+    const persons = personsOf(j.entry.detailCells);
+    if (!persons) continue;
+    for (const p of persons) {
+      if (!p.name) continue;
+      out.push({
+        rank: j.entry.mainRank!,
+        name: p.name,
+        share: p.share ? shareText(p.share) : null,
+        reason: "cancelled",
+      });
+    }
+  }
+  return out;
+}
+
+function cancelledEntriesOf(section: "甲区" | "乙区", list: Judged[]): RegistryCancelledEntry[] {
+  return list
+    .filter((j) => j.cancelled)
+    .map((j) => {
+      let holder: string | null = null;
+      if (section === "乙区" && j.entry.kind !== "annotation") {
+        const names = holderNames(firstBlock(blocks(j.entry.detailCells, OTSU_LABELS), HOLDER_LABELS));
+        holder = names.length > 0 ? names.join("、") : null;
+      }
+      return {
+        section,
+        rank: j.entry.mainRank!,
+        annotation: j.entry.kind === "annotation" ? j.entry.annotation : null,
+        purpose: j.purpose,
+        holder,
+      };
+    });
+}
+
+export function analyzeRegistryRights(
+  lines: StrikeLine[],
+  opts: { underlineChecked?: boolean } = {},
+): RegistryRightsSummary {
   const notes: string[] = [];
   const underlineDetected = lines.some((l) => hasAnyStrike(l));
 
@@ -827,7 +947,9 @@ export function analyzeRegistryRights(lines: StrikeLine[]): RegistryRightsSummar
   // 所有者の判定で注記（目視確認）が出たら「確定ではない」。相続人申告の注記は
   // 権利関係を変えない案内なので、ここ（replayOwners）の外で出しており数えない。
   const notesBeforeOwners = notes.length;
-  const currentOwners = hasKouku ? replayOwners(kou, notes) : [];
+  // 抹消された登記の名義人 → 判定の途中で分かる「移転済み」「変更前の氏名」の順に並べる
+  const formerOwners: RegistryFormerOwner[] = cancelledOwners(kou);
+  const currentOwners = hasKouku ? replayOwners(kou, notes, formerOwners) : [];
   const ownersConfirmed = currentOwners.length > 0 && notes.length === notesBeforeOwners;
 
   // --- 乙区 ---
@@ -918,6 +1040,7 @@ export function analyzeRegistryRights(lines: StrikeLine[]): RegistryRightsSummar
 
   return {
     underlineDetected,
+    underlineChecked: opts.underlineChecked ?? true,
     hasKouku,
     hasOtsuku,
     currentOwners,
@@ -928,6 +1051,9 @@ export function analyzeRegistryRights(lines: StrikeLine[]): RegistryRightsSummar
       kouku: kou.filter((j) => j.cancelled).length,
       otsuku: otsu.filter((j) => j.cancelled).length,
     },
+    formerOwners,
+    formerOwnerCount: formerOwners.length,
+    cancelledEntries: [...cancelledEntriesOf("甲区", kou), ...cancelledEntriesOf("乙区", otsu)],
     titleHasStruck,
     notes,
   };
