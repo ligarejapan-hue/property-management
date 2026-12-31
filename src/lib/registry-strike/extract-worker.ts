@@ -29,6 +29,13 @@ export const REGISTRY_STRIKE_MAX_NUMBERS = 2_000_000;
  */
 export const REGISTRY_STRIKE_MAX_WORK = 200_000_000;
 
+/**
+ * 1通で受け取る文字数の上限。行の組み立てのあとの判定(analyzeRegistryRights)は呼び出し側のスレッドで動き、
+ * 文字の量に応じて時間がかかる(止められない)。渡す量をここで頭打ちにする。
+ * 実物の全部事項は1ページ 2,000〜3,000字=30ページでも10万字に届かない。
+ */
+export const REGISTRY_STRIKE_MAX_CHARS = 300_000;
+
 /** worker で動かすコード(CommonJS)。extract.ts の読み取りと同じ手順（図形は CTM を追う）。 */
 export const STRIKE_WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -51,6 +58,7 @@ const mul = (m, n) => [
     if (doc.numPages > workerData.maxPages) { parentPort.postMessage({ ok: false, reason: "page_limit" }); return; }
     let budget = workerData.maxNumbers;
     let work = workerData.maxWork;
+    let charBudget = workerData.maxChars;
     const pages = [];
     for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
       const page = await doc.getPage(pageNo);
@@ -83,7 +91,8 @@ const mul = (m, n) => [
         // 量は文字数で数える(1つのかたまりにいくらでも長い文字を入れられるため)
         budget -= it.str.length + 1;
         chars += it.str.length;
-        if (budget < 0) { parentPort.postMessage({ ok: false, reason: "too_large" }); return; }
+        charBudget -= it.str.length;
+        if (budget < 0 || charBudget < 0) { parentPort.postMessage({ ok: false, reason: "too_large" }); return; }
         items.push({ str: it.str, x: t[4], y: t[5], width: it.width, fontSize: Math.abs(t[3]) || Math.abs(t[0]) || 1 });
       }
       // 呼び出し側の組み立ての手間の見積もり: 文字数×線の本数(1本は数値2つ以上) + かたまりの数の2乗
@@ -121,6 +130,7 @@ export function extractStrikeLinesInWorker(
         maxPages: REGISTRY_STRIKE_MAX_PAGES,
         maxNumbers: REGISTRY_STRIKE_MAX_NUMBERS,
         maxWork: REGISTRY_STRIKE_MAX_WORK,
+        maxChars: REGISTRY_STRIKE_MAX_CHARS,
       },
     });
     let settled = false;
