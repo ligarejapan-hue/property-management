@@ -1309,6 +1309,24 @@ async function main() {
     check("19z 自動では足さない・外さない", JSON.stringify(await linkedNames(h)) === JSON.stringify(["佐藤一郎"]));
     const keptH = await keepRegistryOwners({ session: { id: u, role: "admin" }, propertyId: h, expectedAttachmentId: ah, restoreDm: false });
     check("19aa 人が「このままでよい」を選べる(新しい謄本で)", keptH.dmRestored === false && (await row(h))?.decision === "keep");
+    // 全部事項の実体が無い・文字を抜き出せないときも、前の「違う・未判断」は消えない(@codex #926 P1)
+    const m = await property(u, "hold");
+    await link(m, await owner("佐藤一郎"));
+    await registry(m, u, [{ name: "鈴木一郎" }]);
+    await checkPropertyRegistryOwners(m);
+    const am = await fullRegistry(m, u, FULL_DOC);
+    TEXTS.delete((await prisma.attachment.findUniqueOrThrow({ where: { id: am }, select: { fileUrl: true } })).fileUrl);
+    await checkPropertyRegistryOwners(m);
+    const rowM = await row(m);
+    check("19ac 実体の無い全部事項でも「違う・未判断」のまま", rowM?.result === "mismatch" && rowM?.decision === null && rowM?.stale === false && rowM?.attachmentId === am, rowM);
+    const e2 = await property(u, "hold");
+    await link(e2, await owner("佐藤一郎"));
+    await registry(e2, u, [{ name: "鈴木一郎" }]);
+    await checkPropertyRegistryOwners(e2);
+    const ae2 = await fullRegistry(e2, u, FULL_DOC, "   ");
+    await checkPropertyRegistryOwners(e2);
+    const rowE2 = await row(e2);
+    check("19ad 文字の無い全部事項でも「違う・未判断」のまま", rowE2?.result === "mismatch" && rowE2?.decision === null && rowE2?.attachmentId === ae2, rowE2);
     // 「このままでよい」を選んだあとの物件は、判定できない全部事項なら「読めない」(人の判断が済んでいる)
     const k = await property(u, "hold");
     await link(k, await owner("佐藤一郎"));

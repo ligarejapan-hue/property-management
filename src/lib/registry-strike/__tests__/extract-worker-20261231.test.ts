@@ -42,6 +42,17 @@ describe("下線の読み取り(別のスレッド)", { timeout: 60_000 }, () =>
     await expect(extractStrikeLinesInWorker(buildFixturePdf([DOC]), 60_000, tiny)).rejects.toThrow("registry strike read failed");
   });
 
+  it("組み立ての手間(文字数×線の本数)の上限を超えたら判定しない", async () => {
+    const tiny = STRIKE_WORKER_SOURCE.replace("let work = workerData.maxWork;", "let work = 100;");
+    expect(tiny).not.toBe(STRIKE_WORKER_SOURCE);
+    await expect(extractStrikeLinesInWorker(buildFixturePdf([DOC]), 60_000, tiny)).rejects.toThrow("registry strike read failed");
+  });
+
+  it("量は文字数で数える(かたまりの数ではない)", () => {
+    expect(STRIKE_WORKER_SOURCE).toContain("budget -= it.str.length + 1;");
+    expect(STRIKE_WORKER_SOURCE).not.toContain("budget -= items.length");
+  });
+
   it("PDF として読めないものは失敗(例外の文に中身を入れない)", async () => {
     await expect(extractStrikeLinesInWorker(Buffer.from("not a pdf"), 60_000)).rejects.toThrow("registry strike read failed");
   });

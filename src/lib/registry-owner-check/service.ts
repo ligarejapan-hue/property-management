@@ -93,7 +93,14 @@ async function readRegistryNames(
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
     if (code === "REGISTRY_FILE_MISSING" || code === "REGISTRY_TEXT_UNREADABLE") {
-      return { attachmentId: latest.id, names: null, rows: [], fullCertificate: false };
+      // ⚠読めなかったときも種別は添付の値から取る(@codex #926 P1): 全部事項の実体が無い・文字を
+      //   抜き出せないときに false にすると、前の「違う・未判断」を残す守りを素通りして「読めない」で上書きする。
+      return {
+        attachmentId: latest.id,
+        names: null,
+        rows: [],
+        fullCertificate: latest.registryCertificateType === "all",
+      };
     }
     // 読んでいる間に別の謄本が付いた(=比べ直しの印が立つ)・消えた
     if (code === "REGISTRY_ATTACHMENT_CHANGED" || code === "REGISTRY_NOT_FOUND") return "none";
