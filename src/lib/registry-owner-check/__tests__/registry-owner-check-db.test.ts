@@ -1284,6 +1284,40 @@ async function main() {
       pageLimitMessage = (err as Error).message;
     }
     check("19t 30ページ超の反映は理由つきで断る(所有者は入れない)", pageLimitMessage.includes("30ページ"), pageLimitMessage);
+
+    // f) 判定できない全部事項を付けても、前の「違う・未判断」(=DM の保留の条件)は消えない
+    const h = await property(u, "hold");
+    await link(h, await owner("佐藤一郎"));
+    await registry(h, u, [{ name: "鈴木一郎" }]);
+    // 1物件だけを比べる(まとめての比べは、謄本にだけいる人を自動で足してしまうため)
+    await checkPropertyRegistryOwners(h);
+    check("19u まず所有者事項で違う", (await row(h))?.result === "mismatch" && (await row(h))?.decision === null);
+    const ah = await fullRegistry(h, u, FULL_DOC, "権利の表のない文字だけ");
+    check("19v 全部事項を足すと比べ直しの印", (await row(h))?.stale === true);
+    const rh = await checkPropertyRegistryOwners(h);
+    const rowH = await row(h);
+    check(
+      "19w 判定できなくても「違う・未判断」のまま(比べた謄本は新しい全部事項・印なし)",
+      rh === "mismatch" && rowH?.result === "mismatch" && rowH?.decision === null && rowH?.stale === false && rowH?.attachmentId === ah,
+      { rh, rowH },
+    );
+    const tkH = (rowH?.diffKind ?? "").split(",");
+    check("19x 自動の処理には回さない印・違いの種類は残す", ["autoadd", "autorm", "entries"].every((t) => tkH.includes(t)) && tkH.length > 3, tkH);
+    // (ほかの、まだ比べていない物件は回る。この物件が比べ直されないことを、比べた時刻で見る)
+    await runRegistryOwnerChecks(50);
+    check("19y もう比べ直しに回らない", (await row(h))?.checkedAt.getTime() === rowH?.checkedAt.getTime(), await row(h));
+    check("19z 自動では足さない・外さない", JSON.stringify(await linkedNames(h)) === JSON.stringify(["佐藤一郎"]));
+    const keptH = await keepRegistryOwners({ session: { id: u, role: "admin" }, propertyId: h, expectedAttachmentId: ah, restoreDm: false });
+    check("19aa 人が「このままでよい」を選べる(新しい謄本で)", keptH.dmRestored === false && (await row(h))?.decision === "keep");
+    // 「このままでよい」を選んだあとの物件は、判定できない全部事項なら「読めない」(人の判断が済んでいる)
+    const k = await property(u, "hold");
+    await link(k, await owner("佐藤一郎"));
+    const ak = await registry(k, u, [{ name: "鈴木一郎" }]);
+    await checkPropertyRegistryOwners(k);
+    await keepRegistryOwners({ session: { id: u, role: "admin" }, propertyId: k, expectedAttachmentId: ak, restoreDm: false });
+    await fullRegistry(k, u, PAGE_LIMIT);
+    await checkPropertyRegistryOwners(k);
+    check("19ab 判断済みの物件は読めないに変わる", (await row(k))?.result === "unreadable", await row(k));
   }
 }
 

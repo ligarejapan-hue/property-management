@@ -218,10 +218,16 @@ export async function loadLatestRegistryText(
     return { ...base, certificateType, owners: null, rights: null };
   }
   // ⚠必ず PDF を渡す(図形の下線まで読む)。本文だけでは抹消された旧所有者を見分けられない。
-  const judged = await withTimeout(
-    summarizeRegistryRightsWithReason({ pdf: file.body, text }),
-    opts.timeoutMs,
-  );
+  // 時間の上限があるとき（夜の自動の比べ）は別のスレッドで読み、超えたら止める=504（読めない、で確定させない）
+  let judged: Awaited<ReturnType<typeof summarizeRegistryRightsWithReason>>;
+  try {
+    judged = await summarizeRegistryRightsWithReason({ pdf: file.body, text, timeoutMs: opts.timeoutMs });
+  } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === PDF_READ_TIMEOUT) {
+      throw new ApiError(504, "謄本の読み取りが時間内に終わりませんでした", "REGISTRY_TEXT_TIMEOUT");
+    }
+    throw e;
+  }
   const rights = judged.rights && judged.rights.underlineChecked !== false ? judged.rights : null;
   return {
     ...base,
@@ -230,29 +236,6 @@ export async function loadLatestRegistryText(
     rights,
     pageLimit: judged.notJudged === "page_limit",
   };
-}
-
-/**
- * 渡したときだけ、その時間で待つのをやめる(超えたら 504 REGISTRY_TEXT_TIMEOUT=文字の抜き出しと同じ扱い)。
- * ⚠下線の読み取りそのものは止められない(計算が続く間は割り込めない)。重さの上限は
- *   ページ数の上限(REGISTRY_STRIKE_MAX_PAGES=30)が受け持つ。ここは読み込み待ちが長引いたときの保険。
- */
-async function withTimeout<T>(work: Promise<T>, timeoutMs: number | undefined): Promise<T> {
-  if (timeoutMs === undefined) return work;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new ApiError(504, "謄本の読み取りが時間内に終わりませんでした", "REGISTRY_TEXT_TIMEOUT")),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 }
 
 /** 謄本から所有者を読めなかったときの断り(全部事項の30ページ超は理由を伝える)。 */

@@ -26,9 +26,12 @@ import { DM_STATUS_LABELS } from "@/lib/property-types";
 /** 全部事項と比べた物件の注意書き(確認画面・反映の確認画面で同じ文)。 */
 export const FULL_CERTIFICATE_OWNERS_NOTE =
   "全部事項の謄本です。下線（抹消）のある事項を除いた、今の名義人を出しています。謄本と見比べて確かめてください。";
+/** 全部事項から今の名義人を判定できなかったとき(前に比べた「違う」を残している)。 */
+export const FULL_CERTIFICATE_UNDETERMINED_NOTE =
+  "この全部事項からは、今の名義人を判定できませんでした（下線を読めない・確認の要る注記がある など）。前に比べたときの「違う」を残しています。謄本を見て確かめ、所有者を手で直すか「このままでよい」を選んでください。";
 /** 全部事項が30ページを超えたとき。 */
 export const FULL_CERTIFICATE_PAGE_LIMIT_NOTE =
-  "30ページを超える謄本のため、下線（抹消事項）の判定はしていません。謄本を見て確かめてください。";
+  "30ページを超える謄本のため、下線（抹消事項）の判定はしていません。前に比べたときの「違う」を残しています。謄本を見て確かめ、所有者を手で直すか「このままでよい」を選んでください。";
 
 /** 「送付可に戻す」を選んだが、業者の名簿と同じ名前の所有者がいたので送付不可にした(2026-11-16 発注者) */
 export const AGENT_NAME_NO_SEND_NOTE = "業者の名簿と同じ名前の所有者がいるため、DM は送付不可にしました。";
@@ -164,7 +167,11 @@ export default function ReviewItem({ propertyId, address, dmStatus, diffKind, fu
                   data-testid="review-full-certificate-note"
                   className="rounded border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
                 >
-                  {detail.pageLimit ? FULL_CERTIFICATE_PAGE_LIMIT_NOTE : FULL_CERTIFICATE_OWNERS_NOTE}
+                  {detail.pageLimit
+                    ? FULL_CERTIFICATE_PAGE_LIMIT_NOTE
+                    : detail.readable
+                      ? FULL_CERTIFICATE_OWNERS_NOTE
+                      : FULL_CERTIFICATE_UNDETERMINED_NOTE}
                 </p>
               ) : null}
               <OwnerComparison

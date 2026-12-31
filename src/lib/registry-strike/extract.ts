@@ -100,7 +100,27 @@ export async function extractStrikeLinesFromPdf(buffer: Buffer): Promise<StrikeL
   }
 }
 
-type Matrix = [number, number, number, number, number, number];
+/** 別スレッドで読んだ1ページぶんの生の材料（文字の位置と、図形のパスの数値+その時点の変換行列）。 */
+export interface RawStrikePage {
+  items: StrikeTextItem[];
+  paths: { d: ArrayLike<number>; m: Matrix }[];
+}
+
+/** 別スレッド（extract-worker.ts）が読んだ生の材料から、行ごとの文字＋下線の印を組み立てる。 */
+export function strikeLinesFromRawPages(pages: readonly RawStrikePage[]): StrikeLine[] {
+  const lines: StrikeLine[] = [];
+  pages.forEach((p, i) => {
+    const segments: StrikeSegment[] = [];
+    for (const path of p.paths) {
+      const m = path.m;
+      segments.push(...segmentsFromPath(path.d, (x, y) => apply(m, x, y)));
+    }
+    lines.push(...buildStrikeLines(i + 1, p.items, segments));
+  });
+  return lines;
+}
+
+export type Matrix = [number, number, number, number, number, number];
 
 function multiply(m: Matrix, n: Matrix): Matrix {
   return [

@@ -296,6 +296,30 @@ export async function checkPropertyRegistryOwners(
     const result: RegistryOwnerCheckResult = read.names
       ? compareRegistryOwners(read.names, systemNames)
       : "unreadable";
+    // ⚠判定できない全部事項で、前の「違う・未判断」を消さない(2026-12-31 セキュリティ点検の指摘)。
+    //   全部事項は「判定できない」(確認の要る注記・下線を読めない・30ページ超)がよくある。それを
+    //   「読めない」で上書きすると、名義が違うと分かっていた物件の DM の保留(未判断の「違う」が条件)が、
+    //   判定できない謄本を1通付けるだけで外れてしまう。前の「違う」を開いたまま残し、人が一覧で決める。
+    //   比べた謄本は新しい全部事項に付け替える(確認画面と「このままでよい」が、いちばん新しい謄本で動くため)。
+    if (
+      read.fullCertificate &&
+      !read.names &&
+      prev.result === "mismatch" &&
+      prev.decision === null &&
+      prev.attachmentId !== null
+    ) {
+      await tx.registryOwnerCheck.update({
+        where: { propertyId },
+        data: {
+          attachmentId: read.attachmentId,
+          stale: false,
+          checkedAt: new Date(),
+          // 自動で足す・外す・登記上の記載の記録には回さない(印をそろえる)
+          diffKind: withAllDoneTokens(prev.diffKind),
+        },
+      });
+      return "mismatch";
+    }
     // 「このままでよい」が残る(同じ謄本)物件には自動で足さない
     const kept = prev.decision === "keep" && prev.attachmentId === read.attachmentId;
     // 全部事項と比べたときは自動で足さない・外さない(印を付けて、自動の処理に回さない)
@@ -328,6 +352,15 @@ export async function checkPropertyRegistryOwners(
     );
     return result;
   });
+}
+
+/** 違いの種類の記号に、自動で足す・外す・登記上の記載の「済んだ」印を全部そろえる(無ければ足す)。 */
+function withAllDoneTokens(stored: string | null): string {
+  const parts = (stored ?? "").split(",").filter(Boolean);
+  for (const t of [AUTO_ADD_DONE_TOKEN, AUTO_REMOVE_DONE_TOKEN, ENTRIES_DONE_TOKEN]) {
+    if (!parts.includes(t)) parts.push(t);
+  }
+  return parts.join(",");
 }
 
 /** 夜の自動の比べで、失敗した(・つい1時間以内に試した)物件をもう一度試すまでの間。 */

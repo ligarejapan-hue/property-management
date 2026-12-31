@@ -116,6 +116,28 @@ describe("全部事項から今の名義人を読む", { timeout: 60_000 }, () =
     });
   });
 
+  it("時間の上限つき(夜の自動の比べ)は別のスレッドで読み、結果は同じ", async () => {
+    setup("all", buildFixturePdf([DOC]), PLAIN);
+    const r = await loadLatestRegistryText("p-1", undefined, { timeoutMs: 60_000 });
+    expect(r.owners?.map((o) => o.name)).toEqual(["丙山二郎"]);
+    expect(r.rights?.underlineDetected).toBe(true);
+  });
+
+  it("時間の上限を超えたら 504(「読めない」で確定させない=あとで試し直す)", async () => {
+    setup("all", buildFixturePdf([DOC]), PLAIN);
+    await expect(loadLatestRegistryText("p-1", undefined, { timeoutMs: 1 })).rejects.toMatchObject({
+      status: 504, code: "REGISTRY_TEXT_TIMEOUT",
+    });
+  });
+
+  it("別のスレッドでも、30ページ超は判定しない(pageLimit)", async () => {
+    const pages = Array.from({ length: REGISTRY_STRIKE_MAX_PAGES + 1 }, () => DOC);
+    setup("all", buildFixturePdf(pages), PLAIN);
+    const r = await loadLatestRegistryText("p-1", undefined, { timeoutMs: 60_000 });
+    expect(r.owners).toBeNull();
+    expect(r.pageLimit).toBe(true);
+  });
+
   it("PDF として読めない全部事項は読めない(例外にしない)", async () => {
     setup("all", Buffer.from("not a pdf"), PLAIN);
     const r = await loadLatestRegistryText("p-1");
