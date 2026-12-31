@@ -29,13 +29,16 @@ describe("所有者事項の謄本が無いとき", () => {
     pm.attachment.count.mockResolvedValue(1);
     await expect(loadLatestRegistryText("p-1")).rejects.toMatchObject({ status: 404, code: "REGISTRY_NOT_FOUND", message: UNTYPED_REGISTRY_MESSAGE });
     expect(pm.attachment.count.mock.calls[0][0].where).toEqual({ propertyId: "p-1", type: "registry", isDeleted: false, registryCertificateType: null });
+    // 探すのは所有者事項と全部事項(2026-12-31)。種類が空の謄本は今までどおり読まない。
+    expect(pm.attachment.findFirst.mock.calls[0][0].where.registryCertificateType).toEqual({ in: ["owner", "all"] });
+    expect(UNTYPED_REGISTRY_MESSAGE).toContain("全部事項");
   });
   it("種類が空の謄本も無ければ、今までどおり「添付されていません」", async () => {
     pm.attachment.count.mockResolvedValue(0);
-    await expect(loadLatestRegistryText("p-1")).rejects.toMatchObject({ status: 404, message: "この物件には所有者事項の謄本が添付されていません" });
+    await expect(loadLatestRegistryText("p-1")).rejects.toMatchObject({ status: 404, message: "この物件には所有者事項・全部事項の謄本が添付されていません" });
   });
   it("数えられなくても、今までどおりの文言で断る", async () => {
     pm.attachment.count.mockRejectedValue(new Error("db"));
-    await expect(loadLatestRegistryText("p-1")).rejects.toMatchObject({ status: 404, message: "この物件には所有者事項の謄本が添付されていません" });
+    await expect(loadLatestRegistryText("p-1")).rejects.toMatchObject({ status: 404, message: "この物件には所有者事項・全部事項の謄本が添付されていません" });
   });
 });

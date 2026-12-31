@@ -296,13 +296,13 @@ export async function GET(request: Request) {
     const [propertiesChecked, registryOwnerCheckPending, ruleResults] = await Promise.all([
       prisma.property.count({ where: { ...NOT_ARCHIVED, ...scopeAnd } }),
       // 謄本の名義を比べ直し待ち(まだ比べていない物件も含む)の件数。警告ではなく情報(2026-11-08)。
-      // 見える範囲は他の件数と同じ。所有者事項の謄本がある物件だけ(比べる対象と同じ条件)。
+      // 見える範囲は他の件数と同じ。所有者事項か全部事項の謄本がある物件だけ(比べる対象と同じ条件・2026-12-31 から全部事項も)。
       prisma.property.count({
         where: {
           ...NOT_ARCHIVED,
           ...scopeAnd,
           attachments: {
-            some: { type: "registry", isDeleted: false, registryCertificateType: "owner" },
+            some: { type: "registry", isDeleted: false, registryCertificateType: { in: ["owner", "all"] } },
           },
           OR: [{ registryOwnerCheck: null }, { registryOwnerCheck: { is: { stale: true } } }],
         },

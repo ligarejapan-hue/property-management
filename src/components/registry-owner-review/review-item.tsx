@@ -23,6 +23,13 @@ import {
 } from "@/lib/api-client";
 import { DM_STATUS_LABELS } from "@/lib/property-types";
 
+/** 全部事項と比べた物件の注意書き(確認画面・反映の確認画面で同じ文)。 */
+export const FULL_CERTIFICATE_OWNERS_NOTE =
+  "全部事項の謄本です。下線（抹消）のある事項を除いた、今の名義人を出しています。謄本と見比べて確かめてください。";
+/** 全部事項が30ページを超えたとき。 */
+export const FULL_CERTIFICATE_PAGE_LIMIT_NOTE =
+  "30ページを超える謄本のため、下線（抹消事項）の判定はしていません。謄本を見て確かめてください。";
+
 /** 「送付可に戻す」を選んだが、業者の名簿と同じ名前の所有者がいたので送付不可にした(2026-11-16 発注者) */
 export const AGENT_NAME_NO_SEND_NOTE = "業者の名簿と同じ名前の所有者がいるため、DM は送付不可にしました。";
 
@@ -32,6 +39,8 @@ export interface ReviewItemProps {
   dmStatus: string;
   /** 違いの種類の文言(一覧の列・種類を残す前に比べた物件は null) */
   diffKind: string | null;
+  /** 全部事項の謄本と比べた物件(一覧に札を出す)。 */
+  fullCertificate?: boolean;
   canKeep: boolean;
   canReplace: boolean;
   /** DM を戻せるか(物件を編集できる人だけ) */
@@ -40,7 +49,7 @@ export interface ReviewItemProps {
   onDone: (message: string) => void;
 }
 
-export default function ReviewItem({ propertyId, address, dmStatus, diffKind, canKeep, canReplace, canRestoreDm, onDone }: ReviewItemProps) {
+export default function ReviewItem({ propertyId, address, dmStatus, diffKind, fullCertificate, canKeep, canReplace, canRestoreDm, onDone }: ReviewItemProps) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<RegistryOwnerReviewDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,7 +137,17 @@ export default function ReviewItem({ propertyId, address, dmStatus, diffKind, ca
         className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left text-sm md:flex-nowrap"
       >
         {open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
-        <span className="min-w-0 flex-1 text-gray-900 dark:text-gray-100">{address}</span>
+        <span className="min-w-0 flex-1 text-gray-900 dark:text-gray-100">
+          {address}
+          {fullCertificate ? (
+            <span
+              data-testid="review-full-certificate"
+              className="ml-2 inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 align-middle text-[11px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200"
+            >
+              全部事項
+            </span>
+          ) : null}
+        </span>
         <span className="order-last w-full pl-6 text-xs text-gray-700 md:order-none md:w-72 md:shrink-0 md:pl-0 dark:text-gray-200">
           {diffKind ?? <span className="text-gray-400">（種類はこの次に比べたときに出ます）</span>}
         </span>
@@ -140,6 +159,14 @@ export default function ReviewItem({ propertyId, address, dmStatus, diffKind, ca
           {loading ? <p className="text-sm text-gray-500">謄本を読んでいます…</p> : null}
           {detail ? (
             <>
+              {detail.certificateType === "all" ? (
+                <p
+                  data-testid="review-full-certificate-note"
+                  className="rounded border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+                >
+                  {detail.pageLimit ? FULL_CERTIFICATE_PAGE_LIMIT_NOTE : FULL_CERTIFICATE_OWNERS_NOTE}
+                </p>
+              ) : null}
               <OwnerComparison
                 systemOwners={detail.systemOwners}
                 registryOwners={detail.registryOwners}

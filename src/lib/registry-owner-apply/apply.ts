@@ -1,5 +1,5 @@
 /**
- * 添付済みの謄本(所有者事項)から、その物件の所有者を登録する**共通処理**。
+ * 添付済みの謄本(所有者事項・全部事項)から、その物件の所有者を登録する**共通処理**。
  *
  * 1件ずつのボタン(`/api/properties/[id]/registry-owners`)と、まとめて反映の
  * 裏の処理(`registry-owner-bulk/process-row.ts`)の**両方がここを通る**。
@@ -7,8 +7,11 @@
  *   物件の項目を書き換えない)を2か所に分けて書くと、片方だけ直す事故が起きる。
  *   レビュー23巡で積み上げた守りなので、**必ずここに集約する**。
  *
- * ⚠**全部事項(certificateType="all")は対象にしない**。全部事項には抹消済みの
- *   旧所有者も載るため、最新の所有者を見分ける規則が別途必要になる。
+ * ⚠**全部事項(certificateType="all")は、下線(抹消)まで読んだ判定結果だけを使う**(2026-12-31)。
+ *   全部事項には抹消済みの旧所有者も載るため、所有者事項の表の読み取り(parseRegistryOwnerTable)は
+ *   使わない。PDF の図形の下線を読み、今の所有者を確認の要る注記なしで判定できたときだけ
+ *   (hasDeterminedOwners)所有者として扱う。判定できなければ「読めない」(=owners が null)。
+ *   読んだ所有者は必ず LoadedRegistry.owners を使う(呼び出し側で本文を読み直さない)。
  */
 import prisma from "@/lib/prisma";
 import { ApiError, type PermissionEntry } from "@/lib/api-helpers";
@@ -17,7 +20,14 @@ import { findMissingOwnerFieldWritePerm } from "@/lib/owner-create";
 import { getStorage } from "@/lib/storage";
 import { extractTextFromPdf } from "@/lib/pdf-extract";
 import { PDF_READ_TIMEOUT } from "@/lib/pdf-read-timeout";
-import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
+import { parseRegistryOwnerTable, type RegistryTableOwner } from "@/lib/registry-owner-table";
+import {
+  hasDeterminedOwners,
+  isFullCertificateText,
+  ownersFromRights,
+  summarizeRegistryRightsWithReason,
+  type RegistryRightsSummary,
+} from "@/lib/registry-strike";
 import { REGISTRY_OWNER_BULK_ROW_JOB_LABEL } from "@/lib/registry-owner-bulk/marker";
 import { planOwnerReplacement } from "@/lib/registry-owner-check/compare";
 import {
@@ -25,8 +35,16 @@ import {
   type ProcessRegistryPdfArgs,
 } from "@/lib/registry-pdf/process";
 
-/** この機能が扱う謄本の種別。全部事項は対象外。 */
+/** 所有者事項の種別(表をそのまま読む)。 */
 export const SUPPORTED_CERTIFICATE_TYPE = "owner";
+/** この機能が扱う謄本の種別。全部事項は下線(抹消)まで読んで今の所有者だけを使う(2026-12-31)。 */
+export const SUPPORTED_CERTIFICATE_TYPES = ["owner", "all"] as const;
+export type RegistryOwnerSourceType = (typeof SUPPORTED_CERTIFICATE_TYPES)[number];
+
+/** DB の種別の値を、この機能の種別に(知らない値は所有者事項として扱わない=呼び出し元は来ない)。 */
+function toSourceType(v: string | null): RegistryOwnerSourceType {
+  return v === "all" ? "all" : "owner";
+}
 
 /**
  * 取込ジョブ・監査記録に残す名前。**添付の生ファイル名は使わない**(PIIを含みうる)。
@@ -41,10 +59,47 @@ export interface LoadedRegistry {
   fileName: string;
   createdAt: Date;
   text: string;
+  /** 読んだ謄本の種別。 */
+  certificateType: RegistryOwnerSourceType;
+  /**
+   * 読み取った今の所有者。**null=読めない**(所有者事項=表が無い／全部事項=今の所有者を判定できない)。
+   * 所有者事項は表の行そのまま(同じ人が複数行のことがある)。全部事項は下線を除いた今の名義人。
+   */
+  owners: RegistryTableOwner[] | null;
+  /**
+   * 全部事項のときだけ: 下線まで読んだ判定結果(判定できなければ null)。取込処理(processRegistryPdf)へ
+   * そのまま渡す(渡さないと、取込処理が本文だけ=下線なしで判定し直してしまう)。所有者事項は undefined。
+   * ⚠氏名・住所が入る。ログ・AuditLog に出さない。
+   */
+  rights?: RegistryRightsSummary | null;
+  /** 全部事項のときだけ: 30ページを超えて下線の判定をしなかった。 */
+  pageLimit?: boolean;
 }
 
 /**
- * いちばん新しい所有者事項の添付(削除済みを除く)。
+ * 取込処理(processRegistryPdf)へ渡す種別と判定結果。
+ * - 所有者事項: 今までどおり "owner"
+ * - 全部事項で書類の所有者をそのまま入れる(edited なし): "all" + 下線まで読んだ判定結果
+ * - 全部事項で足す人だけを渡す(edited.owners あり): 種別なし(取込処理は、種別 "all" のとき
+ *   判定結果から取った所有者しか反映しない=人が確かめた「足す人」を渡す経路は種別なしで通す)
+ */
+export function processArgsForRegistry(
+  registry: LoadedRegistry,
+  mode: "all_owners" | "edited_owners",
+): { certificateType: "owner" | "all" | undefined; rights?: RegistryRightsSummary | null } {
+  if (registry.certificateType !== "all") return { certificateType: SUPPORTED_CERTIFICATE_TYPE };
+  return mode === "all_owners"
+    ? { certificateType: "all", rights: registry.rights ?? null }
+    : { certificateType: undefined };
+}
+
+/** 全部事項の行は登記上の記載(所有者事項の行ごとの内訳)として記録しない=空を渡す。 */
+export function registryEntryRowsOf(registry: LoadedRegistry): RegistryTableOwner[] {
+  return registry.certificateType === "all" ? [] : (registry.owners ?? []);
+}
+
+/**
+ * いちばん新しい所有者事項・全部事項の添付(削除済みを除く)。どちらか新しいほう1件。
  * ⚠下見・反映の受付・**書き込みのロックの中の見直し**で同じ条件を使う(条件が
  *   ずれると「見直しでは別の添付が最新」になり、正しい操作が 409 になる)。
  */
@@ -57,16 +112,20 @@ export function findLatestOwnerRegistryAttachment(
       propertyId,
       type: "registry",
       isDeleted: false,
-      registryCertificateType: SUPPORTED_CERTIFICATE_TYPE,
+      registryCertificateType: { in: [...SUPPORTED_CERTIFICATE_TYPES] },
     },
     orderBy: { createdAt: "desc" },
-    select: { id: true, fileName: true, fileUrl: true, createdAt: true },
+    select: { id: true, fileName: true, fileUrl: true, createdAt: true, registryCertificateType: true },
   });
 }
 
-/** 所有者事項と分かっている謄本が無く、種類が空の謄本だけがあるとき。 */
+/** 種類の分かっている謄本が無く、種類が空の謄本だけがあるとき。 */
 export const UNTYPED_REGISTRY_MESSAGE =
-  "種類が決まっていない謄本があります。添付の一覧でその謄本の「種類を付ける」から「所有者事項」を選ぶと、反映できます";
+  "種類が決まっていない謄本があります。添付の一覧でその謄本の「種類を付ける」から「所有者事項」か「全部事項」を選ぶと、反映できます";
+
+/** 全部事項が30ページを超え、下線(抹消)の判定をしなかったとき。 */
+export const REGISTRY_OWNERS_PAGE_LIMIT_MESSAGE =
+  "30ページを超える謄本のため、下線（抹消事項）の判定はしていません。謄本を見て、手入力で登録してください";
 
 export const attachmentChangedError = () =>
   new ApiError(
@@ -76,7 +135,7 @@ export const attachmentChangedError = () =>
   );
 
 /**
- * 添付済みの所有者事項を1件取り出し、文字を抜き出す。
+ * 添付済みの所有者事項・全部事項を1件取り出し、文字と今の所有者を読む。
  *
  * @param expectedAttachmentId 下見で見せた添付のID。渡されたときは、いちばん新しい
  *   添付がそれと同じであることを確かめる(違えば 409)。確認画面を開いている間に
@@ -102,7 +161,7 @@ export async function loadLatestRegistryText(
     }
     throw new ApiError(
       404,
-      untyped > 0 ? UNTYPED_REGISTRY_MESSAGE : "この物件には所有者事項の謄本が添付されていません",
+      untyped > 0 ? UNTYPED_REGISTRY_MESSAGE : "この物件には所有者事項・全部事項の謄本が添付されていません",
       "REGISTRY_NOT_FOUND",
     );
   }
@@ -144,12 +203,61 @@ export async function loadLatestRegistryText(
     );
   }
 
-  return {
+  const base = {
     attachmentId: attachment.id,
     fileName: attachment.fileName,
     createdAt: attachment.createdAt,
     text,
   };
+  const certificateType = toSourceType(attachment.registryCertificateType);
+  if (certificateType !== "all") {
+    return { ...base, certificateType, owners: parseRegistryOwnerTable(text) };
+  }
+  // 全部事項: 権利部(甲区)の無い本文は全部事項として読めない(種別の付け間違いなど)=読めない
+  if (!isFullCertificateText(text)) {
+    return { ...base, certificateType, owners: null, rights: null };
+  }
+  // ⚠必ず PDF を渡す(図形の下線まで読む)。本文だけでは抹消された旧所有者を見分けられない。
+  const judged = await withTimeout(
+    summarizeRegistryRightsWithReason({ pdf: file.body, text }),
+    opts.timeoutMs,
+  );
+  const rights = judged.rights && judged.rights.underlineChecked !== false ? judged.rights : null;
+  return {
+    ...base,
+    certificateType,
+    owners: rights && hasDeterminedOwners(rights) ? ownersFromRights(rights) : null,
+    rights,
+    pageLimit: judged.notJudged === "page_limit",
+  };
+}
+
+/**
+ * 渡したときだけ、その時間で待つのをやめる(超えたら 504 REGISTRY_TEXT_TIMEOUT=文字の抜き出しと同じ扱い)。
+ * ⚠下線の読み取りそのものは止められない(計算が続く間は割り込めない)。重さの上限は
+ *   ページ数の上限(REGISTRY_STRIKE_MAX_PAGES=30)が受け持つ。ここは読み込み待ちが長引いたときの保険。
+ */
+async function withTimeout<T>(work: Promise<T>, timeoutMs: number | undefined): Promise<T> {
+  if (timeoutMs === undefined) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new ApiError(504, "謄本の読み取りが時間内に終わりませんでした", "REGISTRY_TEXT_TIMEOUT")),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** 謄本から所有者を読めなかったときの断り(全部事項の30ページ超は理由を伝える)。 */
+export function registryOwnersNotFoundError(registry: LoadedRegistry, fallback: string): ApiError {
+  return new ApiError(422, registry.pageLimit ? REGISTRY_OWNERS_PAGE_LIMIT_MESSAGE : fallback, "REGISTRY_OWNERS_NOT_FOUND");
 }
 
 /**
@@ -238,13 +346,9 @@ export async function applyRegistryOwnersToProperty(
   }
 
   const registry = await loadLatestRegistryText(propertyId, expectedAttachmentId);
-  const owners = parseRegistryOwnerTable(registry.text);
+  const owners = registry.owners;
   if (!owners || owners.length === 0) {
-    throw new ApiError(
-      422,
-      "謄本から所有者を読み取れませんでした。手入力で登録してください",
-      "REGISTRY_OWNERS_NOT_FOUND",
-    );
+    throw registryOwnersNotFoundError(registry, "謄本から所有者を読み取れませんでした。手入力で登録してください");
   }
   assertOwnerFieldWritePerms(perms, owners);
 
@@ -257,7 +361,8 @@ export async function applyRegistryOwnersToProperty(
     edited: undefined,
     // ⚠必ず null。非 null にすると同じ謄本がもう一度添付されてしまう。
     pdfBuffer: null,
-    certificateType: SUPPORTED_CERTIFICATE_TYPE,
+    // 全部事項は、下線まで読んだ判定結果を渡す(取込処理に本文だけで判定し直させない)
+    ...processArgsForRegistry(registry, "all_owners"),
     // ⚠上の 409 判定は PDF を読む前の値なので、読んでいる間に別タブが所有者を
     //   紐づけると古くなる。書き込みと同じ物件行ロックの中で見直してもらう。
     requireNoExistingOwners: true,
@@ -375,13 +480,9 @@ export async function replaceRegistryOwnersOnProperty(
   }
 
   const registry = await loadLatestRegistryText(propertyId, expectedAttachmentId);
-  const registryOwners = parseRegistryOwnerTable(registry.text);
+  const registryOwners = registry.owners;
   if (!registryOwners || registryOwners.length === 0) {
-    throw new ApiError(
-      422,
-      "謄本から所有者を読み取れませんでした。手入力で直してください",
-      "REGISTRY_OWNERS_NOT_FOUND",
-    );
+    throw registryOwnersNotFoundError(registry, "謄本から所有者を読み取れませんでした。手入力で直してください");
   }
   const registryNames = registryOwners.map((o) => o.name);
 
@@ -421,7 +522,7 @@ export async function replaceRegistryOwnersOnProperty(
     partialOwners: true,
     // ⚠必ず null(添付は既にある)
     pdfBuffer: null,
-    certificateType: SUPPORTED_CERTIFICATE_TYPE,
+    ...processArgsForRegistry(registry, "edited_owners"),
     enforcePropertyScope: true,
     ownersOnly: true,
     sanitizeFailureDetails: true,
@@ -501,7 +602,7 @@ export async function replaceRegistryOwnersOnProperty(
       removed = toRemove.length;
     },
     beforeCommit: args.beforeCommit
-      ? async (tx) => args.beforeCommit!(tx, registryNames, registryOwners)
+      ? async (tx) => args.beforeCommit!(tx, registryNames, registryEntryRowsOf(registry))
       : undefined,
   });
 

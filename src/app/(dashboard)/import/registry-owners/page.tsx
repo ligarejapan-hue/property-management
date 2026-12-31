@@ -3,7 +3,7 @@
 /**
  * 「謄本から所有者をまとめて反映」の画面（管理者のみ）。
  *
- * 所有者が空なのに所有者事項の謄本がある物件を、**裏で1件ずつ**順番に処理する。
+ * 所有者が空なのに所有者事項・全部事項の謄本がある物件を、**裏で1件ずつ**順番に処理する。
  * 1件ずつのボタン(物件ページの所有者タブ)と同じ処理を通るので、検査と安全策は同じ。
  *
  * ⚠**まず少しだけ試してから増やす**(発注者承認 2026-09-26)。既定は100件。
@@ -83,7 +83,7 @@ export default function RegistryOwnersBulkPage() {
       <ImportSwitcher />
       <PageHeader
         title="謄本から所有者をまとめて反映"
-        description="所有者が空のまま謄本(所有者事項)が添付されている物件に、謄本の氏名・住所を登録します。すでに取得済みの謄本を読むだけなので、追加の費用はかかりません。"
+        description="所有者が空のまま謄本(所有者事項・全部事項)が添付されている物件に、謄本の氏名・住所を登録します。全部事項は、下線（抹消）のある事項を除いた今の名義人だけを登録します。すでに取得済みの謄本を読むだけなので、追加の費用はかかりません。"
       />
 
       <div className="max-w-2xl space-y-6">
@@ -99,7 +99,7 @@ export default function RegistryOwnersBulkPage() {
           ) : (
             <p className="text-sm text-gray-800 dark:text-gray-100">
               <span className="text-2xl font-bold">{targetCount.toLocaleString()}</span>
-              件（所有者が空 + 所有者事項の謄本あり）
+              件（所有者が空 + 所有者事項か全部事項の謄本あり）
             </p>
           )}
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">

@@ -3,7 +3,7 @@
 /**
  * 謄本の名義の確認(2026-11-08 発注者依頼)。
  *
- * 謄本(所有者事項)の名義と、システムの所有者が違う物件の一覧。表記の違いだけ((株)と株式会社・
+ * 謄本(所有者事項・全部事項)の名義と、システムの所有者が違う物件の一覧。全部事項は下線(抹消)を除いた今の名義人。表記の違いだけ((株)と株式会社・
  * 異体字など)は「同じ」として出さない(取引の照合と同じそろえ方)。
  * 1件ずつ開いて左右に並べ、「謄本の名義に直す」(管理者だけ)か「このままでよい」を選ぶ。
  *
@@ -135,10 +135,10 @@ export default function RegistryOwnerReviewPage() {
     <div>
       <PageHeader
         title="謄本の名義の確認"
-        description="謄本（所有者事項）の名義と、システムの所有者が違う物件です。（株）と株式会社・異体字など表記の違いだけのものは出していません。1件ずつ開いて、謄本の名義に直すか、このままでよいかを選んでください。"
+        description="謄本（所有者事項・全部事項）の名義と、システムの所有者が違う物件です。全部事項は、下線（抹消）のある事項を除いた今の名義人と比べます。（株）と株式会社・異体字など表記の違いだけのものは出していません。1件ずつ開いて、謄本の名義に直すか、このままでよいかを選んでください。"
       />
       <p className="mb-4 max-w-4xl rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
-        比べて違うと出たときは、謄本にだけいる人を自動でシステムの所有者に登録します（毎晩の自動の比べと「まだ比べていない物件を比べる」のたびに）。システムにだけいる人は外さず、今いる人の名前・住所も変えません。漢字1字の違い（髙／高）や法人の書き方の違いの人は登録せず、ここで確かめます。DM の保留はそのままです。自動で登録するのは謄本1件につき1回だけです。謄本が古いなどで登録された人を外しても、同じ謄本のあいだはもう一度登録しません（新しい謄本を添付したときに、また比べます）。
+        比べて違うと出たときは、謄本にだけいる人を自動でシステムの所有者に登録します（毎晩の自動の比べと「まだ比べていない物件を比べる」のたびに）。システムにだけいる人は外さず、今いる人の名前・住所も変えません。漢字1字の違い（髙／高）や法人の書き方の違いの人は登録せず、ここで確かめます。DM の保留はそのままです。全部事項の謄本と比べた物件（「全部事項」の札）では、自動の登録も取り外しもしません。開いて確かめてから選んでください。自動で登録するのは謄本1件につき1回だけです。謄本が古いなどで登録された人を外しても、同じ謄本のあいだはもう一度登録しません（新しい謄本を添付したときに、また比べます）。
       </p>
 
       <div className="max-w-4xl space-y-4">
@@ -148,7 +148,7 @@ export default function RegistryOwnerReviewPage() {
             <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">
               <span className="text-xl font-bold">{(list.pending ?? 0).toLocaleString()}</span> 件
               <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                (所有者事項の謄本がある物件のうち、まだ比べていない・所有者や謄本が変わった物件)
+                (所有者事項か全部事項の謄本がある物件のうち、まだ比べていない・所有者や謄本が変わった物件)
               </span>
             </p>
             <div className="mt-3 flex items-center gap-2">
@@ -254,6 +254,7 @@ export default function RegistryOwnerReviewPage() {
                       address={row.address}
                       dmStatus={row.dmStatus}
                       diffKind={row.diffKind}
+                      fullCertificate={row.fullCertificate === true}
                       canKeep={list.canKeep}
                       canReplace={list.canReplace}
                       canRestoreDm={list.canRestoreDm}

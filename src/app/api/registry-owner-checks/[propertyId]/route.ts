@@ -20,11 +20,9 @@ import {
 import { writeAuditLog } from "@/lib/audit";
 import { canAccessPropertyRecord } from "@/lib/property-access";
 import { getOwnerFieldLevel, isMaskFreeLevel } from "@/lib/permissions";
-import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
 import {
   loadLatestRegistryText,
   REGISTRY_OWNER_REVIEW_ORDER,
-  SUPPORTED_CERTIFICATE_TYPE,
 } from "@/lib/registry-owner-apply/apply";
 import { registryDisplayName } from "@/lib/attachments/registry-display-name";
 import { loadRegistryNameSeqById } from "@/lib/attachments/registry-name-seq";
@@ -70,7 +68,8 @@ export async function GET(
     }
 
     const registry = await loadLatestRegistryText(propertyId);
-    const registryOwners = parseRegistryOwnerTable(registry.text) ?? [];
+    // 所有者事項=表の行／全部事項=下線(抹消)を除いた今の名義人(共通処理が読む)
+    const registryOwners = registry.owners ?? [];
     await writeAuditLog({
       userId: session.id,
       action: "registry_pdf_preview",
@@ -95,7 +94,7 @@ export async function GET(
         id: registry.attachmentId,
         // ⚠生ファイル名は返さない(氏名を含みうる)
         label: registryDisplayName(
-          SUPPORTED_CERTIFICATE_TYPE,
+          registry.certificateType,
           registry.createdAt,
           // 添付の一覧・ダウンロードと同じ名前にする(同じ分の2件目以降は `_2`)
           await loadRegistryNameSeqById(prisma, registry.attachmentId),
@@ -122,6 +121,9 @@ export async function GET(
         addCount: plan.add.length,
       },
       readable: registryOwners.length > 0,
+      // 画面の出し分け用(氏名は含まない)
+      certificateType: registry.certificateType,
+      pageLimit: registry.pageLimit === true,
     });
   } catch (error) {
     return handleApiError(error);

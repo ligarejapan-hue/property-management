@@ -59,12 +59,12 @@ const JOB_LABEL = "謄本から所有者をまとめて反映";
  */
 const ADMISSION_LOCK_KEY = 7314441;
 
-/** 対象の謄本の条件(所有者事項・削除されていない)。 */
+/** 対象の謄本の条件(所有者事項か全部事項・削除されていない)。共通処理(apply.ts)が読む種別と同じにする。 */
 const OWNER_REGISTRY_ATTACHMENT = {
   type: "registry",
   isDeleted: false,
-  registryCertificateType: "owner",
-} as const;
+  registryCertificateType: { in: ["owner", "all"] },
+};
 
 /** 権限を確かめる(管理者+取込+所有者の編集+氏名・住所の項目権限)。 */
 async function assertCanApply() {
@@ -77,7 +77,7 @@ async function assertCanApply() {
   return { session, perms };
 }
 
-/** 対象の物件数(所有者が空 かつ 所有者事項の謄本あり)。 */
+/** 対象の物件数(所有者が空 かつ 所有者事項か全部事項の謄本あり)。 */
 function countTargets() {
   return prisma.property.count({
     where: {
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
           ON a.property_id = p.id
          AND a.type = 'registry'
          AND a.is_deleted = false
-         AND a.registry_certificate_type = 'owner'
+         AND a.registry_certificate_type IN ('owner', 'all')
         LEFT JOIN attempted r ON r.property_id = p.id::text
         WHERE NOT EXISTS (
           SELECT 1 FROM property_owners po WHERE po.property_id = p.id

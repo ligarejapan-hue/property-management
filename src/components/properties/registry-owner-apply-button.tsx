@@ -3,8 +3,9 @@
 /**
  * 「謄本から所有者を反映」ボタン。
  *
- * 添付済みの所有者事項を読み、登録される所有者を **必ず確認画面で見せてから** 登録する。
- * 部品を置くのは「所有者事項の謄本がある」物件(判断は呼び出し側)。ボタンそのものは
+ * 添付済みの所有者事項・全部事項を読み、登録される所有者を **必ず確認画面で見せてから** 登録する。
+ * 全部事項は、下線(抹消)を除いた今の名義人(サーバーが判定)。
+ * 部品を置くのは「所有者事項か全部事項の謄本がある」物件(判断は呼び出し側)。ボタンそのものは
  * 所有者が0件のときだけ出す(hasOwners)。⚠登録の直後に所有者が出てもこの部品は残し、
  * ボタンだけを隠す=成功の窓を所有者の表示と同時に消さない(2026-12-24 実機確認)。
  *
@@ -149,7 +150,7 @@ export default function RegistryOwnerApplyButton({
         loading={phase === "loading"}
         loadingLabel="謄本から所有者を反映"
         aria-label="添付済みの謄本から所有者を反映する"
-        title="添付されている謄本（所有者事項）を読み取って所有者を登録します"
+        title="添付されている謄本（所有者事項・全部事項）を読み取って所有者を登録します"
       >
         <FileUser className="h-3.5 w-3.5" />
         謄本から所有者を反映
@@ -209,6 +210,16 @@ export default function RegistryOwnerApplyButton({
           }
         >
           <div className="space-y-3">
+            {preview?.certificateType === "all" ? (
+              <p
+                data-testid="apply-full-certificate-note"
+                className="rounded border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+              >
+                {preview.pageLimit
+                  ? "30ページを超える謄本のため、下線（抹消事項）の判定はしていません。謄本を見て、手入力で登録してください。"
+                  : "全部事項の謄本です。下線（抹消）のある事項を除いた、今の名義人を出しています。謄本と見比べて確かめてください。"}
+              </p>
+            ) : null}
             <RegistryOwnerPreviewList
               owners={owners}
               fileName={preview?.attachment.label ?? ""}

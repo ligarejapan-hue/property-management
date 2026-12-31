@@ -15,15 +15,15 @@ import prisma from "@/lib/prisma";
 import { ApiError, getUserPermissions } from "@/lib/api-helpers";
 import { canAccessPropertyRecord } from "@/lib/property-access";
 import { lockPropertyRecordForWrite, lockPropertyRow } from "@/lib/property-record-guard";
-import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
 import {
   attachmentChangedError,
   findLatestOwnerRegistryAttachment,
   loadLatestRegistryText,
   ownersChangedError,
+  processArgsForRegistry,
   REGISTRY_OWNER_REVIEW_ORDER,
+  registryEntryRowsOf,
   replaceRegistryOwnersOnProperty,
-  SUPPORTED_CERTIFICATE_TYPE,
   type ReplaceTx,
 } from "@/lib/registry-owner-apply/apply";
 import { processRegistryPdf } from "@/lib/registry-pdf/process";
@@ -64,8 +64,13 @@ async function readRegistryNames(
   | {
       attachmentId: string;
       names: string[] | null;
-      /** 所有者事項の行(名前・住所・持分)。登記上の記載の記録に使う。読めなければ空。 */
+      /** 所有者事項の行(名前・住所・持分)。登記上の記載の記録に使う。読めなければ空。全部事項は空(記録しない)。 */
       rows: { name: string; address: string | null; share: string | null }[];
+      /**
+       * 全部事項と比べた(2026-12-31)。自動で足す・外すはしない(下線の読み取りで決めた名義で、
+       * 人の確認なしに所有者を付け外ししない=人が一覧で「謄本の名義に直す」を選ぶ)。
+       */
+      fullCertificate: boolean;
     }
   | "none"
 > {
@@ -75,14 +80,20 @@ async function readRegistryNames(
     const registry = await loadLatestRegistryText(propertyId, latest.id, {
       timeoutMs: REGISTRY_OWNER_READ_TIMEOUT_MS,
     });
-    const owners = parseRegistryOwnerTable(registry.text);
-    const rows = (owners ?? []).filter((o) => o.name && o.name.trim());
-    const names = rows.map((o) => o.name);
-    return { attachmentId: latest.id, names: names.length > 0 ? names : null, rows };
+    // 所有者事項=表の行／全部事項=下線(抹消)を除いた今の名義人(判定できなければ null=読めない)
+    const named = (registry.owners ?? []).filter((o) => o.name && o.name.trim());
+    const names = named.map((o) => o.name);
+    const fullCertificate = registry.certificateType === "all";
+    return {
+      attachmentId: latest.id,
+      names: names.length > 0 ? names : null,
+      rows: fullCertificate ? [] : named,
+      fullCertificate,
+    };
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
     if (code === "REGISTRY_FILE_MISSING" || code === "REGISTRY_TEXT_UNREADABLE") {
-      return { attachmentId: latest.id, names: null, rows: [] };
+      return { attachmentId: latest.id, names: null, rows: [], fullCertificate: false };
     }
     // 読んでいる間に別の謄本が付いた(=比べ直しの印が立つ)・消えた
     if (code === "REGISTRY_ATTACHMENT_CHANGED" || code === "REGISTRY_NOT_FOUND") return "none";
@@ -259,7 +270,7 @@ function hasOwnersToAutoAdd(registryNames: readonly string[], systemNames: reado
 }
 
 /**
- * 1物件を比べて結果を残す。謄本(所有者事項)が無い物件は結果の行を消す。
+ * 1物件を比べて結果を残す。謄本(所有者事項・全部事項)が無い物件は結果の行を消す。
  * 戻り値=残した結果(比べなかったら null)。
  */
 export async function checkPropertyRegistryOwners(
@@ -267,7 +278,7 @@ export async function checkPropertyRegistryOwners(
 ): Promise<RegistryOwnerCheckResult | null> {
   const read = await readRegistryNames(propertyId);
   if (read === "none") {
-    // 所有者事項の謄本が無い(消された・全部事項だけ)=比べる対象ではない
+    // 所有者事項・全部事項の謄本が無い(消された・種類が空だけ)=比べる対象ではない
     const latest = await findLatestOwnerRegistryAttachment(prisma, propertyId);
     if (!latest) await prisma.registryOwnerCheck.deleteMany({ where: { propertyId } });
     // 謄本はあるのに読む途中で入れ替わった・見つからなかった=比べ直し待ちにして試した時刻を残す
@@ -287,15 +298,20 @@ export async function checkPropertyRegistryOwners(
       : "unreadable";
     // 「このままでよい」が残る(同じ謄本)物件には自動で足さない
     const kept = prev.decision === "keep" && prev.attachmentId === read.attachmentId;
+    // 全部事項と比べたときは自動で足さない・外さない(印を付けて、自動の処理に回さない)
     const autoAddDone =
-      kept || autoAddAlreadyDone(prev, read.attachmentId) || !hasOwnersToAutoAdd(read.names ?? [], systemNames);
+      read.fullCertificate ||
+      kept ||
+      autoAddAlreadyDone(prev, read.attachmentId) ||
+      !hasOwnersToAutoAdd(read.names ?? [], systemNames);
     // 自動で外すのも謄本1件につき1回だけ(2026-11-15): 同じ謄本で一度「同じ」になった・試し終えた物件で、
     // あとから人がつないだ人は外さない(人の判断を自動で戻さない)。新しい謄本で比べ直したらまた試す。
     const autoRemoveDone =
-      prev.attachmentId === read.attachmentId &&
-      (prev.result === "same" ||
-        prev.result === "same_notation" ||
-        !!prev.diffKind?.split(",").includes(AUTO_REMOVE_DONE_TOKEN));
+      read.fullCertificate ||
+      (prev.attachmentId === read.attachmentId &&
+        (prev.result === "same" ||
+          prev.result === "same_notation" ||
+          !!prev.diffKind?.split(",").includes(AUTO_REMOVE_DONE_TOKEN)));
     // 登記上の記載(所有者事項の行ごとの住所と持分)を、つながっている所有者に当てて記録する
     // (2026-11-12 第2回)。添付済みの所有者事項の後追いと、足す人だけを渡す取り込み
     // (自動の登録・謄本の名義に直す)のあとの記録を、ここで受け持つ。
@@ -334,7 +350,7 @@ export const REGISTRY_OWNER_GAIJI_AWARE_SINCE_UTC = "2026-11-11 02:10:00";
 export const REGISTRY_OWNER_UNREADABLE_RETRY_DAYS = 3;
 
 /**
- * まだ比べていない・比べ直しが要る物件(アーカイブを除く・所有者事項の謄本あり)。
+ * まだ比べていない・比べ直しが要る物件(アーカイブを除く・所有者事項か全部事項の謄本あり)。
  * 「違う」で未判断なのに違いの種類がまだ無い行(種類を残す前に比べた行)も、比べ直しに数える
  * (比べ直すと種類が埋まる・その間も一覧には出たまま)。
  * 「違う」で未判断なのに自動の登録の印(AUTO_ADD_DONE_TOKEN)が無い行も同じ(2026-11-10・
@@ -359,7 +375,7 @@ function pendingWhereSql(limit: number | null, backoff = false) {
         SELECT count(*)::bigint AS n FROM properties p
         WHERE p.is_archived = false
           AND EXISTS (SELECT 1 FROM attachments a WHERE a.property_id = p.id AND a.type = 'registry'
-                      AND a.is_deleted = false AND a.registry_certificate_type = ${SUPPORTED_CERTIFICATE_TYPE})
+                      AND a.is_deleted = false AND a.registry_certificate_type IN ('owner', 'all'))
           AND NOT EXISTS (SELECT 1 FROM registry_owner_checks c WHERE c.property_id = p.id AND c.stale = false
                           AND c.diff_kind LIKE ${entriesLike}
                           AND NOT (c.result = 'mismatch' AND c.decision IS NULL
@@ -372,7 +388,7 @@ function pendingWhereSql(limit: number | null, backoff = false) {
         SELECT p.id FROM properties p
         WHERE p.is_archived = false
           AND EXISTS (SELECT 1 FROM attachments a WHERE a.property_id = p.id AND a.type = 'registry'
-                      AND a.is_deleted = false AND a.registry_certificate_type = ${SUPPORTED_CERTIFICATE_TYPE})
+                      AND a.is_deleted = false AND a.registry_certificate_type IN ('owner', 'all'))
           AND NOT EXISTS (SELECT 1 FROM registry_owner_checks c WHERE c.property_id = p.id AND c.stale = false
                           AND c.diff_kind LIKE ${entriesLike}
                           AND NOT (c.result = 'mismatch' AND c.decision IS NULL
@@ -672,7 +688,12 @@ export async function autoAddRegistryOnlyOwners(propertyId: string): Promise<num
   const registry = await loadLatestRegistryText(propertyId, row.attachmentId, {
     timeoutMs: REGISTRY_OWNER_READ_TIMEOUT_MS,
   });
-  const registryOwners = parseRegistryOwnerTable(registry.text) ?? [];
+  // ⚠全部事項と比べた物件は自動で足さない(比べたときに印を付けているが、ここでも止める)
+  if (registry.certificateType === "all") {
+    await markAutoAddDone(propertyId, registry.attachmentId);
+    return 0;
+  }
+  const registryOwners = registry.owners ?? [];
   const registryNames = registryOwners.map((o) => o.name).filter((n) => n && n.trim());
   const targets = registryOwnersToAutoAdd(
     registryOwners,
@@ -698,7 +719,7 @@ export async function autoAddRegistryOnlyOwners(propertyId: string): Promise<num
     partialOwners: true,
     // ⚠必ず null(添付は既にある)
     pdfBuffer: null,
-    certificateType: SUPPORTED_CERTIFICATE_TYPE,
+    ...processArgsForRegistry(registry, "edited_owners"),
     enforcePropertyScope: true,
     ownersOnly: true,
     sanitizeFailureDetails: true,
@@ -727,7 +748,7 @@ export async function autoAddRegistryOnlyOwners(propertyId: string): Promise<num
       if (nameKeys(fresh) !== nameKeys(targets)) throw ownersChangedError();
     },
     beforeCommit: async (tx) => {
-      await recordCheckAfterReplace(tx, propertyId, registry.attachmentId, registryNames, registryOwners);
+      await recordCheckAfterReplace(tx, propertyId, registry.attachmentId, registryNames, registryEntryRowsOf(registry));
     },
   });
   return targets.length;
@@ -777,7 +798,12 @@ export async function autoRemoveSystemOnlyOwners(propertyId: string): Promise<nu
   const registry = await loadLatestRegistryText(propertyId, row.attachmentId, {
     timeoutMs: REGISTRY_OWNER_READ_TIMEOUT_MS,
   });
-  const registryOwners = parseRegistryOwnerTable(registry.text) ?? [];
+  // ⚠全部事項と比べた物件は自動で外さない(人が一覧で判断する)
+  if (registry.certificateType === "all") {
+    await markAutoRemoveDone(propertyId, registry.attachmentId);
+    return 0;
+  }
+  const registryOwners = registry.owners ?? [];
   const linked = await prisma.propertyOwner.findMany({
     where: { propertyId },
     select: { ownerId: true, owner: { select: { name: true } } },

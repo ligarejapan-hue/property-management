@@ -84,6 +84,28 @@ vi.mock("@/lib/pdf-extract", () => ({
   },
 }));
 
+// 全部事項(2026-12-31): 図形の下線を読む所だけ作り物にする。保存場所の「中身」(キー)に登録した
+// 【…】つきの文章(【】=下線)を、本物の判定(analyzeRegistryRights)に通す。PDF を渡さない呼び出し
+// (取込処理が本文だけで判定する経路)は本物のまま=そこを通ると下線を見分けられない。
+const MARKED = new Map<string, string>();
+(globalThis as { __MARKED__?: Map<string, string> }).__MARKED__ = MARKED;
+const PAGE_LIMIT = "__PAGE_LIMIT__";
+vi.mock("@/lib/registry-strike", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/registry-strike")>();
+  const { analyzeRegistryRights } = await import("@/lib/registry-strike/analyze");
+  const { marked } = await import("@/lib/registry-strike/__tests__/helpers");
+  return {
+    ...actual,
+    summarizeRegistryRightsWithReason: async (input: { pdf?: Buffer | null; text: string }) => {
+      if (!input.pdf) return actual.summarizeRegistryRightsWithReason(input);
+      const src = (globalThis as { __MARKED__?: Map<string, string> }).__MARKED__?.get(input.pdf.toString());
+      if (src === "__PAGE_LIMIT__") return { rights: null, notJudged: "page_limit" as const };
+      if (!src) return { rights: null, notJudged: "failed" as const };
+      return { rights: analyzeRegistryRights(marked(src), { underlineChecked: true }), notJudged: null };
+    },
+  };
+});
+
 import { randomUUID } from "crypto";
 import prisma from "@/lib/prisma";
 import {
@@ -100,7 +122,8 @@ import {
   REGISTRY_OWNER_UNREADABLE_RETRY_DAYS,
 } from "@/lib/registry-owner-check/service";
 import { QUALITY_RULES, qualityWarningWhere } from "@/lib/quality-check-rules";
-import { replaceRegistryOwnersOnProperty } from "@/lib/registry-owner-apply/apply";
+import { applyRegistryOwnersToProperty, replaceRegistryOwnersOnProperty } from "@/lib/registry-owner-apply/apply";
+import { kouWith } from "@/lib/registry-strike/__tests__/helpers";
 const failures: string[] = [];
 function check(name: string, cond: boolean, extra?: unknown) {
   if (!cond) failures.push(`${name}${extra !== undefined ? " " + JSON.stringify(extra) : ""}`);
@@ -135,6 +158,7 @@ const PERMS = [
 
 async function reset() {
   TEXTS.clear();
+  MARKED.clear();
   await prisma.$executeRawUnsafe(
     `TRUNCATE registry_owner_checks, change_logs, comments, property_owners, owners, attachments, import_job_rows, import_jobs, properties, users CASCADE`,
   );
@@ -168,6 +192,42 @@ async function registry(propertyId: string, uploadedBy: string, owners: Array<{ 
   const a = await prisma.attachment.create({
     data: {
       targetType: "property", targetId: propertyId, propertyId, type: "registry", registryCertificateType: "owner",
+      fileName: "x.pdf", fileUrl: url, fileSize: 1, mimeType: "application/pdf", uploadedBy,
+    },
+    select: { id: true },
+  });
+  return a.id;
+}
+/**
+ * 全部事項の甲区(架空)。【】=下線。1番 甲野一郎 → 2番(抹消された登記・架空不動産株式会社) →
+ * 4番 乙川二郎(古い氏名に下線) → 付記で 丙山二郎。**今の名義人は 丙山二郎 だけ**。
+ */
+const FULL_DOC = kouWith(`
+┃１ │所有権移転 │平成３年８月２日 │原因 平成３年４月１１日相続 ┃
+┃ │ │第１１１１１号 │所有者 杉並区架空一丁目１番１号 ┃
+┃ │ │ │ 甲 野 一 郎 ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃【２】 │【所有権移転】 │【令和１年９月２５日】 │【原因】 【令和１年９月２５日売買】 ┃
+┃ │ │【第２２２２２号】 │【所有者】 【東京都港区架空四丁目３番１号】 ┃
+┃ │ │ │ 【架空不動産株式会社】 ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃３ │２番所有権抹消 │令和２年１月１０日 │原因 錯誤 ┃
+┃ │ │第２５０００号 │ ┃
+┠─────┼────────────────┼───────────┼─────────────────────┨
+┃４ │所有権移転 │令和６年６月２７日 │原因 令和６年６月２７日売買 ┃
+┃ │ │第３３３３３号 │所有者 東京都目黒区架空二丁目１９番８号 ┃
+┃ │ │ │ 【乙 川 二 郎】 ┃
+┃ ├────────────────┼───────────┼─────────────────────┨
+┃付記１号 │４番登記名義人氏名変更 │令和７年８月８日 │原因 令和７年７月１日氏名変更 ┃
+┃ │ │第４４４４４号 │氏名 丙 山 二 郎 ┃`);
+/** 全部事項の添付(本文=【】を外した文章・下線の情報=MARKED)。src に PAGE_LIMIT を渡すと30ページ超の作り物。 */
+async function fullRegistry(propertyId: string, uploadedBy: string, src: string, text?: string) {
+  const url = `/uploads/test/${randomUUID()}.pdf`;
+  TEXTS.set(url, text ?? (src === PAGE_LIMIT ? FULL_DOC : src).replace(/[【】]/g, ""));
+  MARKED.set(url, src);
+  const a = await prisma.attachment.create({
+    data: {
+      targetType: "property", targetId: propertyId, propertyId, type: "registry", registryCertificateType: "all",
       fileName: "x.pdf", fileUrl: url, fileSize: 1, mimeType: "application/pdf", uploadedBy,
     },
     select: { id: true },
@@ -1141,6 +1201,89 @@ async function main() {
     );
     const r5 = await runRegistryOwnerChecks(50);
     check("18e 日数の手前の読めないは比べ直さない", r5.processed === 0, r5);
+  }
+
+  // ---- 19. 全部事項(2026-12-31): 下線(抹消)を除いた今の名義人と比べる・自動で足さない外さない・反映・直す ----
+  await reset();
+  {
+    const u = await user();
+    const tokens = async (p: string) => ((await row(p))?.diffKind ?? "").split(",");
+    // a) システムには前の所有者だけ → 「違う」。自動では足さない・外さない(印だけ付く)
+    const p = await property(u, "hold");
+    const oldId = await owner("甲野一郎");
+    await link(p, oldId);
+    const a = await fullRegistry(p, u, FULL_DOC);
+    const r = await runRegistryOwnerChecks(50);
+    const rowA = await row(p);
+    check("19a 全部事項だけの物件も比べる(違う)", r.processed === 1 && r.counts.mismatch === 1 && rowA?.attachmentId === a, { r, rowA });
+    const tk = await tokens(p);
+    check("19b 自動で足す・外す・登記上の記載の印が付く(=自動の処理に回らない)", ["autoadd", "autorm", "entries"].every((t) => tk.includes(t)), tk);
+    check("19c 自動では足さない・外さない", JSON.stringify(await linkedNames(p)) === JSON.stringify(["甲野一郎"]), await linkedNames(p));
+    check("19d 自動で外す候補にも回らない", (await autoRemoveSystemOnlyOwners(p)) === 0 && (await autoRemovePendingCandidates(10)).people === 0);
+    check("19e 登記上の記載(所有者事項の行)は記録しない", (await prisma.propertyOwnerRegistryEntry.count({ where: { propertyOwner: { propertyId: p } } })) === 0);
+    const again = await runRegistryOwnerChecks(50);
+    check("19f 2回目は0件", again.processed === 0, again);
+    check("19g DM は保留のまま", (await prisma.property.findUniqueOrThrow({ where: { id: p } })).dmStatus === "hold");
+
+    // b) 謄本の名義に直す: 前の所有者を外し、今の名義人だけを足す(抹消された登記の人・古い氏名は足さない)
+    const out = await replaceRegistryOwnersOnProperty({
+      session: { id: u, role: "admin" },
+      perms: PERMS,
+      propertyId: p,
+      expectedAttachmentId: a,
+      expectedLinkedOwnerIds: [oldId],
+      expectedRemoveOwnerIds: [oldId],
+      beforeCommit: async (tx, names, rows) => {
+        await recordCheckAfterReplace(tx, p, a, names, rows);
+      },
+    });
+    const afterB = await row(p);
+    check("19h 外した1名・足した1名", out.removed === 1 && out.added === 1, out);
+    check("19i 物件の所有者は今の名義人だけ", JSON.stringify(await linkedNames(p)) === JSON.stringify(["丙山二郎"]), await linkedNames(p));
+    check("19j 比べ直した結果は同じ・印なし", afterB?.result === "same" && afterB?.stale === false, afterB);
+    check("19k 直したあとも登記上の記載は記録しない", (await prisma.propertyOwnerRegistryEntry.count({ where: { propertyOwner: { propertyId: p } } })) === 0);
+    const added = await prisma.owner.findFirstOrThrow({ where: { name: "丙山二郎" }, select: { address: true } });
+    check("19l 足した人の住所は今の名義の住所", (added.address ?? "").includes("目黒区架空"), added);
+
+    // c) 所有者が空の物件へ反映: 今の名義人だけが入る
+    const e = await property(u);
+    const ae = await fullRegistry(e, u, FULL_DOC);
+    const applied = await applyRegistryOwnersToProperty({ session: { id: u, role: "admin" }, perms: PERMS, propertyId: e, expectedAttachmentId: ae });
+    check("19m 反映で入るのは今の名義人だけ", JSON.stringify(await linkedNames(e)) === JSON.stringify(["丙山二郎"]), { names: await linkedNames(e), parsed: applied.parsedOwners });
+    check("19n 抹消された登記の人・前の所有者・古い氏名の人は作らない", (await prisma.owner.count({ where: { name: { in: ["架空不動産株式会社", "乙川二郎"] } } })) === 0);
+
+    // d) 新しいほうの謄本を読む: 古い所有者事項より新しい全部事項
+    const n = await property(u);
+    await link(n, await owner("山田太郎"));
+    await registry(n, u, [{ name: "山田太郎" }]);
+    await checkPropertyRegistryOwners(n);
+    check("19o 所有者事項だけなら同じ", (await row(n))?.result === "same");
+    const an = await fullRegistry(n, u, FULL_DOC);
+    check("19p 全部事項を足すと比べ直しの印", (await row(n))?.stale === true);
+    await checkPropertyRegistryOwners(n);
+    const rowN = await row(n);
+    check("19q 新しい全部事項と比べて違う", rowN?.result === "mismatch" && rowN?.attachmentId === an, rowN);
+
+    // e) 判定できない全部事項は「読めない」: 権利部の無い本文・下線を読めない・30ページ超
+    const x1 = await property(u);
+    await link(x1, await owner("山田太郎"));
+    await fullRegistry(x1, u, FULL_DOC, "権利の表のない文字だけ");
+    const x2 = await property(u);
+    await link(x2, await owner("山田太郎"));
+    await fullRegistry(x2, u, PAGE_LIMIT);
+    await checkPropertyRegistryOwners(x1);
+    await checkPropertyRegistryOwners(x2);
+    check("19r 権利部の無い本文は読めない", (await row(x1))?.result === "unreadable", await row(x1));
+    check("19s 30ページを超える全部事項は読めない(判定しない)", (await row(x2))?.result === "unreadable", await row(x2));
+    let pageLimitMessage = "";
+    try {
+      const x3 = await property(u);
+      const ax3 = await fullRegistry(x3, u, PAGE_LIMIT);
+      await applyRegistryOwnersToProperty({ session: { id: u, role: "admin" }, perms: PERMS, propertyId: x3, expectedAttachmentId: ax3 });
+    } catch (err) {
+      pageLimitMessage = (err as Error).message;
+    }
+    check("19t 30ページ超の反映は理由つきで断る(所有者は入れない)", pageLimitMessage.includes("30ページ"), pageLimitMessage);
   }
 }
 

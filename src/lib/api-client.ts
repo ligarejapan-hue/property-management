@@ -5503,10 +5503,14 @@ export interface RegistryOwnerPreview {
   alreadyHasOwners: boolean;
   /** ⚠生ファイル名は含めない(氏名や住所を含みうる)。label は固定の呼び名。 */
   attachment: { id: string; label: string; createdAt: string };
+  /** 読んだ謄本の種別(2026-12-31)。all=全部事項(下線を除いた今の名義人)。 */
+  certificateType?: "owner" | "all";
+  /** 全部事項が30ページを超え、下線の判定をしなかった。 */
+  pageLimit?: boolean;
   owners: RegistryOwnerCandidate[];
 }
 
-/** 下見: 添付済みの所有者事項から、登録される予定の所有者を取得する(保存しない)。 */
+/** 下見: 添付済みの所有者事項・全部事項から、登録される予定の所有者を取得する(保存しない)。 */
 export async function fetchRegistryOwnerPreview(
   propertyId: string,
 ): Promise<RegistryOwnerPreview> {
@@ -6223,7 +6227,15 @@ export async function deleteDriveLink(id: string): Promise<void> {
 
 export interface RegistryOwnerReviewList {
   /** diffKind=違いの種類の文言(種類を残す前に比べた行は null) */
-  data: Array<{ propertyId: string; address: string; dmStatus: string; checkedAt: string; diffKind: string | null }>;
+  data: Array<{
+    propertyId: string;
+    address: string;
+    dmStatus: string;
+    checkedAt: string;
+    diffKind: string | null;
+    /** 全部事項の謄本(下線を除いた今の名義人)と比べた物件(2026-12-31)。 */
+    fullCertificate?: boolean;
+  }>;
   total: number;
   offset: number;
   pageSize: number;
@@ -6280,6 +6292,10 @@ export interface RegistryOwnerReviewDetail {
   registryOwners: Array<{ name: string; address: string | null; share: string | null; willBeAdded: boolean }>;
   plan: { linkedOwnerIds: string[]; removeOwnerIds: string[]; addCount: number };
   readable: boolean;
+  /** 比べた謄本の種別(2026-12-31)。all=全部事項(下線を除いた今の名義人)。 */
+  certificateType?: "owner" | "all";
+  /** 全部事項が30ページを超え、下線の判定をしなかった。 */
+  pageLimit?: boolean;
 }
 
 export function fetchRegistryOwnerReviewDetail(propertyId: string): Promise<RegistryOwnerReviewDetail> {
