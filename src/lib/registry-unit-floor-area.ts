@@ -45,7 +45,11 @@ const FLOOR_AREA =
 /** 床面積が変わったことを示しうる登記の原因の語。 */
 const CHANGE_CAUSE = /変\s*更|更\s*正|錯\s*誤|分\s*割|区\s*分|合\s*併|増\s*築|取\s*壊/;
 
-export function parseUnitFloorArea(raw: string): UnitFloorAreaResult {
+/**
+ * @param opts.struckRemoved 下線(抹消)の欄を空にした文字を渡している(registry-strike/title-areas.ts)。
+ *   変更の原因があっても、残った値を今の値として読む。一部だけ下線の欄の印(◆)が専有部分の表示にあれば読まない。
+ */
+export function parseUnitFloorArea(raw: string, opts: { struckRemoved?: boolean } = {}): UnitFloorAreaResult {
   const lines = stripRules(toHalfWidth(raw)).split("\n");
   const start = lines.findIndex((l) => SECTION_START.test(l));
   if (start === -1) return { value: null, skippedReason: "専有部分の表示がありません" };
@@ -72,7 +76,11 @@ export function parseUnitFloorArea(raw: string): UnitFloorAreaResult {
   if (floorMentions !== byFloor.size) {
     return { value: null, skippedReason: "専有部分の床面積が一部読めません" };
   }
-  if (CHANGE_CAUSE.test(section)) return history;
+  if (opts.struckRemoved) {
+    if (section.includes("◆")) return { value: null, skippedReason: "専有部分の床面積が一部読めません" };
+  } else if (CHANGE_CAUSE.test(section)) {
+    return history;
+  }
   let total = 0;
   for (const v of byFloor.values()) total += v;
   return { value: `${Math.floor(total / 100)}.${String(total % 100).padStart(2, "0")}`, skippedReason: null };

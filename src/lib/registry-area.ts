@@ -14,9 +14,23 @@
  *   - 建物: 同じ階が2回出る・変更の原因(増築・変更・錯誤・一部取壊しなど)がある
  *   - どちらも: 欄に数字として読めない文字がある
  * ⚠「：」「・」「．」は小数点(謄本の書き方)。全角数字も読む。
+ *
+ * 下線を読めたとき(2027-01-01・registry-strike/title-areas.ts): 下線(抹消)の欄を空にした文字を渡すと、
+ * 古い値が消えているので今の値だけが残る。そのときだけ `struckRemoved` を付けて「変更の原因があれば読まない」を外す
+ * (同じ階が2回出る・数字として読めない、の守りはそのまま)。
  */
 import { supportsUnitFields } from "@/lib/property-building-name";
 import { structuredFieldsFor } from "@/lib/paste-import/structured-fields";
+
+/** 「変更の履歴があって今の値を決められない」で読まなかったか(下線を読めば決められる見込みがある)。 */
+export const isAreaHistorySkip = (r: { value: string | null; skippedReason: string | null }) =>
+  r.value === null && !!r.skippedReason && r.skippedReason.includes("変更の履歴");
+
+/** 読み方の指定。 */
+export interface RegistryAreaParseOptions {
+  /** 下線(抹消)の欄を空にした文字を渡している=変更の原因があっても、残った値を今の値として読む。 */
+  struckRemoved?: boolean;
+}
 
 export interface RegistryAreaResult {
   /** ㎡・小数2桁の文字(例 "120.50")。読めなければ null。 */
@@ -132,14 +146,14 @@ export function parseLandArea(raw: string): RegistryAreaResult {
 }
 
 /** 建物(区分でない)の謄本の床面積の合計(各階の合計・附属建物は入れない)。 */
-export function parseBuildingFloorArea(raw: string): RegistryAreaResult {
+export function parseBuildingFloorArea(raw: string, opts: RegistryAreaParseOptions = {}): RegistryAreaResult {
   const table = findRegistryTable(raw, BUILDING_SECTION, /床\s*面\s*積/, /床\s*面\s*積/, REGISTRY_SECTION_END);
   if (!table) return { value: null, skippedReason: "建物の表示が読めません" };
   const history: RegistryAreaResult = { value: null, skippedReason: "床面積に変更の履歴があり、今の値を決められません" };
   const byFloor = new Map<string, number>();
   const plain: number[] = [];
   for (const cells of table.rows) {
-    if (table.causeCol !== -1 && BUILDING_CHANGE_CAUSE.test(cells[table.causeCol] ?? "")) return history;
+    if (!opts.struckRemoved && table.causeCol !== -1 && BUILDING_CHANGE_CAUSE.test(cells[table.causeCol] ?? "")) return history;
     const cell = (cells[table.col] ?? "").replace(/㎡/g, "").trim();
     if (isBlankRegistryCell(cell)) continue;
     const f = FLOOR_AREA.exec(cell);

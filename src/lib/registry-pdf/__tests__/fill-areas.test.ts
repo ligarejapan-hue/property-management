@@ -32,6 +32,7 @@ import { extractHeadTextFromPdf as extractTextFromPdf } from "@/lib/pdf-extract"
 import { parseRegistryText } from "@/lib/pdf-registry-parser";
 import { fillBasicInfoFromRegistryPdfBestEffort, fillPropertyFromRegistry } from "@/lib/registry-pdf/fill-areas";
 import type { RegistryAreas } from "@/lib/registry-area";
+import { buildFixturePdf } from "@/lib/registry-strike/__tests__/pdf-fixture";
 
 const pm = prisma as unknown as {
   $transaction: Mock;
@@ -187,6 +188,32 @@ describe("PDF を読んで入れる(失敗しても投げない)", () => {
     const r = await fillBasicInfoFromRegistryPdfBestEffort({ propertyId: "p-1", pdf: Buffer.from("x"), changedBy: "u-1" });
     expect(r.filled).toContain("landArea");
     expect(r.unreadable).toBe(false);
+  });
+
+  it("★地積に変更の履歴がある謄本: PDF の下線(抹消)を読んで、今の地積を入れる(2027-01-01)", { timeout: 60_000 }, async () => {
+    // 架空の謄本。【…】= 下線(地積更正の前の値)。文字だけでは「履歴があって決められない」。
+    const doc = [
+      "┃ 表 題 部 （土地の表示） │調製│余白 │不動産番号│０１０００００００００２┃",
+      "┃所 在│世田谷区架空一丁目 │余白 ┃",
+      "┃ ① 地 番 │②地 目 │ ③ 地 積 ㎡ │ 原因及びその日付〔登記の日付〕 ┃",
+      "┃１番１ │宅地 │ 【１２０：５０】│余白 ┃",
+      "┃余白 │余白 │ １１０：００│③錯誤 ┃",
+      "┃ 権 利 部 （甲 区） （所 有 権 に 関 す る 事 項） ┃",
+      "┃ １ │所有権移転│ │所有者 架空区架空一丁目１番１号 架空太郎 ┃",
+    ].join("\n");
+    (parseRegistryText as Mock).mockReturnValue({ landAreaRegistry: null });
+    const r = await fillBasicInfoFromRegistryPdfBestEffort({
+      propertyId: "p-1", pdf: buildFixturePdf([doc]), changedBy: "u-1", headText: doc.replace(/[【】]/g, ""),
+    });
+    expect(r.filled).toContain("landArea");
+    expect(pm.property.updateMany.mock.calls[0][0].data).toMatchObject({ landArea: "110.00", landAreaMethod: "公簿" });
+  });
+
+  it("履歴の無い謄本では PDF の下線を読みに行かない(今までと同じ)", async () => {
+    (parseRegistryText as Mock).mockReturnValue({ landAreaRegistry: null });
+    // PDF として読めないものを渡しても、読みに行かないので何も起きない(読めた面積なし=書かない)
+    const r = await fillBasicInfoFromRegistryPdfBestEffort({ propertyId: "p-1", pdf: Buffer.from("x"), changedBy: "u-1", headText: "あ".repeat(200) });
+    expect(r).toMatchObject({ filled: [], unreadable: false });
   });
 
   it("保存のときに読んだ文字を渡されたら、読み直さずにそれを使う(null=読めなかった)", async () => {

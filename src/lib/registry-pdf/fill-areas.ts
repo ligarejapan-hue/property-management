@@ -31,6 +31,7 @@ import { extraParcelsText, fillExtraParcelArea, registryParcelTarget } from "@/l
 import { extractHeadTextFromPdf } from "@/lib/pdf-extract";
 import { parseRegistryText } from "@/lib/pdf-registry-parser";
 import { safeErrorSummary } from "@/lib/safe-error-summary";
+import { registryAreasWithUnderline } from "@/lib/registry-strike/read-title-areas";
 
 export type FillResult = Pick<RegistryFillOutcome, "filled" | "skippedByEditLock" | "parcel">;
 
@@ -230,9 +231,11 @@ export async function fillBasicInfoFromRegistryPdfBestEffort(args: {
   }
   try {
     const parsed = parseRegistryText(text);
+    // 変更の履歴があって文字だけでは決められない地積・床面積は、下線(抹消)を読んで今の値を採る(2027-01-01)。
+    const areas = await registryAreasWithUnderline({ text, areas: registryAreasOf(parsed), pdf: args.pdf });
     const result = await fillPropertyFromRegistry({
       propertyId: args.propertyId,
-      values: { ...registryAreasOf(parsed), ...registryIdentityOf(text), ...parseRegistryBuildingFacts(text) },
+      values: { ...areas, ...registryIdentityOf(text), ...parseRegistryBuildingFacts(text) },
       registryAddress: parsed.address,
       changedBy: args.changedBy,
     });

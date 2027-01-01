@@ -141,14 +141,14 @@ const VERSIONED: Record<string, string> = {
     "property.registryStatus=scheduled(有料取得の予約)+version increment",
   "src/lib/registry-fetch/auto-fetch.ts:4579":
     "property.registryStatus=obtained(有料取得の確定)+version increment",
-  "src/lib/registry-pdf/process.ts:276":
+  "src/lib/registry-pdf/process.ts:277":
     "owner.corporateNumber(空欄補完・fillOwnerCorporateNumberIfUnlocked)+version increment" +
     "(Task 7で修正済)",
-  "src/lib/registry-pdf/process.ts:319":
+  "src/lib/registry-pdf/process.ts:320":
     "owner.address(同じ物件で同じ人を使い回したとき、住所が空なら埋める・この実行が書いた住所のままなら後の行の住所に替える・setOwnerAddressGuarded・2026-11-12 @codex #710)+version increment",
-  "src/lib/registry-pdf/process.ts:1251":
+  "src/lib/registry-pdf/process.ts:1258":
     "property.registryStatus/realEstateNumber/lotNumber/buildingNumber/exclusiveAreaRegistry/landArea/landAreaMethod/totalFloorArea(取得状況前進+空欄補完)+version increment",
-  "src/lib/registry-pdf/fill-areas.ts:157":
+  "src/lib/registry-pdf/fill-areas.ts:158":
     "property.exclusiveAreaRegistry/landArea/landAreaMethod/totalFloorArea/lotNumber/buildingNumber/structureType/builtYear/builtMonth(謄本から空欄補完・2026-10-25/11-01)+version increment" +
     "(行ロック後に読み直し・編集中の鍵の間は見送り・where に version)",
   "src/lib/registry-owner-check/service.ts:598":
@@ -253,19 +253,19 @@ const ALLOWED_WITHOUT_VERSION: Record<string, AllowedEntry> = {
       "編集画面から書けない)",
     keys: ["dmUndeliverableAt"],
   },
-  "src/lib/registry-pdf/process.ts:500": {
+  "src/lib/registry-pdf/process.ts:501": {
     reason:
       "owner.updatedAt のみ(添付済み謄本からの反映で、候補の所有者を物件行より先に" +
       "id順で押さえる touch。ロック順を /owners 窓口と同じ Owner→物件 にそろえる)",
     keys: ["updatedAt"],
   },
-  "src/lib/registry-pdf/process.ts:868": {
+  "src/lib/registry-pdf/process.ts:869": {
     reason:
       "owner.updatedAt のみ(ロック後の再探索で拾った所有者を、アーカイブされていない" +
       "条件で押さえる touch。押さえられなければ新規作成に回す)",
     keys: ["updatedAt"],
   },
-  "src/lib/registry-pdf/process.ts:743": {
+  "src/lib/registry-pdf/process.ts:744": {
     reason: "owner.updatedAt のみ(既存所有者再利用時の行ロックtouch)",
     keys: ["updatedAt"],
   },
