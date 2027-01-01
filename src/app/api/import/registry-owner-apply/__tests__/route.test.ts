@@ -131,14 +131,14 @@ describe("GET（対象件数）", () => {
     expect(body.busy).toBe(false);
   });
 
-  it("⚠対象は「所有者が空」かつ「所有者事項の謄本あり」だけ", async () => {
+  it("⚠対象は「所有者が空」かつ「所有者事項か全部事項の謄本あり」だけ(種類が空の謄本は入れない)", async () => {
     await GET();
     const where = pm.property.count.mock.calls[0][0].where;
     expect(where.propertyOwners).toEqual({ none: {} });
     expect(where.attachments.some).toMatchObject({
       type: "registry",
       isDeleted: false,
-      registryCertificateType: "owner",
+      registryCertificateType: { in: ["owner", "all"] },
     });
   });
 

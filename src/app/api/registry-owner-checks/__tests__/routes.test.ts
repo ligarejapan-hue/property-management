@@ -32,6 +32,7 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     registryOwnerCheck: { count: vi.fn(), findMany: vi.fn() },
     property: { findUnique: vi.fn() },
+    attachment: { findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/lib/registry-owner-check/service", () => ({
@@ -98,6 +99,21 @@ describe("一覧", () => {
     expect(body.canRun).toBe(false);
     expect(body.pending).toBeNull();
     expect(body.canReplace).toBe(false);
+  });
+
+  it("全部事項の謄本と比べた物件に印を返す(比べた謄本の種別から引く・2026-12-31)", async () => {
+    (getUserPermissions as Mock).mockResolvedValue(VIEW);
+    pm.registryOwnerCheck.findMany.mockResolvedValue([
+      { propertyId: PID, checkedAt: new Date(0), diffKind: "other", attachmentId: "att-all", property: { address: "x", dmStatus: "hold" } },
+      { propertyId: AID, checkedAt: new Date(0), diffKind: "other", attachmentId: "att-owner", property: { address: "y", dmStatus: "hold" } },
+    ]);
+    const att = (prisma as unknown as { attachment: { findMany: Mock } }).attachment.findMany;
+    att.mockResolvedValue([{ id: "att-all" }]);
+    const body = await (await listGET(new Request("http://x/api/registry-owner-checks"))).json();
+    expect(body.data.map((r: { fullCertificate: boolean }) => r.fullCertificate)).toEqual([true, false]);
+    expect(att.mock.calls[0][0].where).toEqual({ id: { in: ["att-all", "att-owner"] }, registryCertificateType: "all" });
+    // 氏名は選ばない(印のためだけに読む)
+    expect(att.mock.calls[0][0].select).toEqual({ id: true });
   });
 
   it("管理者には件数と操作の可否を返す", async () => {

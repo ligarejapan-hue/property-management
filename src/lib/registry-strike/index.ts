@@ -9,6 +9,8 @@
  */
 import { analyzeRegistryRights, type RegistryRightsSummary } from "./analyze";
 import { extractStrikeLinesFromPdf, RegistryPdfPageLimitError } from "./extract";
+import { extractStrikeLinesInWorker } from "./extract-worker";
+import { PDF_READ_TIMEOUT } from "@/lib/pdf-read-timeout";
 import type { RegistryRightsNotJudged } from "./history";
 import { linesFromPlainText } from "./lines";
 
@@ -55,18 +57,29 @@ export async function summarizeRegistryRights(input: {
 /**
  * 要約と、判定しなかったときの理由（page_limit = ページの上限を超えた / failed = 読めなかった）。
  * 画面で「判定していません」と伝えるために使う。理由に本文・氏名は入らない。
+ *
+ * @param input.timeoutMs 渡したときだけ、PDF を別のスレッドで読み、その時間で止める
+ *   （extract-worker.ts）。**時間切れは「読めない」にせず code=PDF_READ_TIMEOUT を投げる**
+ *   （一時的な重さで「判定できない」と確定させない。呼び出し側があとで試し直す）。
  */
 export async function summarizeRegistryRightsWithReason(input: {
   pdf?: Buffer | null;
   text: string;
+  timeoutMs?: number;
 }): Promise<{ rights: RegistryRightsSummary | null; notJudged: RegistryRightsNotJudged | null }> {
   try {
     // PDF があれば図形の下線まで読む。無ければ下線の情報は無い（=下線の判定はしていない）。
     const rights = input.pdf
-      ? analyzeRegistryRights(await extractStrikeLinesFromPdf(input.pdf), { underlineChecked: true })
+      ? analyzeRegistryRights(
+          input.timeoutMs === undefined
+            ? await extractStrikeLinesFromPdf(input.pdf)
+            : await extractStrikeLinesInWorker(input.pdf, input.timeoutMs),
+          { underlineChecked: true },
+        )
       : analyzeRegistryRights(linesFromPlainText(input.text), { underlineChecked: false });
     return { rights, notJudged: null };
   } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === PDF_READ_TIMEOUT) throw e;
     // 本文や氏名を含みうるため、例外の中身は出さない
     return { rights: null, notJudged: e instanceof RegistryPdfPageLimitError ? "page_limit" : "failed" };
   }

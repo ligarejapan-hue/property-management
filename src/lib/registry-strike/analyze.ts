@@ -406,6 +406,12 @@ const OTSU_LABELS = [
  */
 function blocks(lines: Cell[], labels: string[]): Map<string, Cell[]> {
   const map = new Map<string, Cell[]>();
+  // 配列を写し直さずに足す(行数の2乗にしない)
+  const push = (label: string, cell: Cell) => {
+    const list = map.get(label);
+    if (list) list.push(cell);
+    else map.set(label, [cell]);
+  };
   let curLabel: string | null = null;
   for (const line of lines) {
     const chars = Array.from(line.text);
@@ -428,10 +434,10 @@ function blocks(lines: Cell[], labels: string[]): Map<string, Cell[]> {
         text: chars.slice(label.length).join(""),
         struck: line.struck.slice(label.length),
       };
-      map.set(label, [...(map.get(label) ?? []), rest]);
+      push(label, rest);
       continue;
     }
-    if (curLabel) map.set(curLabel, [...(map.get(curLabel) ?? []), line]);
+    if (curLabel) push(curLabel, line);
   }
   return map;
 }
@@ -679,7 +685,21 @@ function ownerBlockHasStrike(detail: Cell[]): boolean {
 
 const FULL_TRANSFER = /^(所有権保存|所有権移転|共有者全員持分全部移転)$/;
 const PART_TRANSFER = /^(所有権一部移転|(.+)持分全部移転|(.+)持分一部移転)$/;
-const NAME_ADDRESS_CHANGE = /登記名義人.*(住所|氏名|名称|本店|商号).*(変更|更正)$/;
+const NAME_ADDRESS_FIELDS = ["住所", "氏名", "名称", "本店", "商号"];
+/**
+ * 登記の目的が「登記名義人…(住所|氏名|名称|本店|商号)…(変更|更正)」で終わるか。
+ * ⚠正規表現(.* を2つ)で書かない: 長い文字だと文字数の2乗以上の時間がかかる。同じ判定を1回の走査で行う。
+ */
+export function isNameAddressChange(purpose: string): boolean {
+  if (!purpose.endsWith("変更") && !purpose.endsWith("更正")) return false;
+  const head = purpose.indexOf("登記名義人");
+  if (head < 0 || purpose.indexOf("\n", head) >= 0) return false;
+  const limit = purpose.length - 2;
+  return NAME_ADDRESS_FIELDS.some((f) => {
+    const at = purpose.indexOf(f, head + 5);
+    return at >= 0 && at + f.length <= limit;
+  });
+}
 
 /**
  * 甲区を古い順に当てはめて、今の名義人と持分を出す。
@@ -783,7 +803,7 @@ function replayOwners(kou: Judged[], notes: string[], former: RegistryFormerOwne
     }
 
     // 住所・氏名の変更/更正の付記
-    const changes = annotationsOf(rank).filter((a) => NAME_ADDRESS_CHANGE.test(a.purpose));
+    const changes = annotationsOf(rank).filter((a) => isNameAddressChange(a.purpose));
     if (changes.length === 0 && ownerBlockHasStrike(source.detailCells)) {
       // 古い住所・氏名に下線があるのに、変更後を書いた付記が見当たらない
       notes.push("名義人の住所・氏名に変更の跡（下線）があります。今の住所・氏名は目視で確認してください。");
@@ -993,7 +1013,7 @@ export function analyzeRegistryRights(
         const to = holderNames(firstBlock(ab, HOLDER_LABELS));
         if (to.length === 0) notes.push(`乙区${rank}番の移転後の権利者を読み取れません。目視で確認してください。`);
         else holders = to;
-      } else if (NAME_ADDRESS_CHANGE.test(a.purpose)) {
+      } else if (isNameAddressChange(a.purpose)) {
         // 権利者（抵当権者など）の名称・住所の変更/更正。住所は表示しないので名称だけ反映する
         const nb = blocks(a.entry.detailCells, KOU_LABELS);
         const newName = liveLines(firstBlock(nb, ["名称", "氏名", "商号"]));

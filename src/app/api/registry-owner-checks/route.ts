@@ -55,6 +55,7 @@ export async function GET(request: Request) {
           propertyId: true,
           checkedAt: true,
           diffKind: true,
+          attachmentId: true,
           property: { select: { address: true, dmStatus: true } },
         },
         orderBy: sortByKind
@@ -64,6 +65,19 @@ export async function GET(request: Request) {
         take: PAGE_SIZE,
       }),
     ]);
+
+    // 全部事項と比べた行の印(2026-12-31)。比べた謄本の種別から引く(新しい列は持たない)。氏名は関係しない。
+    const attachmentIds = rows.map((r) => r.attachmentId).filter((v): v is string => !!v);
+    const fullIds = new Set(
+      attachmentIds.length === 0
+        ? []
+        : (
+            await prisma.attachment.findMany({
+              where: { id: { in: attachmentIds }, registryCertificateType: "all" },
+              select: { id: true },
+            })
+          ).map((a) => a.id),
+    );
 
     // 全件を比べる操作ができる人(管理者)にだけ、まだ比べていない件数を出す
     const canRun = findMissingRegistryOwnerReviewPerm(perms, "run") === null;
@@ -77,6 +91,8 @@ export async function GET(request: Request) {
         checkedAt: r.checkedAt,
         // 種類の文言だけ(名前・字は保存していない)。種類を残す前に比べた行は null
         diffKind: ownerDiffLabelFromStored(r.diffKind),
+        // 全部事項の謄本(下線を除いた今の名義人)と比べた物件
+        fullCertificate: !!r.attachmentId && fullIds.has(r.attachmentId),
       })),
       sort: sortByKind ? "kind" : "default",
       total,

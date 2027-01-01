@@ -1239,7 +1239,7 @@ export default function PropertyDetailPage({
             owners={property.propertyOwners}
             propertyId={property.id}
             registryOwnerAttachmentCount={
-              property.registryAttachmentCounts?.owner ?? 0
+              (property.registryAttachmentCounts?.owner ?? 0) + (property.registryAttachmentCounts?.all ?? 0)
             }
             canApplyRegistryOwners={canImportWrite && canWriteOwnerName}
             canWriteOwnerAddress={canWriteOwnerAddress}
@@ -1698,7 +1698,7 @@ function OwnerTab({
   owners: ApiPropertyOwner[];
   propertyId: string;
   /**
-   * 添付されている**所有者事項**の謄本の件数。
+   * 添付されている**所有者事項・全部事項**の謄本の件数(2026-12-31 から全部事項も数える)。
    * 0 のときは「謄本から所有者を反映」を出さない(反映元が無いため)。
    * ⚠null(謄本の閲覧権限が無い人)は呼び出し側で 0 に畳んでいる。
    */

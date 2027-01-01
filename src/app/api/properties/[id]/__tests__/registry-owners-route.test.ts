@@ -3,7 +3,8 @@
  *
  * ⚠ここで守りたい事故:
  *  1. **同じ謄本がもう一度添付される**   → `pdfBuffer` は必ず null で渡す
- *  2. **全部事項から所有者を登録する**   → 取り出すのは種別 "owner" だけ
+ *  2. **全部事項の抹消済みの人を登録する** → 全部事項は下線まで読めたときだけ(読めなければ 422)。
+ *     種類が空の謄本は読まない(今の名義人だけが入ることは full-certificate-20261231 と DB のテストで固定)
  *  3. **既に所有者がいる物件への二重登録** → 409 で止める(取込処理を呼ばない)
  *  4. **下見が保存してしまう**           → GET では取込処理を呼ばない
  */
@@ -94,9 +95,11 @@ function setProperty(ownerCount: number) {
 
 function setAttachment(certificateType: string | null) {
   (prisma.attachment.findFirst as unknown as Mock).mockImplementation(
-    async (args: { where: { registryCertificateType?: string } }) =>
-      args.where.registryCertificateType === certificateType
+    // 探すのは所有者事項と全部事項(2026-12-31)。種類が空の謄本(null)は当たらない。
+    async (args: { where: { registryCertificateType?: { in?: string[] } } }) =>
+      certificateType !== null && args.where.registryCertificateType?.in?.includes(certificateType)
         ? {
+            registryCertificateType: certificateType,
             id: "att-1",
             fileName: "山田太郎_謄本.pdf", // ⚠PIIを含む名前でも外に出ないことを確かめる
             fileUrl: "/uploads/registry/att-1.pdf",
@@ -172,7 +175,7 @@ describe("GET（下見）", () => {
 });
 
 describe("POST（反映）", () => {
-  it("⚠添付を作らないよう pdfBuffer は null、種別は owner 固定", async () => {
+  it("⚠添付を作らないよう pdfBuffer は null、所有者事項の種別は owner", async () => {
     const res = await POST(postRequest(), context);
     expect(res.status).toBe(200);
 
@@ -192,10 +195,34 @@ describe("POST（反映）", () => {
     expect(processRegistryPdf).not.toHaveBeenCalled();
   });
 
-  it("⚠全部事項しか無い物件は対象外（404）", async () => {
-    setAttachment("all");
+  it("⚠種類が空の謄本しか無い物件は対象外（404）", async () => {
+    setAttachment(null);
     const res = await POST(postRequest(), context);
     expect(res.status).toBe(404);
+    expect(processRegistryPdf).not.toHaveBeenCalled();
+  });
+
+  it("⚠全部事項は、下線（抹消）まで読めなければ登録しない（422・本文だけで所有者を決めない）", async () => {
+    // 保存場所の中身は PDF として読めない=下線を読めない。本文に所有者事項の表があっても使わない。
+    setAttachment("all");
+    (extractTextFromPdf as unknown as Mock).mockResolvedValue(
+      "権 利 部 （ 甲 区 ） （所 有 権 に 関 す る 事 項）\n" + REGISTRY_TEXT,
+    );
+    const res = await POST(postRequest(), context);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("REGISTRY_OWNERS_NOT_FOUND");
+    expect(processRegistryPdf).not.toHaveBeenCalled();
+  });
+
+  it("全部事項の下見は、種別 all と空の所有者を返す（判定できないとき・保存しない）", async () => {
+    setAttachment("all");
+    (extractTextFromPdf as unknown as Mock).mockResolvedValue(
+      "権 利 部 （ 甲 区 ） （所 有 権 に 関 す る 事 項）\n" + REGISTRY_TEXT,
+    );
+    const body = await (await GET(request, context)).json();
+    expect(body.certificateType).toBe("all");
+    expect(body.owners).toEqual([]);
+    expect(body.attachment.label).toContain("全部事項");
     expect(processRegistryPdf).not.toHaveBeenCalled();
   });
 
@@ -241,13 +268,13 @@ describe("POST（反映）", () => {
     const lockRows = vi.fn(async () => []);
     const txSame = { attachment: { findFirst: findFirstSame }, $queryRaw: lockRows };
     await expect(args.beforeFirstWrite(txSame)).resolves.toBeUndefined();
-    // ⚠見直しは削除済みを除いた所有者事項の最新1件(下見と同じ条件)
+    // ⚠見直しは削除済みを除いた所有者事項・全部事項の最新1件(下見と同じ条件)
     const where = findFirstSame.mock.calls[0][0].where;
     expect(where).toMatchObject({
       propertyId: PROPERTY_ID,
       type: "registry",
       isDeleted: false,
-      registryCertificateType: "owner",
+      registryCertificateType: { in: ["owner", "all"] },
     });
     // ⚠添付の削除・復元は物件行を押さえずに isDeleted を書く。見直しの前に
     //   この物件の謄本の添付行を押さえ(FOR UPDATE)、削除・復元を確定まで待たせる。

@@ -10,8 +10,28 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import OwnerComparison from "@/components/registry-owner-review/owner-comparison";
+import ReviewItem, { FULL_CERTIFICATE_OWNERS_NOTE } from "@/components/registry-owner-review/review-item";
 
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8").replace(/\r\n/g, "\n");
+
+describe("一覧の行: 全部事項と比べた物件の札(2026-12-31)", () => {
+  const item = (fullCertificate: boolean) =>
+    renderToStaticMarkup(
+      <ReviewItem propertyId="p" address="東京都見本区一丁目2番3号" dmStatus="hold" diffKind="別の人" fullCertificate={fullCertificate}
+        canKeep canReplace canRestoreDm onDone={() => {}} />,
+    );
+  it("全部事項と比べた物件にだけ「全部事項」の札を出す", () => {
+    expect(item(true)).toMatch(/data-testid="review-full-certificate"[^>]*>\s*全部事項/);
+    expect(item(false)).not.toContain("review-full-certificate");
+  });
+  it("開いたときの注意書きは「下線を除いた今の名義人」・画面の説明は自動で足さない外さないと書く", () => {
+    expect(FULL_CERTIFICATE_OWNERS_NOTE).toContain("下線（抹消）のある事項を除いた、今の名義人");
+    const src = read("src/components/registry-owner-review/review-item.tsx");
+    expect(src).toContain('detail.certificateType === "all"');
+    const page = read("src/app/(dashboard)/properties/registry-owner-review/page.tsx");
+    expect(page).toContain("全部事項の謄本と比べた物件（「全部事項」の札）では、自動の登録も取り外しもしません");
+  });
+});
 
 describe("OwnerComparison", () => {
   const html = renderToStaticMarkup(

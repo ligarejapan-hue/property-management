@@ -42,11 +42,9 @@ import {
 import { hasPermission } from "@/lib/permissions";
 import { writeAuditLog } from "@/lib/audit";
 import { canAccessPropertyRecord } from "@/lib/property-access";
-import { parseRegistryOwnerTable } from "@/lib/registry-owner-table";
 // ⚠反映の検査と安全策は**共通処理に集約**している(まとめて反映の裏の処理も同じ関数を
 //   通る)。ここに条件を足さない・ここで条件を緩めない。
 import {
-  SUPPORTED_CERTIFICATE_TYPE,
   applyRegistryOwnersToProperty,
   loadLatestRegistryText,
 } from "@/lib/registry-owner-apply/apply";
@@ -112,7 +110,8 @@ export async function GET(
     const { id } = await context.params;
     const { session, property } = await loadProperty(id, "preview");
     const registry = await loadLatestRegistryText(id);
-    const owners = parseRegistryOwnerTable(registry.text) ?? [];
+    // 所有者事項=表の行／全部事項=下線(抹消)を除いた今の名義人(共通処理が読む)
+    const owners = registry.owners ?? [];
 
     // ⚠この経路は謄本PDFを storage から直接読むため、`/uploads/[...path]` が
     //   残している閲覧の記録を通らない。同じ非PIIの記録をここでも残す
@@ -132,13 +131,16 @@ export async function GET(
         // ⚠生ファイル名は返さない。手で取り込んだ謄本は「山田太郎_謄本.pdf」の
         //   ように氏名や住所を含みうる(添付の一覧も同じ理由で固定の表示名にしている)。
         label: registryDisplayName(
-          SUPPORTED_CERTIFICATE_TYPE,
+          registry.certificateType,
           registry.createdAt,
           // 添付の一覧・ダウンロードと同じ名前にする(同じ分の2件目以降は `_2`)
           await loadRegistryNameSeqById(prisma, registry.attachmentId),
         ),
         createdAt: registry.createdAt,
       },
+      // 画面の見出しと注意書きの出し分け用(氏名は含まない)
+      certificateType: registry.certificateType,
+      pageLimit: registry.pageLimit === true,
       owners: owners.map((o) => ({
         name: o.name,
         address: o.address,

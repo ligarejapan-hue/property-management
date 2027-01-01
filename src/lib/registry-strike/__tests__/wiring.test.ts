@@ -36,7 +36,8 @@ describe("registry-strike: 氏名・住所・本文をログに出さない", ()
   it("失敗は null にして例外の中身を返さない", () => {
     const index = moduleSrcs[0];
     // 理由は page_limit / failed の2つだけ（例外の文・本文は返さない）
-    expect(index).toMatch(/catch \(e\) \{\s*\n\s*\/\/[^\n]*\n\s*return \{ rights: null, notJudged: e instanceof RegistryPdfPageLimitError \? "page_limit" : "failed" \};/);
+    // 時間切れだけはそのまま投げる（「読めない」で確定させない）。それ以外は理由の記号だけを返す。
+    expect(index).toMatch(/catch \(e\) \{\s*\n\s*if \(\(e as \{ code\?: unknown \} \| null\)\?\.code === PDF_READ_TIMEOUT\) throw e;\s*\n\s*\/\/[^\n]*\n\s*return \{ rights: null, notJudged: e instanceof RegistryPdfPageLimitError \? "page_limit" : "failed" \};/);
     expect(index).not.toMatch(/e\.message|String\(e\)/);
   });
 });
