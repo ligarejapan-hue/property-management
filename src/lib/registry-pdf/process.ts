@@ -36,6 +36,7 @@ import { parseRegistryText } from "@/lib/pdf-registry-parser";
 import { replaceRegistryEntries, type RegistryEntrySourceRow } from "@/lib/registry-entries/write";
 import { planRegistryAreaFill, registryAreasOf, type RegistryAreaCurrent } from "@/lib/registry-area";
 import { fillPropertyFromRegistry } from "@/lib/registry-pdf/fill-areas";
+import { registryAreasWithUnderline } from "@/lib/registry-strike/read-title-areas";
 import { parseRegistryBuildingFacts, registryIdentityOf } from "@/lib/registry-basic-info";
 import { supportsUnitFields } from "@/lib/property-building-name";
 import { registryParcelTarget } from "@/lib/property-parcels";
@@ -1003,6 +1004,12 @@ export async function processRegistryPdf(
 
   // Parse the registry text（UI 編集値があれば再 parse より優先してマージ）
   const parsed = applyEditedToParsed(parseRegistryText(text), edited);
+  // 面積(地積・床面積): 変更の履歴があって文字だけでは決められないものは、PDF の下線(抹消)を読んで今の値を採る
+  // (2027-01-01・registry-strike/read-title-areas.ts)。履歴で読めなかった欄があるときだけ PDF を読む。
+  // ⚠所有者だけを反映する呼び出し(ownersOnly)は面積に触らないので読まない。トランザクションの外で済ませる。
+  const registryAreas = args.ownersOnly
+    ? registryAreasOf(parsed)
+    : await registryAreasWithUnderline({ text, areas: registryAreasOf(parsed), pdf: pdfBuffer });
 
   // ⚠**全部事項の所有者は、下線（抹消事項）を読んだ判定結果だけを使う**。
   //   全部事項には過去の所有者・抹消された住所も載り、所有者事項向けの読み取り
@@ -1126,7 +1133,7 @@ export async function processRegistryPdf(
       // 面積(2026-10-25): 区分=専有面積(登記簿)・土地=土地面積・戸建/一棟=土地面積と建物面積(延べ)。
       // 欄が空のときだけ埋める(手で入れた値・前の謄本で入った値は上書きしない=ほかの3項目と同じ)。
       // 種別ごとの欄の決まりは planRegistryAreaFill(registry-area.ts)。
-      const parsedAreas = registryAreasOf(parsed);
+      const parsedAreas = registryAreas;
       const areaFillFor = (p: RegistryAreaCurrent) => planRegistryAreaFill(parsedAreas, p);
       const wouldFillArea = (p: RegistryAreaCurrent) => Object.keys(areaFillFor(p)).length > 0;
       // 2筆以上・2棟以上の物件(2026-11-05 案A 2回目): 1筆目・1棟目ではない謄本なら、物件の番号・面積の欄を埋めない
@@ -1420,7 +1427,7 @@ export async function processRegistryPdf(
       // ⚠強い一致(不動産番号・住所の完全一致)か新しく作った物件だけ。弱い住所の部分一致では
       //   別の物件に書きうるので書かない。担当外の物件にも書かない(所有者の反映と同じ)。
       if (!args.ownersOnly && targetPropertyId && canReflectOwners) {
-        const areas = registryAreasOf(parsed);
+        const areas = registryAreas;
         const facts = parseRegistryBuildingFacts(text);
         if (areas.unitFloorArea || areas.landArea || areas.buildingFloorArea || facts.structureType || facts.builtYear) {
           const targetProp = await prisma.property.findUnique({
