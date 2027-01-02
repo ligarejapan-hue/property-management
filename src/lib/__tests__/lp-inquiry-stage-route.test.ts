@@ -111,6 +111,23 @@ describe("PATCH .../inquiries/[id]/stage", () => {
     });
     expect(h.queryRaw).toHaveBeenCalled();
   });
+  it("申込と同じ分の日時(画面は分まで・申込は秒まである): 申込の日時で保存する。1分前は断る(2027-01-02)", async () => {
+    h.state.row!.submittedAt = new Date("2026-12-01T01:00:42.500Z");
+    const res = await call({ stage: "appraised", at: "2026-12-01T10:00:00+09:00" });
+    expect(res.status).toBe(200);
+    expect(h.update).toHaveBeenCalledWith({ where: { id: ID }, data: { appraisedAt: new Date("2026-12-01T01:00:42.500Z") } });
+    expect((await res.json()).inquiry.stages.appraisedAt).toBe("2026-12-01T01:00:42.500Z");
+    expect(audit.mock.calls[0][0].detail).toEqual({ stage: "appraised", op: "set", at: "2026-12-01T01:00:42.500Z", changed: true });
+    h.update.mockClear();
+    const before = await call({ stage: "appraised", at: "2026-12-01T09:59:00+09:00" });
+    expect(before.status).toBe(400);
+    expect(h.update).not.toHaveBeenCalled();
+    // すでに申込の日時で入っている段階に、同じ分をもう一度入れても書き換えない。
+    h.state.row!.appraisedAt = new Date("2026-12-01T01:00:42.500Z");
+    const again = await call({ stage: "appraised", at: "2026-12-01T10:00:00+09:00" });
+    expect(again.status).toBe(200);
+    expect(h.update).not.toHaveBeenCalled();
+  });
   it("直す(別の日時)・消す(at=null)ができる。同じ日時なら書き換えない", async () => {
     h.state.row!.closedAt = new Date("2026-12-10T00:00:00.000Z");
     expect((await call({ stage: "closed", at: "2026-12-11T00:00:00.000Z" })).status).toBe(200);

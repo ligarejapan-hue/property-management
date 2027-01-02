@@ -101,6 +101,7 @@ export default function DealPartiesPanel({
               <span className="flex-1">
                 {p.name}{p.shareNum && p.shareDen ? `(持分 ${p.shareNum}/${p.shareDen})` : ""}
                 <CustomerBadge kind={customerBadgeOf(deal, p.role)} />
+                {p.isSelf && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">自社</span>}
               </span>
               <Button variant="ghost" size="sm" onClick={() => open(p)}>直す</Button>
               <Button variant="ghost" size="sm" onClick={() => setDeleting(p)}>
@@ -169,6 +170,15 @@ export default function DealPartiesPanel({
               <input inputMode="numeric" value={form.shareDen} onChange={(e) => set("shareDen", e.target.value)} aria-label="共有持分(分母)" className={inputCls} />
             </Field>
           </div>
+          {/* 「自社を入れる」で付いた自社の印は、名前を書き換えても残る=ここで外せるようにする(外し忘れると
+              お金の受け渡しが「当社 → 当社」のままになる・2027-01-02 実機確認)。 */}
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={form.isSelf} onChange={(e) => set("isSelf", e.target.checked)} aria-label="自社(当社が当事者)" className="mt-0.5 h-4 w-4" />
+            <span>
+              自社(当社がこの当事者)
+              <span className="block text-xs text-gray-500">お客様に直したときは外してください。付いたままだと、お金の受け渡しや書類で「当社」として扱います。</span>
+            </span>
+          </label>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void save()} disabled={busy || !form.name.trim()} loading={busy} loadingLabel="保存中">
               <Save className="h-4 w-4" />

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildGoogleAdsConversionCsv, parseConversionRange, type ConversionSourceRow } from "../sale-dm-letter/conversion-csv";
-import { checkStageAt, formatJstSeconds, parseJstLocalInput, toJstLocalInput } from "../sale-dm-letter/inquiry-stage";
+import { alignStageAtToSubmitted, checkStageAt, formatJstSeconds, parseJstLocalInput, toJstLocalInput } from "../sale-dm-letter/inquiry-stage";
 
 // Google 広告のオフラインコンバージョン用 CSV と段階の日時(2026-12-20 発注者)。
 
@@ -77,6 +77,18 @@ describe("段階の日時", () => {
     expect(checkStageAt(new Date("2026-11-30T23:59:59Z"), sub, now)).toEqual({ ok: false, reason: "before_submitted" });
     expect(checkStageAt(new Date("2026-12-20T00:11:00Z"), sub, now)).toEqual({ ok: false, reason: "future" });
     expect(checkStageAt(sub, sub, now)).toEqual({ ok: true });
+    // 画面の日時は分まで: 申込と同じ分なら申込の日時に合わせる(秒の差だけで断らない)。分が違えばそのまま(1分前は断る)。
+    const subSec = new Date("2026-12-01T01:00:42.500Z");
+    const sameMinute = new Date("2026-12-01T01:00:00.000Z");
+    expect(checkStageAt(sameMinute, subSec, now)).toEqual({ ok: false, reason: "before_submitted" });
+    expect(alignStageAtToSubmitted(sameMinute, subSec)).toEqual(subSec);
+    expect(checkStageAt(alignStageAtToSubmitted(sameMinute, subSec), subSec, now)).toEqual({ ok: true });
+    const minuteBefore = new Date("2026-12-01T00:59:00.000Z");
+    expect(alignStageAtToSubmitted(minuteBefore, subSec)).toEqual(minuteBefore);
+    expect(checkStageAt(alignStageAtToSubmitted(minuteBefore, subSec), subSec, now)).toEqual({ ok: false, reason: "before_submitted" });
+    const later = new Date("2026-12-01T01:01:00.000Z");
+    expect(alignStageAtToSubmitted(later, subSec)).toEqual(later);
+    expect(alignStageAtToSubmitted(subSec, subSec)).toEqual(subSec);
     expect(checkStageAt(new Date("2026-12-20T00:09:00Z"), sub, now)).toEqual({ ok: true });
   });
   it("画面の日時入力は日本時間として読む・往復で同じ・存在しない日付は null", () => {

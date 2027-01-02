@@ -42,6 +42,17 @@ export function checkStageAt(at: Date, submittedAt: Date, now: Date): StageAtChe
   return { ok: true };
 }
 
+/**
+ * 画面の日時は分までしか持てない(秒は 00 になる)。申込と同じ分を入れたときに、秒の差だけで
+ * 「申込より前」と断らないよう、申込の日時そのものに合わせる(2027-01-02 実機確認)。
+ * 申込の秒を切り捨てて比べる形にはしない(段階が申込より前の時刻で残ると、Google 広告が取り込めない)。
+ * 分が違えばそのまま返す(1分でも前なら checkStageAt が断る)。
+ */
+export function alignStageAtToSubmitted(at: Date, submittedAt: Date): Date {
+  const minute = (d: Date) => Math.floor(d.getTime() / 60_000);
+  return at.getTime() < submittedAt.getTime() && minute(at) === minute(submittedAt) ? submittedAt : at;
+}
+
 export const STAGE_AT_ERROR_MESSAGES: Record<"before_submitted" | "future", string> = {
   before_submitted: "申込の日時より前にはできません",
   future: "今より先の日時にはできません",
