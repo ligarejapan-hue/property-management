@@ -121,6 +121,7 @@ const ymJa = (ym: string) => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5, 7
 
 /**
  * 月ごとの資金繰り(ひな形の「月ごとの資金繰り」と同じ行)。A4 縦に入るよう、月を行・項目を列にした表で2ページ目に出す。
+ * 列の幅は固定して本文の幅に収める(CASH_FLOW_CSS。成り行きの幅だと右端の「累計」が紙の外に切れた・2027-01-02 実機確認)。
  * 決済日・販売予定日が無ければ、表の代わりに短い案内を出す。
  */
 function cashFlowHtml(c: BusinessPlanCalc): SafeHtml {
@@ -129,9 +130,9 @@ function cashFlowHtml(c: BusinessPlanCalc): SafeHtml {
   const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   return html`<div style="break-before:page;page-break-before:always"></div>
 <h2>月ごとの資金繰り</h2>
-<table class="cashflow" style="font-size:8pt">
+<table class="cashflow">
 <tr><th>月</th>${CASH_FLOW_ROWS.map((r) => html`<th class="num">${r.label}</th>`)}<th class="num">その月の出入り</th><th class="num">累計</th></tr>
-${cf.months.map((m, k) => html`<tr><th>${m.index}か月目(${ymJa(m.ym)})</th>${CASH_FLOW_ROWS.map((r) => html`<td class="num">${yen(cf.rows[r.key][k])}</td>`)}<td class="num">${yen(cf.net[k])}</td><td class="num">${yen(cf.cumulative[k])}</td></tr>`)}
+${cf.months.map((m, k) => html`<tr><th>${m.index}か月目<br>(${ymJa(m.ym)})</th>${CASH_FLOW_ROWS.map((r) => html`<td class="num">${yen(cf.rows[r.key][k])}</td>`)}<td class="num">${yen(cf.net[k])}</td><td class="num">${yen(cf.cumulative[k])}</td></tr>`)}
 <tr class="total"><th>合計</th>${CASH_FLOW_ROWS.map((r) => html`<td class="num">${yen(total(cf.rows[r.key]))}</td>`)}<td class="num">${yen(total(cf.net))}</td><td class="num"></td></tr>
 </table>
 <ul class="notes">
@@ -140,6 +141,23 @@ ${cf.months.map((m, k) => html`<tr><th>${m.index}か月目(${ymJa(m.ym)})</th>${
 ${cf.overflow ? html`<li>${CASH_FLOW_OVERFLOW_NOTE}</li>` : null}
 </ul>`;
 }
+
+/**
+ * この書類だけの CSS(固定の文字だけ)。
+ * - 会社欄は頭の「作成日」の下(本文の最後に置くと、会社欄だけが次のページに落ちることがあった・2027-01-02 発注者「頭の作成日の下へ」)。
+ *   承認欄は会社欄の左に並べる(縦に積むと頭が高くなり、本文が1行あふれて余計なページができる)。
+ * - 資金繰りの表は列の幅を固定(月の列 17mm・残りは等分)。見出しは折り返し、数字は 7pt で1行に収める。月は「nか月目」と年月の2行。
+ */
+const BUSINESS_PLAN_CSS = `
+.meta { align-items: flex-start; }
+.meta .company { margin-top: 1mm; }
+.meta > div:first-child { flex: none; white-space: nowrap; }
+.meta .approvals { flex: none; margin-right: 6mm; }
+.cashflow { table-layout: fixed; font-size: 7pt; }
+.cashflow th { white-space: normal; overflow-wrap: anywhere; }
+.cashflow th, .cashflow td { padding: 1mm 0.6mm; }
+.cashflow th:first-child { width: 17mm; white-space: nowrap; }
+`;
 
 /** 承認欄(社内用だけ)。押印のため空欄の枠。 */
 const approvals = () => html`<table class="approvals" style="width:auto;margin-left:auto">
@@ -153,17 +171,17 @@ export function renderBusinessPlanHtml(i: BusinessPlanDocInput): string {
   const title = `事業計画書(${BUSINESS_VARIANT_LABELS[i.inputs.variant]})`;
   return documentHtml({
     title,
+    css: BUSINESS_PLAN_CSS,
     body: html`
 <h1>${title}</h1>
 <div class="meta">
 <div>取引番号 ${i.deal.dealNo}${i.assigneeName ? html`<br>担当 ${i.assigneeName}` : null}</div>
-<div class="right">作成日 ${dateJa(i.issuedOn)}</div>
-</div>
 ${internal ? approvals() : null}
+<div class="right">作成日 ${dateJa(i.issuedOn)}${companyBlock(i.company, i.logo)}</div>
+</div>
 ${i.sections.map((s) => SECTION_HTML[s](i))}
 ${internal && i.inputs.memo ? html`<h2>社内メモ</h2><p class="remarks">${i.inputs.memo}</p>` : null}
-${cashFlowHtml(i.calc)}
-${companyBlock(i.company, i.logo)}`,
+${cashFlowHtml(i.calc)}`,
   });
 }
 

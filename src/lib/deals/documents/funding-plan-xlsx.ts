@@ -93,11 +93,12 @@ function saleSheet(w: Writer, i: FundingPlanDocInput) {
   const costsRow = w.line("費用の合計", sumOf(range, s.costsTotal), { bold: true });
   const loanRow = w.line("ローン残債", s.loanBalance);
   const settleRow = w.line("精算金(固都税・管理費など)", s.settlementReceive);
-  const depositRow = w.line("預り敷金の承継(残代金と相殺)", s.depositOffset);
+  // 引く額はマイナスで置く(PDF と同じ見せ方・2027-01-02 発注者「売却側の PDF と Excel の符号をそろえる」)。式は足す。
+  const depositRow = w.line("預り敷金の承継(残代金と相殺)", s.depositOffset ? -s.depositOffset : 0);
   const netRow = s.netBeforeTax === null
     ? w.line("手取り額(税引前)", null, { bold: true })
     : w.line("手取り額(税引前)", {
-      formula: `B${priceRow}-B${costsRow}-B${loanRow}+B${settleRow}-B${depositRow}`, result: s.netBeforeTax,
+      formula: `B${priceRow}-B${costsRow}-B${loanRow}+B${settleRow}+B${depositRow}`, result: s.netBeforeTax,
     }, { bold: true });
 
   if (s.tax) {

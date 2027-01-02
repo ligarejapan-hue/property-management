@@ -86,3 +86,35 @@ describe("売主・買主の名前に様を付ける", () => {
     expect(m).not.toContain("架空 一郎 様");
   });
 });
+
+// 2027-01-02 発注者「自社は『様』なしで社名だけ。宛名の行も同じ」(買取再販で自社が買主・売主のとき)。
+describe("自社の名前には様を付けない", () => {
+  const SELF_NAME = "架空不動産株式会社";
+  const SELF_BUYER = party({ id: "p-self", role: "buyer", name: SELF_NAME, partyType: "corporation", isSelf: true });
+  const SELF_DEAL = { ...OC, parties: [SELLER, SELF_BUYER, AGENT] };
+  const buildSelf = (key: string, d: DealView = SELF_DEAL, extra: Record<string, unknown> = {}) => {
+    const c = ctx(d);
+    return doc(key).build(c, { ...doc(key).defaults(c).values, ...extra }).html;
+  };
+  it.each(["settlement_statement", "checklist_settlement", "prep_checklist", "completion_confirmation", "manager_change_notice", "deposit_handover", "landlord_change_notice", "settlement_guide_parties"])(
+    "%s: 自社は社名だけ・お客様には様", (key) => {
+      const h = buildSelf(key);
+      expect(h).toContain(SELF_NAME);
+      expect(h).not.toContain(`${SELF_NAME} 様`);
+    });
+  it("精算書: 売主(お客様)には様が付いたまま", () => {
+    const h = buildSelf("settlement_statement");
+    expect(h).toContain("架空 一郎 様");
+    expect(h).toContain(`<td>${SELF_NAME}</td>`);
+  });
+  it("宛名の行も自社は社名だけ", () => {
+    expect(buildSelf("settlement_guide")).toContain(`<div class="customer">${SELF_NAME}</div>`);
+    const selfSeller = { ...OC, parties: [party({ id: "p-self-s", role: "seller", name: SELF_NAME, partyType: "corporation", isSelf: true }), BUYER] };
+    expect(buildSelf("key_receipt", selfSeller)).toContain(`<div class="customer">${SELF_NAME}</div>`);
+    expect(buildSelf("contract_guide", selfSeller, { addressee: "seller" })).toContain(`<div class="customer">${SELF_NAME}</div>`);
+  });
+  it("自社とお客様が並ぶときは、お客様だけに様", () => {
+    const mixed = { ...OC, parties: [SELLER, SELF_BUYER, party({ id: "p-b2", role: "buyer", name: "架空 花子", sortOrder: 1 })] };
+    expect(buildSelf("settlement_statement", mixed)).toContain(`${SELF_NAME}・架空 花子 様`);
+  });
+});

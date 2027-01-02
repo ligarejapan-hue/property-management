@@ -44,11 +44,14 @@ export const partiesOf = (deal: DealView, role: DealPartyView["role"]) => deal.p
 export function namesOf(ps: DealPartyView[]): string | null {
   return ps.length ? ps.map((p) => p.name).join("・") : null;
 }
-/** 書類に出す当事者の名前(1人ずつ「様」を付けて「・」でつなぐ)。いなければ null。契約・委任の署名の欄には使わない(2026-11-24 発注者)。 */
+/**
+ * 書類に出す当事者の名前(1人ずつ「様」を付けて「・」でつなぐ)。いなければ null。契約・委任の署名の欄には使わない(2026-11-24 発注者)。
+ * 自社(買取再販の買主・売主)は「様」を付けず社名だけ(2027-01-02 発注者「自社は『様』なしで社名だけ。宛名の行も同じ」)。
+ */
 export function honorNamesOf(ps: DealPartyView[]): string | null {
-  return ps.length ? ps.map((p) => `${p.name} 様`).join("・") : null;
+  return ps.length ? ps.map((p) => (p.isSelf ? p.name : `${p.name} 様`)).join("・") : null;
 }
-/** 宛名の行(「○○ 様」)。いなければ名前を手で書く余白+様。 */
+/** 宛名の行(「○○ 様」・自社は社名だけ)。いなければ名前を手で書く余白+様。 */
 export const addresseeOf = (ps: DealPartyView[]): string => honorNamesOf(ps) ?? " 様";
 
 /** 物件の書き方(物件名 号室・所在)。 */

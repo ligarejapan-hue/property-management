@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { expectFormula, isFormula, rowOf } from "./xlsx-eval";
 import { buildFundingPlanXlsx } from "../funding-plan-xlsx";
+import { renderFundingPlanHtml } from "../funding-plan";
 import { fundingPlanCalc, type FundingPlanCalc } from "../../calc/funding-plan";
 import { computeDealCalc } from "../../calc/deal-calc";
 import { DEFAULT_COSTS, DEFAULT_TERMS, EMPTY_BROKER, EMPTY_SNAPSHOT, type DealDocText } from "../../schemas";
@@ -110,6 +111,20 @@ describe("資金計画表の Excel", () => {
     expect(ws.getCell(`B${rowOf(ws, "自己資金")}`).value).toBeNull();
   });
 
+  it("売却(オーナーチェンジ・敷金を残代金と相殺): 預り敷金の承継は PDF と同じマイナスの額で、手取りの式は足す(2027-01-02)", async () => {
+    const oc: DealView = {
+      ...deal, hasOc: true, settlementTerms: { ...deal.settlementTerms, depositMode: "offset" },
+      leases: [{ room: "101", tenant: "架空 三郎", contractType: "ordinary", period: null, rent: 80_000, commonFee: 5_000, parking: 0, other: 0, deposit: 160_000, arrears: false, arrearsAmount: 0, manager: null }],
+    } as DealView;
+    const sale: FundingInputs = { ...DEFAULT_FUNDING_INPUTS, mode: "sale", sale: { ...DEFAULT_FUNDING_INPUTS.sale, loanBalance: 10_000_000 } };
+    const { ws, calc } = await sheetOf(sale, oc);
+    expect(calc.sale.depositOffset).toBe(160_000);
+    expect(ws.getCell(`B${rowOf(ws, "預り敷金の承継(残代金と相殺)")}`).value).toBe(-160_000);
+    expectFormula(ws, `B${rowOf(ws, "手取り額(税引前)")}`, calc.sale.netBeforeTax!, /^B\d+-B\d+-B\d+\+B\d+\+B\d+$/);
+    const html = renderFundingPlanHtml({ deal: oc, inputs: sale, calc, company, issuedOn: "2026-10-24" });
+    expect(html).toContain("<th>預り敷金の承継(残代金と相殺)</th><td class=\"num\">-160,000円</td>");
+  });
+
   it("売却: 費用の合計・手取り・税引後の手取りは数式で、サーバーの計算と一致する", async () => {
     const sale: FundingInputs = {
       ...DEFAULT_FUNDING_INPUTS, mode: "sale",
@@ -118,7 +133,7 @@ describe("資金計画表の Excel", () => {
     const { ws, calc } = await sheetOf(sale);
     expect(ws.getCell("A1").value).toBe("資金計画表(ご売却)");
     expectFormula(ws, `B${rowOf(ws, "費用の合計")}`, calc.sale.costsTotal, /^SUM/);
-    expectFormula(ws, `B${rowOf(ws, "手取り額(税引前)")}`, calc.sale.netBeforeTax!, /^B\d+-B\d+-B\d+\+B\d+-B\d+$/);
+    expectFormula(ws, `B${rowOf(ws, "手取り額(税引前)")}`, calc.sale.netBeforeTax!, /^B\d+-B\d+-B\d+\+B\d+\+B\d+$/);
     expect(calc.sale.tax).not.toBeNull();
     expectFormula(ws, `B${rowOf(ws, "税引後の手取り額(目安)")}`, calc.sale.netAfterTax!, /^B\d+-B\d+$/);
     let note = false;
