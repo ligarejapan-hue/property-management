@@ -9,6 +9,7 @@ import {
   INQUIRY_STAGES,
   INQUIRY_STAGE_FIELD,
   STAGE_AT_ERROR_MESSAGES,
+  alignStageAtToSubmitted,
   checkStageAt,
 } from "@/lib/sale-dm-letter/inquiry-stage";
 
@@ -33,7 +34,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     // 形の違う ID は SQL に渡す前に 404(uuid への変換で 500 にしない)。
     if (!z.string().uuid().safeParse(inquiryId).success) throw new ApiError(404, "申込が見つかりません", "NOT_FOUND");
     const body = bodySchema.parse(await parseJsonBody(request));
-    const at = body.at === null ? null : new Date(body.at);
+    const requestedAt = body.at === null ? null : new Date(body.at);
     const field = INQUIRY_STAGE_FIELD[body.stage];
     const now = new Date();
 
@@ -57,6 +58,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (!isAdIntakeSource(found.source)) {
         throw new ApiError(409, "広告用のページ・HP の査定フォームからの申込だけ段階を記録できます", "NOT_PUBLIC_INQUIRY");
       }
+      // 画面の日時は分まで=申込と同じ分なら申込の日時に合わせる(秒の差だけで断らない・2027-01-02)。
+      const at = requestedAt === null ? null : alignStageAtToSubmitted(requestedAt, found.submittedAt);
       if (at !== null) {
         const check = checkStageAt(at, found.submittedAt, now);
         if (!check.ok) throw new ApiError(400, STAGE_AT_ERROR_MESSAGES[check.reason], "INVALID_STAGE_AT");
@@ -68,6 +71,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
       return {
         changed,
+        at,
         stages: {
           appraisedAt: field === "appraisedAt" ? at : found.appraisedAt,
           mediationAt: field === "mediationAt" ? at : found.mediationAt,
@@ -81,7 +85,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       action: "sale_dm_inquiry_stage_update",
       targetTable: "dm_inquiries",
       targetId: inquiryId,
-      detail: { stage: body.stage, op: at === null ? "clear" : "set", at: at?.toISOString() ?? null, changed: result.changed },
+      detail: { stage: body.stage, op: result.at === null ? "clear" : "set", at: result.at?.toISOString() ?? null, changed: result.changed },
     });
     return NextResponse.json(
       { inquiry: { id: inquiryId, stages: result.stages } },
