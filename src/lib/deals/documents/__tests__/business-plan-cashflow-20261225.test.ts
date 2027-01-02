@@ -177,8 +177,8 @@ describe("事業計画書の HTML(ひな形に合わせた分)", () => {
     expect(h).toContain("<h2>月ごとの資金繰り</h2>");
     expect(h).toContain("page-break-before:always");
     for (const r of CASH_FLOW_ROWS) expect(h).toContain(`<th class="num">${r.label}</th>`);
-    expect(h).toContain("1か月目(2026年6月)");
-    expect(h).toContain("6か月目(2026年11月)");
+    expect(h).toContain("1か月目<br>(2026年6月)");
+    expect(h).toContain("6か月目<br>(2026年11月)");
     expect(h).toContain("-1,625,001");
     for (const s of ["残置物の処分", "借入の手数料", "自己資金に対する利益の割合", "年あたりにした割合"]) expect(h).toContain(s);
   });
@@ -233,5 +233,27 @@ describe("月ごとの資金繰りは、仕入・販売・収支を出す種別�
   it("出すセクションが足りないときは、日付が無くてもセクションの案内を出す", async () => {
     const { plan } = await book({ ...inputs, saleDate: null }, deal, resolveSectionMatrix({ unit: { profit: false } }, DEFAULT_PROPERTY_KINDS));
     expect(plan.html).toContain(CASH_FLOW_SECTIONS_NOTE);
+  });
+});
+
+// 2027-01-02 実機確認: 会社欄だけが3ページ目に落ちる・資金繰りの表の右端(累計)が切れる。
+describe("事業計画書の HTML(会社欄は頭・資金繰りの表は本文の幅に収める)", () => {
+  it("会社欄は作成日の下(最初の見出しより前)に1回だけ・本文の最後には置かない", async () => {
+    for (const i of [inputs, { ...inputs, saleDate: null }]) {
+      const { plan } = await book(i);
+      const h = plan.html;
+      expect(h.match(/class="company"/g)?.length).toBe(1);
+      expect(h.indexOf('class="company"')).toBeGreaterThan(h.indexOf("作成日"));
+      expect(h.indexOf('class="company"')).toBeLessThan(h.indexOf("<h2>"));
+      expect(h.lastIndexOf("<h2>")).toBeGreaterThan(h.indexOf('class="company"'));
+    }
+  });
+  it("資金繰りの表: 列の幅を固定して本文の幅に収め、見出しは折り返す(累計の列まで出す)", async () => {
+    const { plan } = await book();
+    const h = plan.html;
+    expect(h).toContain(".cashflow { table-layout: fixed;");
+    expect(h).toContain(".cashflow th { white-space: normal;");
+    expect(h).toContain('<th class="num">累計</th>');
+    expect(h).not.toContain('class="cashflow" style=');
   });
 });
