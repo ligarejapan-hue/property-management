@@ -175,11 +175,21 @@ describe("お客様名", () => {
     expect(customerNameOf([], "sale")).toBeNull();
     expect(customerNameOf([{ role: "seller", name: "あ".repeat(101), isSelf: false }], "sale")).toBeNull();
   });
-  it("切り替え: 当事者の名前のままなら相手側の名前に変える・手で打った名前と、相手側がいないときは変えない", () => {
+  it("切り替え: 当事者の名前のままなら相手側の名前に変える・手で打った名前は変えない・相手側がいないときは空にする", () => {
     expect(customerNameAfterSwitch("架空 買太・架空 買子", parties, "purchase", "sale")).toBe("架空 売代");
     expect(customerNameAfterSwitch("", parties, "purchase", "sale")).toBe("架空 売代");
     expect(customerNameAfterSwitch("手で打った名前", parties, "purchase", "sale")).toBe("手で打った名前");
-    expect(customerNameAfterSwitch("架空 売代", parties.slice(2), "sale", "purchase")).toBe("架空 売代");
+    // 切り替えた先に当事者がいない(自社が買主など): 前の当事者の名前を残さず空にする(売主の名前で購入の書類を出さない・2027-01-02)。
+    expect(customerNameAfterSwitch("架空 売代", parties.slice(2), "sale", "purchase")).toBe("");
+    const selfBuyer = [{ role: "buyer", name: "架空不動産株式会社", isSelf: true }, { role: "seller", name: "架空 売代", isSelf: false }];
+    const atSale = customerNameAfterSwitch("", selfBuyer, "purchase", "sale");
+    expect(atSale).toBe("架空 売代");
+    expect(customerNameAfterSwitch(atSale, selfBuyer, "sale", "purchase")).toBe("");
+    expect(customerNameAfterSwitch(" 架空 売代 ", selfBuyer, "sale", "purchase")).toBe("");
+    // 手で打った名前・空は、先に当事者がいなくてもそのまま。
+    expect(customerNameAfterSwitch("手で打った名前", selfBuyer, "sale", "purchase")).toBe("手で打った名前");
+    expect(customerNameAfterSwitch("", selfBuyer, "sale", "purchase")).toBe("");
+    expect(customerNameAfterSwitch("", [], "purchase", "sale")).toBe("");
   });
   it("画面: 保存した名前が無いときだけ当事者の名前を入れる", () => {
     const src = readFileSync(join(process.cwd(), "src/components/deals/funding-plan-form.tsx"), "utf8");
